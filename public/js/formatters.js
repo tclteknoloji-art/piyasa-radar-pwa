@@ -5,12 +5,23 @@
 
 export const BSMV_RATE = 0.002; // %0,2
 
+const numberFormatCache = new Map();
+
+function getNumberFormatter(decimals) {
+  let formatter = numberFormatCache.get(decimals);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('tr-TR', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    });
+    numberFormatCache.set(decimals, formatter);
+  }
+  return formatter;
+}
+
 export function formatNumber(val, decimals = 2) {
   if (!Number.isFinite(val)) return '—';
-  return new Intl.NumberFormat('tr-TR', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals
-  }).format(val);
+  return getNumberFormatter(decimals).format(val);
 }
 
 export function formatTRY(val, decimals = 2) {
@@ -20,10 +31,17 @@ export function formatTRY(val, decimals = 2) {
 
 export function formatCurrency(val, currency = 'TRY', decimals = 2) {
   if (!Number.isFinite(val)) return '—';
-  const symbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₺';
-  return currency === 'USD' || currency === 'EUR'
-    ? `${symbol}${formatNumber(val, decimals)}`
-    : `${formatNumber(val, decimals)} ${symbol}`;
+  if (currency === '' || currency === null) {
+    return formatNumber(val, decimals);
+  }
+  if (currency === 'USD' || currency === '$') {
+    return `$${formatNumber(val, decimals)}`;
+  }
+  if (currency === 'EUR' || currency === '€') {
+    return `€${formatNumber(val, decimals)}`;
+  }
+  const symbol = currency === 'TRY' || currency === '₺' ? '₺' : currency;
+  return `${formatNumber(val, decimals)} ${symbol}`;
 }
 
 export function formatPct(val, showPlus = true) {

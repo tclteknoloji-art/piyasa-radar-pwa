@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5,26 +6,67 @@ import compression from 'compression';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { APP_VERSION, BSMV_RATE, BUILD_ID, HOST, PORT } from './config.js';
-import { computeBankSpreads, getTurkeyMarketHours } from './banksFeed.js';
-import { BistAndHistoryFeed } from './bistFeed.js';
+import { computeBankSpreads, getBankMicroBucket, getTurkeyMarketHours } from './banksFeed.js';
+import { BistAndHistoryFeed, isValidHistorySymbol } from './bistFeed.js';
 import { HaremFeed } from './haremFeed.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, '..', 'public');
 
+const BANK_ANCHOR_IDS = new Set(['GRAM24', 'USDTRY', 'EURTRY']);
+const MARKET_CACHE_TTL_MS = 500;
+const WS_BROADCAST_THROTTLE_MS = 900;
+const WS_MAX_BUFFERED_BYTES = 64 * 1024;
+const WS_TERMINATE_BUFFERED_BYTES = 512 * 1024;
+
+function toCompactQuoteDelta(q) {
+  return {
+    id: q.id,
+    buy: q.buy,
+    sell: q.sell,
+    mid: q.mid,
+    spread: q.spread,
+    spreadPct: q.spreadPct,
+    prevClose: q.prevClose,
+    low: q.low,
+    high: q.high,
+    changePct: q.changePct,
+    dir: q.dir,
+    haremTime: q.haremTime ?? null,
+    updatedAt: q.updatedAt
+  };
+}
+
 export function createAppServer({ startFeeds = true } = {}) {
   const app = express();
   app.disable('x-powered-by');
-  app.use(compression());
+  app.use(compression({ threshold: 512 }));
   app.use(express.json());
 
-  const haremFeed = new HaremFeed();
-  const bistFeed = new BistAndHistoryFeed(haremFeed);
+  // Stamp Service Worker once at server initialization (zero disk I/O per /sw.js request)
+  const stampedSw = readFileSync(join(PUBLIC_DIR, 'sw.js'), 'utf8').replace(
+    /__BUILD_ID__/g,
+    `${APP_VERSION}-${BUILD_ID}`
+  );
 
-  if (startFeeds) {
-    haremFeed.start();
-    bistFeed.start();
-  }
+  let wss = null;
+  const hasClients = () => Boolean(wss && wss.clients.size > 0);
+
+  let marketJsonCache = null;
+  let marketJsonCacheTs = 0;
+  const invalidateMarketCache = () => {
+    marketJsonCache = null;
+    marketJsonCacheTs = 0;
+  };
+
+  const haremFeed = new HaremFeed({ hasClients });
+  const bistFeed = new BistAndHistoryFeed(haremFeed, {
+    hasClients,
+    onUpdate: () => {
+      invalidateMarketCache();
+      broadcastTick([]);
+    }
+  });
 
   // Health check endpoint for Render & Docker
   app.get('/healthz', (_req, res) => {
@@ -46,25 +88,32 @@ export function createAppServer({ startFeeds = true } = {}) {
     res.json({ version: APP_VERSION, buildId: BUILD_ID });
   });
 
-  // Full live market snapshot
+  // Full live market snapshot (short-TTL serialized cache invalidated on feed updates)
   app.get('/api/market', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const quotesMap = haremFeed.getQuotesMap();
-    res.json({
-      version: APP_VERSION,
-      buildId: BUILD_ID,
-      bsmvRate: BSMV_RATE,
-      status: haremFeed.getStatus(),
-      session: getTurkeyMarketHours(),
-      quotes: haremFeed.getQuotesArray(),
-      banks: {
-        GRAM24: computeBankSpreads(quotesMap, 'GRAM24', false),
-        USDTRY: computeBankSpreads(quotesMap, 'USDTRY', false),
-        EURTRY: computeBankSpreads(quotesMap, 'EURTRY', false)
-      },
-      bist: bistFeed.getBistSnapshot(),
-      serverTime: Date.now()
-    });
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const now = Date.now();
+    if (!marketJsonCache || now - marketJsonCacheTs >= MARKET_CACHE_TTL_MS) {
+      const quotesMap = haremFeed.getQuotesMap();
+      const session = getTurkeyMarketHours();
+      marketJsonCache = JSON.stringify({
+        version: APP_VERSION,
+        buildId: BUILD_ID,
+        bsmvRate: BSMV_RATE,
+        status: haremFeed.getStatus(),
+        session,
+        quotes: haremFeed.getQuotesArray(),
+        banks: {
+          GRAM24: computeBankSpreads(quotesMap, 'GRAM24', false, session),
+          USDTRY: computeBankSpreads(quotesMap, 'USDTRY', false, session),
+          EURTRY: computeBankSpreads(quotesMap, 'EURTRY', false, session)
+        },
+        bist: bistFeed.getBistSnapshot(),
+        serverTime: now
+      });
+      marketJsonCacheTs = now;
+    }
+    res.send(marketJsonCache);
   });
 
   // Live Turkish bank spreads endpoint
@@ -87,8 +136,12 @@ export function createAppServer({ startFeeds = true } = {}) {
 
   // 1G / 1H / 1A historical chart endpoint
   app.get('/api/history/:symbol', async (req, res) => {
+    const symbol = String(req.params.symbol || '').trim().toUpperCase();
+    if (!isValidHistorySymbol(symbol)) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(400).json({ error: 'Geçersiz sembol', symbol });
+    }
     res.setHeader('Cache-Control', 'public, max-age=20');
-    const symbol = String(req.params.symbol || 'HAS').toUpperCase();
     const range = String(req.query.range || '1G').toUpperCase();
     try {
       const history = await bistFeed.getHistory(symbol, range);
@@ -98,31 +151,26 @@ export function createAppServer({ startFeeds = true } = {}) {
     }
   });
 
-  // Dynamic Service Worker with injected BUILD_ID for automatic updates on deploy
-  app.get('/sw.js', async (_req, res, next) => {
-    try {
-      const { readFile } = await import('node:fs/promises');
-      const rawSw = await readFile(join(PUBLIC_DIR, 'sw.js'), 'utf8');
-      const stampedSw = rawSw.replace(/__BUILD_ID__/g, `${APP_VERSION}-${BUILD_ID}`);
-      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-      res.setHeader('Service-Worker-Allowed', '/');
-      res.send(stampedSw);
-    } catch (err) {
-      next(err);
-    }
+  // Pre-stamped in-memory Service Worker for zero-I/O automatic updates on deploy
+  app.get('/sw.js', (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.send(stampedSw);
   });
 
-  // Strict no-cache for HTML & manifest so PWA updates immediately
+  // Strict cache policy: no-cache + ETag on unhashed JS/CSS to prevent SW precache stale-cache traps
   app.use(
     express.static(PUBLIC_DIR, {
       setHeaders(res, filePath) {
         if (filePath.endsWith('.html') || filePath.endsWith('.webmanifest')) {
           res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-        } else if (filePath.includes('/icons/')) {
+        } else if (filePath.includes('/icons/') || filePath.includes('\\icons\\')) {
           res.setHeader('Cache-Control', 'public, max-age=604800');
+        } else if (filePath.endsWith('.js') || filePath.endsWith('.css')) {
+          res.setHeader('Cache-Control', 'no-cache');
         } else {
-          res.setHeader('Cache-Control', 'public, max-age=300');
+          res.setHeader('Cache-Control', 'no-cache');
         }
       }
     })
@@ -135,42 +183,106 @@ export function createAppServer({ startFeeds = true } = {}) {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    maxPayload: 16 * 1024,
+    perMessageDeflate: {
+      threshold: 1024
+    }
+  });
 
-  const buildBroadcastPayload = (type, extra = {}) => {
+  let lastBroadcastBankBucket = getBankMicroBucket();
+  let lastBroadcastBistFetch = bistFeed.lastBistFetch;
+
+  const buildSnapshotPayload = () => {
+    const now = Date.now();
     const quotesMap = haremFeed.getQuotesMap();
+    const session = getTurkeyMarketHours();
     return JSON.stringify({
-      type,
+      type: 'snapshot',
+      ts: now,
+      serverTime: now,
       version: APP_VERSION,
       buildId: BUILD_ID,
       status: haremFeed.getStatus(),
-      session: getTurkeyMarketHours(),
+      session,
       quotes: haremFeed.getQuotesArray(),
       banks: {
-        GRAM24: computeBankSpreads(quotesMap, 'GRAM24', false),
-        USDTRY: computeBankSpreads(quotesMap, 'USDTRY', false),
-        EURTRY: computeBankSpreads(quotesMap, 'EURTRY', false)
+        GRAM24: computeBankSpreads(quotesMap, 'GRAM24', false, session),
+        USDTRY: computeBankSpreads(quotesMap, 'USDTRY', false, session),
+        EURTRY: computeBankSpreads(quotesMap, 'EURTRY', false, session)
       },
       bist: bistFeed.getBistSnapshot(),
-      serverTime: Date.now(),
-      ...extra
+      changedIds: []
     });
+  };
+
+  const buildTickPayload = (changedIds = []) => {
+    const now = Date.now();
+    const session = getTurkeyMarketHours();
+    const compactQuotes = [];
+    for (const id of changedIds) {
+      const q = haremFeed.getQuote(id);
+      if (q) compactQuotes.push(toCompactQuoteDelta(q));
+    }
+
+    const payload = {
+      type: 'tick',
+      ts: now,
+      serverTime: now,
+      changedIds,
+      status: haremFeed.getStatus(),
+      session,
+      quotes: compactQuotes
+    };
+
+    const currentBankBucket = getBankMicroBucket(now);
+    const bankAnchorChanged = changedIds.some((id) => BANK_ANCHOR_IDS.has(id));
+    if (bankAnchorChanged || currentBankBucket !== lastBroadcastBankBucket) {
+      const quotesMap = haremFeed.getQuotesMap();
+      payload.banks = {
+        GRAM24: computeBankSpreads(quotesMap, 'GRAM24', false, session),
+        USDTRY: computeBankSpreads(quotesMap, 'USDTRY', false, session),
+        EURTRY: computeBankSpreads(quotesMap, 'EURTRY', false, session)
+      };
+      lastBroadcastBankBucket = currentBankBucket;
+    }
+
+    if (bistFeed.lastBistFetch !== lastBroadcastBistFetch) {
+      payload.bist = bistFeed.getBistSnapshot();
+      lastBroadcastBistFetch = bistFeed.lastBistFetch;
+    }
+
+    return JSON.stringify(payload);
   };
 
   wss.on('connection', (ws) => {
     ws.isAlive = true;
+    ws.on('error', () => {});
     ws.on('pong', () => {
       ws.isAlive = true;
     });
 
+    // If this is the first active client after idle, align delta baselines with the snapshot it receives
+    if (wss.clients.size === 1) {
+      lastBroadcastBankBucket = getBankMicroBucket();
+      lastBroadcastBistFetch = bistFeed.lastBistFetch;
+    }
+
     // Send initial full snapshot immediately
-    ws.send(buildBroadcastPayload('snapshot'));
+    if (ws.readyState === 1) {
+      ws.send(buildSnapshotPayload());
+    }
 
     ws.on('message', (msg) => {
       try {
         const parsed = JSON.parse(String(msg));
         if (parsed?.type === 'ping') {
-          ws.send(JSON.stringify({ type: 'pong', serverTime: Date.now() }));
+          if (ws.readyState === 1 && ws.bufferedAmount < WS_MAX_BUFFERED_BYTES) {
+            const now = Date.now();
+            ws.send(JSON.stringify({ type: 'pong', ts: now, serverTime: now }));
+          }
         }
       } catch {
         // ignore malformed frames
@@ -178,33 +290,61 @@ export function createAppServer({ startFeeds = true } = {}) {
     });
   });
 
-  // Throttle live broadcasts smoothly (max ~1 msg/sec to keep mobile battery & UI silky)
+  // Throttle live broadcasts smoothly (max ~1 msg/sec) while accumulating ALL changedIds across the window
   let lastBroadcast = 0;
   let pendingTimer = null;
+  const pendingChangedIds = new Set();
 
   const broadcastTick = (changedIds = []) => {
-    if (wss.clients.size === 0) return;
+    if (!wss || wss.clients.size === 0) return;
+
+    for (const id of changedIds) {
+      if (id) pendingChangedIds.add(id);
+    }
+
     const now = Date.now();
-    const run = () => {
+    const flush = () => {
       lastBroadcast = Date.now();
       pendingTimer = null;
-      const msg = buildBroadcastPayload('tick', { changedIds });
+      const flushedIds = Array.from(pendingChangedIds);
+      pendingChangedIds.clear();
+
+      if (!wss || wss.clients.size === 0) return;
+
+      const msg = buildTickPayload(flushedIds);
       for (const client of wss.clients) {
-        if (client.readyState === 1) {
-          client.send(msg);
+        if (client.readyState !== 1) continue;
+        if (client.bufferedAmount >= WS_TERMINATE_BUFFERED_BYTES) {
+          client.terminate();
+          continue;
         }
+        if (client.bufferedAmount >= WS_MAX_BUFFERED_BYTES) {
+          continue;
+        }
+        client.send(msg);
       }
     };
 
-    if (now - lastBroadcast >= 900) {
-      run();
+    if (now - lastBroadcast >= WS_BROADCAST_THROTTLE_MS && !pendingTimer) {
+      flush();
     } else if (!pendingTimer) {
-      pendingTimer = setTimeout(run, 900 - (now - lastBroadcast));
+      pendingTimer = setTimeout(flush, Math.max(0, WS_BROADCAST_THROTTLE_MS - (now - lastBroadcast)));
     }
   };
 
-  haremFeed.on('update', ({ changedIds }) => broadcastTick(changedIds));
-  haremFeed.on('status', () => broadcastTick([]));
+  haremFeed.on('update', ({ changedIds }) => {
+    invalidateMarketCache();
+    broadcastTick(changedIds);
+  });
+  haremFeed.on('status', () => {
+    invalidateMarketCache();
+    broadcastTick([]);
+  });
+
+  if (startFeeds) {
+    haremFeed.start();
+    bistFeed.start();
+  }
 
   // Heartbeat to prune dead mobile sockets
   const heartbeat = setInterval(() => {
@@ -221,6 +361,7 @@ export function createAppServer({ startFeeds = true } = {}) {
   server.on('close', () => {
     clearInterval(heartbeat);
     if (pendingTimer) clearTimeout(pendingTimer);
+    pendingChangedIds.clear();
     haremFeed.stop();
     bistFeed.stop();
   });

@@ -2,9 +2,10 @@
 const SW_VERSION = '__BUILD_ID__';
 const STATIC_CACHE = `piyasa-radar-static-${SW_VERSION}`;
 const RUNTIME_CACHE = `piyasa-radar-runtime-${SW_VERSION}`;
+const MAX_RUNTIME_ENTRIES = 30;
+const NAV_TIMEOUT_MS = 1800;
 
 const PRECACHE_ASSETS = [
-  '/',
   '/index.html',
   '/styles.css',
   '/js/app.js',
@@ -12,16 +13,31 @@ const PRECACHE_ASSETS = [
   '/js/formatters.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/apple-touch-icon-180.png',
   '/icons/favicon-32.png'
 ];
+
+async function pruneCache(cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const keys = await cache.keys();
+  if (keys.length <= maxEntries) return;
+  const excess = keys.length - maxEntries;
+  await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)));
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(STATIC_CACHE)
-      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then((cache) =>
+        Promise.all(
+          PRECACHE_ASSETS.map(async (url) => {
+            const res = await fetch(new Request(url, { cache: 'reload' }));
+            if (res && res.ok) {
+              await cache.put(url, res);
+            }
+          })
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -64,52 +80,112 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for live market APIs with offline runtime cache fallback
+  // Network-first for live market APIs with bounded runtime cache & clean 503 JSON offline fallback
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (response && response.ok) {
             const copy = response.clone();
-            caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
+            event.waitUntil(
+              caches
+                .open(RUNTIME_CACHE)
+                .then((cache) => cache.put(request, copy))
+                .then(() => pruneCache(RUNTIME_CACHE, MAX_RUNTIME_ENTRIES))
+            );
           }
           return response;
         })
-        .catch(() => caches.match(request))
+        .catch(() =>
+          caches.match(request).then(
+            (cached) =>
+              cached ||
+              new Response(JSON.stringify({ offline: true, error: 'Çevrimdışı' }), {
+                status: 503,
+                headers: { 'Content-Type': 'application/json; charset=utf-8' }
+              })
+          )
+        )
     );
     return;
   }
 
-  // Network-first for HTML navigations so deploys appear immediately
+  // Network-first HTML navigation with 1.8s timeout fallback to cached /index.html
   if (request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
+    const networkFetch = fetch(request).then((response) => {
+      if (response && response.ok) {
+        const copy = response.clone();
+        event.waitUntil(
+          caches.open(STATIC_CACHE).then((cache) => cache.put('/index.html', copy))
+        );
+      }
+      return response;
+    });
+
+    event.waitUntil(networkFetch.catch(() => {}));
+
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put('/index.html', copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match('/index.html'))
+      caches.match('/index.html').then((cached) => {
+        if (!cached) {
+          return networkFetch.catch(
+            () =>
+              new Response('Çevrimdışı — lütfen bağlantınızı kontrol edin.', {
+                status: 503,
+                headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+              })
+          );
+        }
+
+        return new Promise((resolve) => {
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              resolve(cached);
+            }
+          }, NAV_TIMEOUT_MS);
+
+          networkFetch
+            .then((res) => {
+              if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                resolve(res && res.ok ? res : cached);
+              }
+            })
+            .catch(() => {
+              if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                resolve(cached);
+              }
+            });
+        });
+      })
     );
     return;
   }
 
-  // Stale-while-revalidate for CSS, JS, icons, and manifest
+  // Stale-while-revalidate for CSS, JS, icons, and manifest (waitUntil keeps SW alive)
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (response && response.ok) {
             const copy = response.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy));
+            event.waitUntil(
+              caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy))
+            );
           }
           return response;
         })
         .catch(() => cached);
 
-      return cached || networkFetch;
+      if (cached) {
+        event.waitUntil(networkFetch);
+        return cached;
+      }
+      return networkFetch;
     })
   );
 });

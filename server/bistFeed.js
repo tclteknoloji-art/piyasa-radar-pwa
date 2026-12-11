@@ -1,10 +1,37 @@
-import { BIST_SYMBOLS, INSTRUMENT_BY_ID } from './config.js';
+import { getTurkeyMarketHours } from './banksFeed.js';
+import { BIST_SYMBOLS, INSTRUMENTS, INSTRUMENT_BY_ID } from './config.js';
 
 const YAHOO_HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   Accept: 'application/json'
 };
+
+const BIST_FETCH_CONCURRENCY = 4;
+const BIST_ACTIVE_POLL_MS = 35000;
+const BIST_IDLE_POLL_MS = 300000; // 5 min when market closed or no active WS clients
+const MAX_HISTORY_CACHE_ENTRIES = 60;
+
+export const VALID_HISTORY_SYMBOLS = new Set([
+  ...INSTRUMENTS.map((i) => i.id),
+  ...BIST_SYMBOLS.map((b) => b.id)
+]);
+
+export function isValidHistorySymbol(symbol) {
+  return VALID_HISTORY_SYMBOLS.has(symbol);
+}
+
+async function runWithConcurrency(items, limit, worker) {
+  const maxWorkers = Math.min(Math.max(1, limit), items.length);
+  let cursor = 0;
+  const runners = Array.from({ length: maxWorkers }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+}
 
 async function fetchYahooChart(symbol, range, interval) {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
@@ -22,13 +49,19 @@ async function fetchYahooChart(symbol, range, interval) {
 }
 
 export class BistAndHistoryFeed {
-  constructor(haremFeed) {
+  constructor(haremFeed, { hasClients = null, onUpdate = null, maxHistoryCacheEntries = MAX_HISTORY_CACHE_ENTRIES } = {}) {
     this.haremFeed = haremFeed;
     this.bistQuotes = new Map();
     this.lastBistFetch = 0;
     this.bistSource = 'seed';
-    this.historyCache = new Map(); // key -> { ts, payload }
+    this.historyCache = new Map(); // key -> { ts, ttl, payload }
+    this.historyInFlight = new Map(); // key -> Promise
+    this.maxHistoryCacheEntries = maxHistoryCacheEntries;
     this.refreshTimer = null;
+    this.refreshInFlight = null;
+    this._running = false;
+    this._hasClients = typeof hasClients === 'function' ? hasClients : () => true;
+    this._onUpdate = typeof onUpdate === 'function' ? onUpdate : null;
 
     this._initSeedBist();
   }
@@ -57,27 +90,46 @@ export class BistAndHistoryFeed {
     }
   }
 
+  _getNextPollDelayMs() {
+    const session = getTurkeyMarketHours();
+    return session.isBistOpen && this._hasClients() ? BIST_ACTIVE_POLL_MS : BIST_IDLE_POLL_MS;
+  }
+
+  _scheduleNextRefresh() {
+    if (!this._running) return;
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      this.refreshBist()
+        .catch(() => {})
+        .finally(() => this._scheduleNextRefresh());
+    }, this._getNextPollDelayMs());
+  }
+
   start() {
-    this.refreshBist().catch(() => {});
-    this.refreshTimer = setInterval(() => {
-      this.refreshBist().catch(() => {});
-    }, 35000);
+    this._running = true;
+    this.refreshBist()
+      .catch(() => {})
+      .finally(() => this._scheduleNextRefresh());
   }
 
   stop() {
+    this._running = false;
     if (this.refreshTimer) {
-      clearInterval(this.refreshTimer);
+      clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
     }
   }
 
   async refreshBist() {
+    if (this.refreshInFlight) return this.refreshInFlight;
+
     const now = Date.now();
     if (now - this.lastBistFetch < 15000) return this.getBistSnapshot();
 
-    let successCount = 0;
-    await Promise.all(
-      BIST_SYMBOLS.map(async (item) => {
+    this.refreshInFlight = (async () => {
+      let successCount = 0;
+      await runWithConcurrency(BIST_SYMBOLS, BIST_FETCH_CONCURRENCY, async (item) => {
         try {
           const result = await fetchYahooChart(item.yahoo, '5d', '1d');
           const meta = result.meta || {};
@@ -110,12 +162,20 @@ export class BistAndHistoryFeed {
         } catch {
           // Keep previous or seed quote gracefully
         }
-      })
-    );
+      });
 
-    this.lastBistFetch = Date.now();
-    if (successCount > 0) this.bistSource = 'yahoo-live';
-    return this.getBistSnapshot();
+      this.lastBistFetch = Date.now();
+      if (successCount > 0) this.bistSource = 'yahoo-live';
+      const snapshot = this.getBistSnapshot();
+      if (this._onUpdate) this._onUpdate(snapshot);
+      return snapshot;
+    })();
+
+    try {
+      return await this.refreshInFlight;
+    } finally {
+      this.refreshInFlight = null;
+    }
   }
 
   getBistSnapshot() {
@@ -128,6 +188,29 @@ export class BistAndHistoryFeed {
     };
   }
 
+  _setHistoryCache(cacheKey, payload, ttl) {
+    const now = Date.now();
+    if (this.historyCache.has(cacheKey)) {
+      this.historyCache.delete(cacheKey);
+    }
+    this.historyCache.set(cacheKey, { ts: now, ttl, payload });
+
+    if (this.historyCache.size > this.maxHistoryCacheEntries) {
+      // First evict any expired entries
+      for (const [key, entry] of this.historyCache.entries()) {
+        if (now - entry.ts >= entry.ttl) {
+          this.historyCache.delete(key);
+        }
+      }
+      // Then evict oldest entries (FIFO/LRU by Map insertion order)
+      while (this.historyCache.size > this.maxHistoryCacheEntries) {
+        const oldestKey = this.historyCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.historyCache.delete(oldestKey);
+      }
+    }
+  }
+
   /**
    * Returns 1G / 1H / 1A chart points for any Harem Altın, FX, or BIST symbol.
    */
@@ -136,54 +219,73 @@ export class BistAndHistoryFeed {
     const cacheKey = `${symbol}:${cleanRange}`;
     const ttl = cleanRange === '1G' ? 30000 : 120000;
     const cached = this.historyCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < ttl) {
-      return cached.payload;
-    }
-
-    const livePrice = this._resolveLivePrice(symbol);
-    let points = [];
-    let source = 'yahoo-history';
-
-    try {
-      points = await this._fetchRealSeries(symbol, cleanRange, livePrice);
-    } catch {
-      points = [];
-    }
-
-    if (points.length < 6) {
-      source = 'interpolated';
-      points = this._generateFallbackSeries(symbol, cleanRange, livePrice);
-    }
-
-    // Append current live tick to keep right edge synchronized with live Harem/BIST price
-    if (livePrice > 0 && points.length > 0) {
-      const now = Date.now();
-      const last = points[points.length - 1];
-      if (now - last.t > 15000) {
-        points.push({ t: now, v: livePrice });
-      } else {
-        last.v = livePrice;
+    if (cached) {
+      if (Date.now() - cached.ts < ttl) {
+        // Refresh LRU position
+        this.historyCache.delete(cacheKey);
+        this.historyCache.set(cacheKey, cached);
+        return cached.payload;
       }
+      this.historyCache.delete(cacheKey);
     }
 
-    const values = points.map((p) => p.v);
-    const open = values[0] || livePrice;
-    const close = values[values.length - 1] || livePrice;
-    const high = Math.max(...values);
-    const low = Math.min(...values);
-    const changePct = open > 0 ? ((close - open) / open) * 100 : 0;
+    if (this.historyInFlight.has(cacheKey)) {
+      return this.historyInFlight.get(cacheKey);
+    }
 
-    const payload = {
-      symbol,
-      range: cleanRange,
-      source,
-      stats: { open, close, high, low, changePct },
-      points,
-      updatedAt: Date.now()
-    };
+    const fetchPromise = (async () => {
+      const livePrice = this._resolveLivePrice(symbol);
+      let points = [];
+      let source = 'yahoo-history';
 
-    this.historyCache.set(cacheKey, { ts: Date.now(), payload });
-    return payload;
+      try {
+        points = await this._fetchRealSeries(symbol, cleanRange, livePrice);
+      } catch {
+        points = [];
+      }
+
+      if (points.length < 6) {
+        source = 'interpolated';
+        points = this._generateFallbackSeries(symbol, cleanRange, livePrice);
+      }
+
+      // Append current live tick to keep right edge synchronized with live Harem/BIST price
+      if (livePrice > 0 && points.length > 0) {
+        const now = Date.now();
+        const last = points[points.length - 1];
+        if (now - last.t > 15000) {
+          points.push({ t: now, v: livePrice });
+        } else {
+          last.v = livePrice;
+        }
+      }
+
+      const values = points.map((p) => p.v);
+      const open = values[0] || livePrice;
+      const close = values[values.length - 1] || livePrice;
+      const high = Math.max(...values);
+      const low = Math.min(...values);
+      const changePct = open > 0 ? ((close - open) / open) * 100 : 0;
+
+      const payload = {
+        symbol,
+        range: cleanRange,
+        source,
+        stats: { open, close, high, low, changePct },
+        points,
+        updatedAt: Date.now()
+      };
+
+      this._setHistoryCache(cacheKey, payload, ttl);
+      return payload;
+    })();
+
+    this.historyInFlight.set(cacheKey, fetchPromise);
+    try {
+      return await fetchPromise;
+    } finally {
+      this.historyInFlight.delete(cacheKey);
+    }
   }
 
   _resolveLivePrice(symbol) {

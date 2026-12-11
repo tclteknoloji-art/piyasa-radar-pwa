@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import test from 'node:test';
+import { performance } from 'node:perf_hooks';
 import WebSocket from 'ws';
 import { BSMV_RATE, calculatePortfolio, convertAssets } from '../public/js/formatters.js';
-import { computeBankSpreads } from '../server/banksFeed.js';
+import { computeBankSpreads, getTurkeyMarketHours } from '../server/banksFeed.js';
+import { BistAndHistoryFeed } from '../server/bistFeed.js';
+import { HaremFeed } from '../server/haremFeed.js';
 import { createAppServer } from '../server/index.js';
 
 const MOCK_QUOTES = {
@@ -150,3 +154,238 @@ test('HTTP API, auto-updating SW stamping, static icons, and WebSocket server wo
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Compact WS delta ticks, changedIds throttle accumulation, and ping/pong heartbeat', async () => {
+  // Avoid landing directly on a 15-second bank micro-bucket boundary during the 1-quote tick check
+  const msToNextBucket = 15000 - (Date.now() % 15000);
+  if (msToNextBucket < 1800) {
+    await new Promise((resolve) => setTimeout(resolve, msToNextBucket + 30));
+  }
+
+  const { server, haremFeed } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  let ws;
+  try {
+    const queue = [];
+    const waiters = [];
+    const nextMessage = (timeoutMs = 4000) =>
+      new Promise((resolve, reject) => {
+        if (queue.length > 0) return resolve(queue.shift());
+        const timer = setTimeout(() => reject(new Error('WS message timeout')), timeoutMs);
+        waiters.push((item) => {
+          clearTimeout(timer);
+          resolve(item);
+        });
+      });
+
+    ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    ws.on('message', (raw) => {
+      const text = String(raw);
+      const item = { rawBytes: Buffer.byteLength(text, 'utf8'), data: JSON.parse(text) };
+      if (waiters.length > 0) waiters.shift()(item);
+      else queue.push(item);
+    });
+
+    // 1. Initial snapshot must remain backwards-compatible
+    const snap = await nextMessage();
+    assert.equal(snap.data.type, 'snapshot');
+    assert.equal(snap.data.quotes.length, 10);
+    assert.ok(snap.data.banks && snap.data.bist);
+    assert.deepEqual(snap.data.changedIds, []);
+
+    // 2. Client ping -> server pong with ts
+    ws.send(JSON.stringify({ type: 'ping' }));
+    const pong = await nextMessage();
+    assert.equal(pong.data.type, 'pong');
+    assert.equal(typeof pong.data.ts, 'number');
+
+    // 3. Single non-bank quote change -> compact tick (< 3500 B raw, omits unchanged banks & bist)
+    haremFeed._handleHaremPayload({
+      ALTIN: { alis: '6161.50', satis: '6198.90', kapanis: '6128.62' }
+    });
+    const tick1 = await nextMessage();
+    assert.equal(tick1.data.type, 'tick');
+    assert.ok(tick1.rawBytes < 3500, `Expected compact tick < 3500 B, got ${tick1.rawBytes} B`);
+    assert.deepEqual(tick1.data.changedIds, ['HAS']);
+    assert.equal(tick1.data.quotes.length, 1);
+    assert.equal(tick1.data.quotes[0].id, 'HAS');
+    assert.equal(tick1.data.quotes[0].sell, 6198.9);
+    assert.equal(tick1.data.bist, undefined, 'Unchanged bist must be omitted from tick');
+    assert.equal(tick1.data.banks, undefined, 'Unchanged banks must be omitted when non-anchor moves');
+
+    // 4. Rapid updates inside the 900 ms throttle window must accumulate ALL changedIds (none dropped)
+    haremFeed._handleHaremPayload({
+      CEYREK_YENI: { alis: '10020', satis: '10150', kapanis: '10036' }
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    haremFeed._handleHaremPayload({
+      ONS: { alis: '3721.00', satis: '3722.50', kapanis: '3693.70' }
+    });
+
+    const tick2 = await nextMessage(3000);
+    assert.equal(tick2.data.type, 'tick');
+    assert.ok(tick2.data.changedIds.includes('CEYREK'), 'First throttled changedId must not be dropped');
+    assert.ok(tick2.data.changedIds.includes('ONS'), 'Second throttled changedId must not be dropped');
+    assert.equal(tick2.data.quotes.length, 2);
+    assert.equal(tick2.data.bist, undefined);
+    assert.ok(tick2.rawBytes < 3500, `Expected 2-quote tick < 3500 B, got ${tick2.rawBytes} B`);
+
+    // 5. Bank anchor move (GRAM24) must include updated banks section
+    haremFeed._handleHaremPayload({
+      KULCEALTIN: { alis: '6140.00', satis: '6235.00', kapanis: '6152.31' }
+    });
+    const tick3 = await nextMessage(3000);
+    assert.equal(tick3.data.type, 'tick');
+    assert.ok(tick3.data.changedIds.includes('GRAM24'));
+    assert.ok(tick3.data.banks && tick3.data.banks.GRAM24, 'Banks must be included when GRAM24 changes');
+    assert.equal(tick3.data.bist, undefined);
+  } finally {
+    if (ws && ws.readyState <= 1) ws.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('History API validates symbols (400 on unknown), bounds historyCache to 60 entries, and deduplicates in-flight fetches', async () => {
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const invalidRes = await fetch(`${baseUrl}/api/history/INVALID_SYM_XYZ?range=1G`);
+    assert.equal(invalidRes.status, 400);
+    const invalidBody = await invalidRes.json();
+    assert.ok(invalidBody.error);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  // Verify historyCache stays bounded at max 60 entries and evicts expired/oldest entries
+  const feed = new BistAndHistoryFeed(new HaremFeed());
+  // Seed 5 already-expired entries and 80 fresh entries
+  for (let i = 0; i < 5; i++) {
+    feed.historyCache.set(`EXPIRED_${i}:1G`, { ts: Date.now() - 120000, ttl: 30000, payload: { id: i } });
+  }
+  for (let i = 0; i < 80; i++) {
+    feed._setHistoryCache(`SYM_${i}:1G`, { symbol: `SYM_${i}` }, 60000);
+  }
+  assert.equal(feed.historyCache.size, 60, 'historyCache must never exceed 60 entries');
+  assert.equal(feed.historyCache.has('EXPIRED_0:1G'), false, 'Expired entries must be evicted');
+  assert.equal(feed.historyCache.has('SYM_0:1G'), false, 'Oldest entries must be evicted');
+  assert.equal(feed.historyCache.has('SYM_79:1G'), true, 'Most recent entries must be retained');
+
+  // Verify concurrent getHistory calls for same symbol:range share a single in-flight fetch
+  let fetchCalls = 0;
+  feed._fetchRealSeries = async () => {
+    fetchCalls += 1;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const now = Date.now();
+    return Array.from({ length: 8 }, (_, idx) => ({ t: now - (8 - idx) * 60000, v: 6150 + idx }));
+  };
+  const [resA, resB] = await Promise.all([feed.getHistory('HAS', '1G'), feed.getHistory('HAS', '1G')]);
+  assert.equal(fetchCalls, 1, 'Concurrent getHistory calls must be deduplicated');
+  assert.equal(resA.symbol, 'HAS');
+  assert.deepEqual(resA, resB);
+});
+
+test('In-memory /sw.js, static CSS/JS no-cache + ETag headers, and /api/market short-TTL cache invalidation', async () => {
+  const { server, haremFeed } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // /sw.js headers and stamped content
+    const swRes = await fetch(`${baseUrl}/sw.js`);
+    assert.equal(swRes.status, 200);
+    const swCacheControl = swRes.headers.get('cache-control') || '';
+    assert.ok(swCacheControl.includes('no-store'), `Expected no-store on /sw.js, got: ${swCacheControl}`);
+    assert.ok(swCacheControl.includes('no-cache'), `Expected no-cache on /sw.js, got: ${swCacheControl}`);
+    const swBody = await swRes.text();
+    assert.ok(!swBody.includes('__BUILD_ID__'));
+
+    // Static CSS and JS must serve Cache-Control: no-cache and ETag (supporting 304)
+    for (const path of ['/styles.css', '/js/app.js']) {
+      const res = await fetch(`${baseUrl}${path}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-cache', `Expected no-cache on ${path}`);
+      const etag = res.headers.get('etag');
+      assert.ok(etag, `Expected ETag on ${path}`);
+      await res.text();
+
+      const condStatus = await new Promise((resolve, reject) => {
+        const req = http.get(
+          `${baseUrl}${path}`,
+          { headers: { 'If-None-Match': etag, Connection: 'close' } },
+          (resp) => {
+            resp.resume();
+            resolve(resp.statusCode);
+          }
+        );
+        req.on('error', reject);
+      });
+      assert.equal(condStatus, 304, `Expected 304 Not Modified for matching ETag on ${path}`);
+    }
+
+    // Icons keep long-lived cache
+    const iconRes = await fetch(`${baseUrl}/icons/icon-192.png`);
+    assert.equal(iconRes.status, 200);
+    assert.equal(iconRes.headers.get('cache-control'), 'public, max-age=604800');
+    await iconRes.arrayBuffer();
+
+    // /api/market short-TTL cache returns identical payload within 500ms and invalidates immediately on feed update
+    const m1 = await (await fetch(`${baseUrl}/api/market`)).json();
+    const m2 = await (await fetch(`${baseUrl}/api/market`)).json();
+    assert.equal(m1.serverTime, m2.serverTime, 'Consecutive /api/market calls within TTL should hit cache');
+
+    haremFeed._handleHaremPayload({
+      ALTIN: { alis: '6180.00', satis: '6220.00', kapanis: '6128.62' }
+    });
+    const m3 = await (await fetch(`${baseUrl}/api/market`)).json();
+    const hasQuote = m3.quotes.find((q) => q.id === 'HAS');
+    assert.equal(hasQuote.sell, 6220, '/api/market cache must invalidate immediately on feed update');
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('getTurkeyMarketHours cached DateTimeFormat benchmark (< 30ms for 1000 calls) and single-pass bank spreads', () => {
+  // Warm up JIT
+  for (let i = 0; i < 20; i++) getTurkeyMarketHours();
+
+  const start = performance.now();
+  let lastSession = null;
+  for (let i = 0; i < 1000; i++) {
+    lastSession = getTurkeyMarketHours();
+  }
+  const elapsedMs = performance.now() - start;
+
+  assert.ok(elapsedMs < 30, `Expected 1000 getTurkeyMarketHours() calls < 30 ms, got ${elapsedMs.toFixed(2)} ms`);
+  assert.match(lastSession.istanbulTime, /^\d{2}:\d{2}$/);
+  assert.equal(typeof lastSession.isBusinessHours, 'boolean');
+  assert.equal(typeof lastSession.isBistOpen, 'boolean');
+
+  // Verify precomputed session injection and single-pass min/max accuracy
+  const customSession = {
+    istanbulTime: '11:30',
+    weekday: 'Wed',
+    isWeekend: false,
+    isBusinessHours: true,
+    isBistOpen: true,
+    sessionLabel: 'Mesai İçi (Dar Makas)'
+  };
+  const result = computeBankSpreads(MOCK_QUOTES, 'GRAM24', false, customSession);
+  assert.strictEqual(result.session, customSession);
+
+  const minSell = Math.min(...result.banks.map((b) => b.sell));
+  const maxBuy = Math.max(...result.banks.map((b) => b.buy));
+  assert.equal(result.summary.bestSellBank.sell, minSell);
+  assert.equal(result.summary.bestBuyBank.buy, maxBuy);
+  for (let i = 1; i < result.banks.length; i++) {
+    assert.ok(result.banks[i].spreadPct >= result.banks[i - 1].spreadPct, 'Banks must remain sorted by spreadPct');
+  }
+});
+

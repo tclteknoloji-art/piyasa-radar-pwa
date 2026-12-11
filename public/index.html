@@ -9,6 +9,8 @@
       content="Piyasa Radar PWA: Canlı Harem Altın WebSocket fiyatları, USD/EUR, %0,2 BSMV çift yönlü çevirici, ağırlıklı ortalama maliyetli portföy takibi, canlı Türkiye banka makasları, BIST ve fiyat alarmları."
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="format-detection" content="telephone=no" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Piyasa Radar" />
 
@@ -19,12 +21,22 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180.png" />
 
+    <link rel="modulepreload" href="/js/formatters.js" />
+    <link rel="modulepreload" href="/js/chart.js" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -32,7 +44,27 @@
     <header class="topbar">
       <div class="topbar-inner">
         <a href="#markets" class="brand" id="brandHomeLink">
-          <img src="/icons/icon-192.png" alt="Piyasa Radar" class="brand-icon" width="34" height="34" />
+          <svg
+            class="brand-icon"
+            width="34"
+            height="34"
+            viewBox="0 0 34 34"
+            fill="none"
+            role="img"
+            aria-label="Piyasa Radar"
+          >
+            <rect width="34" height="34" rx="9" fill="#12161c" />
+            <circle cx="17" cy="17" r="11" stroke="#d4af37" stroke-opacity="0.35" stroke-width="1.4" />
+            <circle cx="17" cy="17" r="6.5" stroke="#d4af37" stroke-opacity="0.55" stroke-width="1.3" />
+            <path
+              d="M8.5 21.5L13.5 16.5L17 19.2L24.5 11.5"
+              stroke="#ebc85b"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle cx="24.5" cy="11.5" r="2.2" fill="#16c784" />
+          </svg>
           <div class="brand-text">
             <span class="brand-title">Piyasa Radar</span>
             <span class="brand-sub">
@@ -44,7 +76,7 @@
         </a>
 
         <nav class="desktop-nav" aria-label="Ana menü">
-          <button class="nav-btn active" data-view="markets" id="navMarkets">Piyasalar</button>
+          <button class="nav-btn active" data-view="markets" id="navMarkets" aria-current="page">Piyasalar</button>
           <button class="nav-btn" data-view="converter" id="navConverter">Çevirici</button>
           <button class="nav-btn" data-view="portfolio" id="navPortfolio">Portföy</button>
           <button class="nav-btn" data-view="banks" id="navBanks">Banka Makasları</button>
@@ -57,7 +89,7 @@
           <button class="icon-btn" id="installPwaBtn" style="display: none" title="Uygulamayı Yükle">
             <span>Yükle</span>
           </button>
-          <button class="icon-btn" id="headerAlertsBtn" data-view="alerts" title="Fiyat Alarmları">
+          <button class="icon-btn" id="headerAlertsBtn" data-view="alerts" title="Fiyat Alarmları" aria-label="Fiyat Alarmları">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
               <path d="M13.73 21a2 2 0 0 1-3.46 0" />
@@ -75,11 +107,31 @@
 
       <!-- Live Ticker Strip -->
       <div class="ticker-strip" aria-label="Canlı özet şeridi">
-        <div class="ticker-inner" id="tickerStrip"></div>
+        <div class="ticker-inner" id="tickerStrip">
+          <span class="skeleton-pill" aria-hidden="true"></span>
+          <span class="skeleton-pill" aria-hidden="true"></span>
+          <span class="skeleton-pill" aria-hidden="true"></span>
+          <span class="skeleton-pill" aria-hidden="true"></span>
+        </div>
       </div>
     </header>
 
     <main class="app-main">
+      <!-- Offline / Stale Connection Banner -->
+      <div class="offline-banner hidden" id="offlineBanner" role="status" aria-live="polite">
+        <span id="offlineBannerText">Bağlantı kesildi — önbellekteki veriler gösteriliyor.</span>
+        <button type="button" class="mini-btn" id="reconnectWsBtn">Yeniden Bağlan</button>
+      </div>
+
+      <!-- Dismissible iOS Safari Install Hint -->
+      <div class="ios-install-banner hidden" id="iosInstallBanner" role="region" aria-label="Ana Ekrana Ekle">
+        <span class="ios-install-text">
+          <strong>Ana Ekrana Ekle:</strong> Safari alt menüsünden <strong>Paylaş</strong> →
+          <strong>Ana Ekrana Ekle</strong> seçerek tam ekran uygulama gibi kullanın.
+        </span>
+        <button type="button" class="mini-btn" id="dismissIosInstallBtn" aria-label="Bildirimi kapat">Kapat</button>
+      </div>
+
       <!-- ===================== 1. PİYASALAR ===================== -->
       <section class="view-section active" id="view-markets">
         <div class="section-head">
@@ -90,9 +142,9 @@
             </p>
           </div>
           <div class="chip-group" id="marketFilterGroup">
-            <button class="chip active" data-filter="all">Tümü (10)</button>
-            <button class="chip" data-filter="gold">Altın (8)</button>
-            <button class="chip" data-filter="fx">Döviz (2)</button>
+            <button class="chip active" data-filter="all" aria-pressed="true">Tümü (10)</button>
+            <button class="chip" data-filter="gold" aria-pressed="false">Altın (8)</button>
+            <button class="chip" data-filter="fx" aria-pressed="false">Döviz (2)</button>
           </div>
         </div>
 
@@ -112,25 +164,58 @@
                     <th class="right">Satış</th>
                     <th class="right hide-sm">Makas</th>
                     <th class="right">Değişim</th>
-                    <th class="right">İşlem</th>
+                    <th class="right hide-sm">İşlem</th>
                   </tr>
                 </thead>
-                <tbody id="marketsTbody"></tbody>
+                <tbody id="marketsTbody">
+                  <tr class="skeleton-row" aria-hidden="true">
+                    <td><span class="skeleton-bar w-lg"></span></td>
+                    <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right hide-sm"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right"><span class="skeleton-bar w-xs"></span></td>
+                    <td class="right hide-sm"><span class="skeleton-bar w-sm"></span></td>
+                  </tr>
+                  <tr class="skeleton-row" aria-hidden="true">
+                    <td><span class="skeleton-bar w-lg"></span></td>
+                    <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right hide-sm"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right"><span class="skeleton-bar w-xs"></span></td>
+                    <td class="right hide-sm"><span class="skeleton-bar w-sm"></span></td>
+                  </tr>
+                  <tr class="skeleton-row" aria-hidden="true">
+                    <td><span class="skeleton-bar w-lg"></span></td>
+                    <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right hide-sm"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right"><span class="skeleton-bar w-xs"></span></td>
+                    <td class="right hide-sm"><span class="skeleton-bar w-sm"></span></td>
+                  </tr>
+                  <tr class="skeleton-row" aria-hidden="true">
+                    <td><span class="skeleton-bar w-lg"></span></td>
+                    <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right hide-sm"><span class="skeleton-bar w-sm"></span></td>
+                    <td class="right"><span class="skeleton-bar w-xs"></span></td>
+                    <td class="right hide-sm"><span class="skeleton-bar w-sm"></span></td>
+                  </tr>
+                </tbody>
               </table>
             </div>
           </div>
 
           <!-- Interactive 1G / 1H / 1A Chart -->
-          <div class="card chart-panel">
+          <div class="card chart-panel" id="mainChartPanel">
             <div class="card-header">
               <div>
                 <h2 class="card-title" id="chartSymbolTitle">Has Altın</h2>
                 <span class="inst-code" id="chartSymbolSub">Harem Altın • 999.9</span>
               </div>
               <div class="chip-group" id="chartRangeGroup">
-                <button class="chip active" data-range="1G">1G</button>
-                <button class="chip" data-range="1H">1H</button>
-                <button class="chip" data-range="1A">1A</button>
+                <button class="chip active" data-range="1G" aria-pressed="true">1G</button>
+                <button class="chip" data-range="1H" aria-pressed="false">1H</button>
+                <button class="chip" data-range="1A" aria-pressed="false">1A</button>
               </div>
             </div>
 
@@ -163,9 +248,9 @@
               </div>
             </div>
 
-            <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">
-              <button class="btn btn-primary" id="chartToConvertBtn" style="flex: 1">Çeviricide Aç</button>
-              <button class="btn" id="chartToAlertBtn" style="flex: 1">Alarm Kur</button>
+            <div class="chart-cta-row">
+              <button class="btn btn-primary" id="chartToConvertBtn">Çeviricide Aç</button>
+              <button class="btn" id="chartToAlertBtn">Alarm Kur</button>
             </div>
           </div>
         </div>
@@ -181,9 +266,9 @@
             </p>
           </div>
           <div class="chip-group" id="convRateModeGroup">
-            <button class="chip active" data-rate-mode="sell">Satış Kuru</button>
-            <button class="chip" data-rate-mode="buy">Alış Kuru</button>
-            <button class="chip" data-rate-mode="mid">Orta Kur</button>
+            <button class="chip active" data-rate-mode="sell" aria-pressed="true">Satış Kuru</button>
+            <button class="chip" data-rate-mode="buy" aria-pressed="false">Alış Kuru</button>
+            <button class="chip" data-rate-mode="mid" aria-pressed="false">Orta Kur</button>
           </div>
         </div>
 
@@ -232,21 +317,12 @@
               </div>
             </div>
 
-            <div
-              style="
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: space-between;
-                gap: 12px;
-                margin-top: 14px;
-              "
-            >
+            <div class="conv-meta-row">
               <label class="toggle-label">
                 <input type="checkbox" id="convBsmvToggle" checked />
                 <span>%0,2 BSMV Vergisi Dahil Et</span>
               </label>
-              <span class="tag gold mono" id="convUnitRateBadge">1 birim = —</span>
+              <span class="tag gold mono wrap-mobile" id="convUnitRateBadge">1 birim = —</span>
             </div>
 
             <div class="preset-row" id="convPresets">
@@ -344,8 +420,7 @@
               <label for="pfDate">Tarih</label>
               <input type="date" class="input-control" id="pfDate" required />
             </div>
-            <div class="field" style="justify-content: flex-end">
-              <label>&nbsp;</label>
+            <div class="field field-submit">
               <button type="submit" class="btn btn-primary">İşlemi Kaydet</button>
             </div>
           </form>
@@ -356,8 +431,8 @@
           <div class="card-header">
             <h3 class="card-title">Varlık Pozisyonları & Ağırlıklı Ortalama Maliyet</h3>
             <div class="chip-group" id="pfValuationModeGroup">
-              <button class="chip active" data-val-mode="buy">Bozdurma (Alış)</button>
-              <button class="chip" data-val-mode="sell">Satış Kuru</button>
+              <button class="chip active" data-val-mode="buy" aria-pressed="true">Bozdurma (Alış)</button>
+              <button class="chip" data-val-mode="sell" aria-pressed="false">Satış Kuru</button>
             </div>
           </div>
           <div class="alloc-bar" id="pfAllocBar"></div>
@@ -368,8 +443,8 @@
                 <tr>
                   <th>Varlık</th>
                   <th class="right">Miktar</th>
-                  <th class="right">Ağ. Ort. Maliyet</th>
-                  <th class="right">Canlı Kur</th>
+                  <th class="right hide-sm">Ağ. Ort. Maliyet</th>
+                  <th class="right hide-sm">Canlı Kur</th>
                   <th class="right">Güncel Değer</th>
                   <th class="right">Kar / Zarar</th>
                 </tr>
@@ -389,11 +464,11 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Tarih</th>
+                  <th class="hide-sm">Tarih</th>
                   <th>Varlık</th>
                   <th>Tür</th>
-                  <th class="right">Miktar</th>
-                  <th class="right">Birim Fiyat</th>
+                  <th class="right hide-sm">Miktar</th>
+                  <th class="right hide-sm">Birim Fiyat</th>
                   <th class="right">Toplam</th>
                   <th class="right">Sil</th>
                 </tr>
@@ -415,9 +490,9 @@
           </div>
           <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
             <div class="chip-group" id="bankAssetGroup">
-              <button class="chip active" data-bank-asset="GRAM24">Gram Altın 24K</button>
-              <button class="chip" data-bank-asset="USDTRY">USD / TL</button>
-              <button class="chip" data-bank-asset="EURTRY">EUR / TL</button>
+              <button class="chip active" data-bank-asset="GRAM24" aria-pressed="true">Gram Altın 24K</button>
+              <button class="chip" data-bank-asset="USDTRY" aria-pressed="false">USD / TL</button>
+              <button class="chip" data-bank-asset="EURTRY" aria-pressed="false">EUR / TL</button>
             </div>
             <label class="toggle-label">
               <input type="checkbox" id="bankBsmvToggle" />
@@ -429,22 +504,22 @@
         <div class="kpi-grid" id="banksKpiGrid">
           <div class="kpi-card">
             <div class="kpi-label">Piyasa Oturumu</div>
-            <div class="kpi-value" id="bankSessionState" style="font-size: 1rem">—</div>
+            <div class="kpi-value kpi-value-sm" id="bankSessionState">—</div>
             <div class="kpi-sub" id="bankSessionTime">İstanbul Saati</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">En Dar Makas</div>
-            <div class="kpi-value" id="bankTightestName" style="font-size: 1rem">—</div>
+            <div class="kpi-value kpi-value-sm" id="bankTightestName">—</div>
             <div class="kpi-sub" id="bankTightestPct">—</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Alım İçin En Ucuz</div>
-            <div class="kpi-value" id="bankBestSellName" style="font-size: 1rem">—</div>
+            <div class="kpi-value kpi-value-sm" id="bankBestSellName">—</div>
             <div class="kpi-sub mono" id="bankBestSellVal">—</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Bozdurma İçin En Yüksek</div>
-            <div class="kpi-value" id="bankBestBuyName" style="font-size: 1rem">—</div>
+            <div class="kpi-value kpi-value-sm" id="bankBestBuyName">—</div>
             <div class="kpi-sub mono" id="bankBestBuyVal">—</div>
           </div>
         </div>
@@ -452,9 +527,9 @@
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">Banka Karşılaştırma Tablosu</h3>
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-              <span class="tag gold mono" id="bankHaremSpotTag">Harem Spot: —</span>
-              <select class="select-control" id="bankSortSelect" style="width: auto; padding: 6px 10px; font-size: 0.78rem">
+            <div class="bank-header-tools">
+              <span class="tag gold mono wrap-mobile" id="bankHaremSpotTag">Harem Spot: —</span>
+              <select class="select-control bank-sort-select" id="bankSortSelect" aria-label="Banka sıralama">
                 <option value="spreadPct">Sırala: En Dar Makas</option>
                 <option value="sell">Sırala: En Ucuz Satış</option>
                 <option value="buy">Sırala: En Yüksek Alış</option>
@@ -468,12 +543,21 @@
                   <th>Banka</th>
                   <th class="right">Alış</th>
                   <th class="right">Satış</th>
-                  <th class="right">Makas (₺)</th>
+                  <th class="right hide-sm">Makas (₺)</th>
                   <th class="right">Makas (%)</th>
                   <th class="right hide-sm">Harem Farkı</th>
                 </tr>
               </thead>
-              <tbody id="banksTbody"></tbody>
+              <tbody id="banksTbody">
+                <tr class="skeleton-row" aria-hidden="true">
+                  <td><span class="skeleton-bar w-lg"></span></td>
+                  <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                  <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                  <td class="right hide-sm"><span class="skeleton-bar w-xs"></span></td>
+                  <td class="right"><span class="skeleton-bar w-xs"></span></td>
+                  <td class="right hide-sm"><span class="skeleton-bar w-xs"></span></td>
+                </tr>
+              </tbody>
             </table>
           </div>
         </div>
@@ -486,19 +570,28 @@
             <h2 class="section-title">Borsa İstanbul (BIST)</h2>
             <p class="section-subtitle">BIST 100, BIST 30 ve öne çıkan BIST hisseleri — tıklayarak grafik açın</p>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <div class="bist-controls">
             <input
               type="search"
               id="bistSearchInput"
-              class="input-control"
+              class="input-control bist-search-input"
               placeholder="Hisse ara (THYAO, ASELS)"
-              style="width: 245px; padding: 8px 12px; font-size: 0.84rem"
+              aria-label="BIST hisse ara"
             />
             <button class="btn" id="refreshBistBtn">Yenile</button>
           </div>
         </div>
 
-        <div class="bist-index-grid" id="bistIndexGrid"></div>
+        <div class="bist-index-grid" id="bistIndexGrid">
+          <div class="index-card skeleton-card" aria-hidden="true">
+            <span class="skeleton-bar w-sm"></span>
+            <span class="skeleton-bar w-lg" style="margin-top: 10px"></span>
+          </div>
+          <div class="index-card skeleton-card" aria-hidden="true">
+            <span class="skeleton-bar w-sm"></span>
+            <span class="skeleton-bar w-lg" style="margin-top: 10px"></span>
+          </div>
+        </div>
 
         <div class="markets-layout">
           <div class="card">
@@ -522,16 +615,16 @@
             </div>
           </div>
 
-          <div class="card chart-panel">
+          <div class="card chart-panel" id="bistChartPanel">
             <div class="card-header">
               <div>
                 <h3 class="card-title" id="bistChartTitle">BIST 100 Endeksi</h3>
                 <span class="inst-code" id="bistChartSub">XU100</span>
               </div>
               <div class="chip-group" id="bistRangeGroup">
-                <button class="chip active" data-bist-range="1G">1G</button>
-                <button class="chip" data-bist-range="1H">1H</button>
-                <button class="chip" data-bist-range="1A">1A</button>
+                <button class="chip active" data-bist-range="1G" aria-pressed="true">1G</button>
+                <button class="chip" data-bist-range="1H" aria-pressed="false">1H</button>
+                <button class="chip" data-bist-range="1A" aria-pressed="false">1A</button>
               </div>
             </div>
             <div class="chart-price-hero">
@@ -586,8 +679,7 @@
               <label for="alertNote">Not (Opsiyonel)</label>
               <input type="text" class="input-control" id="alertNote" placeholder="Örn: Kademeli alım hedefi" maxlength="60" />
             </div>
-            <div class="field" style="justify-content: flex-end">
-              <label>&nbsp;</label>
+            <div class="field field-submit">
               <button type="submit" class="btn btn-primary">Alarmı Kur</button>
             </div>
           </form>
@@ -603,9 +695,9 @@
               <thead>
                 <tr>
                   <th>Enstrüman</th>
-                  <th>Koşul</th>
+                  <th class="hide-sm">Koşul</th>
                   <th class="right">Hedef</th>
-                  <th class="right">Anlık Fiyat</th>
+                  <th class="right hide-sm">Anlık Fiyat</th>
                   <th>Durum</th>
                   <th class="right">İşlem</th>
                 </tr>
@@ -687,7 +779,7 @@
 
     <!-- Mobile Sticky Bottom Nav -->
     <nav class="bottom-nav" aria-label="Mobil navigasyon">
-      <button class="bottom-nav-btn active" data-view="markets">
+      <button class="bottom-nav-btn active" data-view="markets" aria-current="page">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
         </svg>

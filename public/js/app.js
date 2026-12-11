@@ -15,10 +15,22 @@ const STORAGE_KEYS = {
   theme: 'pr_theme_v1',
   portfolio: 'pr_portfolio_tx_v1',
   alerts: 'pr_price_alerts_v1',
-  vip: 'pr_vip_demo_v1'
+  vip: 'pr_vip_demo_v1',
+  iosHintDismissed: 'pr_ios_hint_dismissed_v1'
 };
 
+const VALID_VIEWS = new Set(['markets', 'converter', 'portfolio', 'banks', 'bist', 'alerts', 'vip']);
 const ALLOC_COLORS = ['#d4af37', '#16c784', '#3b82f6', '#f59e0b', '#ec4899', '#14b8a6', '#94a3b8'];
+
+const fmtClockHHMMSS = new Intl.DateTimeFormat('tr-TR', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit'
+});
+const fmtAlertTimeHHMM = new Intl.DateTimeFormat('tr-TR', {
+  hour: '2-digit',
+  minute: '2-digit'
+});
 
 const state = {
   view: 'markets',
@@ -35,6 +47,7 @@ const state = {
   bankIncludeBsmv: false,
   bankSort: 'spreadPct',
   bist: { indices: [], stocks: [], source: 'seed' },
+  bistMap: {},
   bistSearch: '',
   session: null,
   status: { connected: false, source: 'seed' },
@@ -51,12 +64,36 @@ const state = {
   vipDemo: loadJson(STORAGE_KEYS.vip, false),
   deferredPrompt: null,
   ws: null,
-  wsReconnectDelay: 1200
+  wsReconnectDelay: 1200,
+  lastDataTs: 0
 };
 
 let mainChart = null;
 let bistChart = null;
 let selectorsPopulated = false;
+let hasInitialSnapshot = false;
+let bootFallbackTimer = null;
+let wsReconnectTimer = null;
+let wsPingInterval = null;
+let wsPongTimeout = null;
+let sharedAudioCtx = null;
+let swRegistration = null;
+
+// rAF coalescing & view-gated dirty flags
+let renderRafId = 0;
+let pendingRenderWhileHidden = false;
+const pendingChangedIds = new Set();
+const dirtyFlags = {
+  banks: true,
+  bist: true
+};
+let bistChartLoaded = false;
+
+// Surgical keyed DOM caches (zero innerHTML teardown on live ticks)
+const tickerNodes = new Map();
+const marketRowNodes = new Map();
+let renderedMarketFilter = null;
+let renderedMarketKey = '';
 
 function loadJson(key, fallback) {
   try {
@@ -79,6 +116,24 @@ function $(id) {
   return document.getElementById(id);
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function setActiveChip(groupEl, activeBtn) {
+  if (!groupEl) return;
+  groupEl.querySelectorAll('.chip').forEach((c) => {
+    const isActive = c === activeBtn;
+    c.classList.toggle('active', isActive);
+    c.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
+}
+
 function showToast(message, tone = 'gold') {
   const stack = $('toastStack');
   if (!stack) return;
@@ -97,7 +152,13 @@ function playAlertChime() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    if (!sharedAudioCtx) {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    const ctx = sharedAudioCtx;
     const now = ctx.currentTime;
     [880, 1174.66].forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -117,7 +178,7 @@ function playAlertChime() {
 }
 
 // =========================================================================
-// Theme & Navigation
+// Theme & Navigation (with PWA Hash Shortcuts)
 // =========================================================================
 function initTheme() {
   const saved = localStorage.getItem(STORAGE_KEYS.theme) || 'dark';
@@ -134,34 +195,64 @@ function applyTheme(theme) {
   $('themeIcon').textContent = theme === 'dark' ? '☀' : '☾';
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', theme === 'dark' ? '#0b0e11' : '#ffffff');
-  if (mainChart) mainChart.draw();
-  if (bistChart) bistChart.draw();
+  if (mainChart) mainChart.refreshTheme(true);
+  if (bistChart) bistChart.refreshTheme(true);
 }
 
-function switchView(viewName) {
-  state.view = viewName;
+function parseHashView() {
+  const raw = (window.location.hash || '').replace(/^#/, '').trim().toLowerCase();
+  return VALID_VIEWS.has(raw) ? raw : 'markets';
+}
+
+function switchView(viewName, { updateHash = true } = {}) {
+  const targetView = VALID_VIEWS.has(viewName) ? viewName : 'markets';
+  state.view = targetView;
+
   document.querySelectorAll('.view-section').forEach((sec) => {
-    sec.classList.toggle('active', sec.id === `view-${viewName}`);
+    sec.classList.toggle('active', sec.id === `view-${targetView}`);
   });
   document.querySelectorAll('[data-view]').forEach((btn) => {
     if (btn.classList.contains('nav-btn') || btn.classList.contains('bottom-nav-btn')) {
-      btn.classList.toggle('active', btn.dataset.view === viewName);
+      const active = btn.dataset.view === targetView;
+      btn.classList.toggle('active', active);
+      if (active) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
     }
   });
-  if (viewName === 'markets' && mainChart) {
-    requestAnimationFrame(() => mainChart.draw());
+
+  if (updateHash && window.location.hash !== `#${targetView}`) {
+    try {
+      history.replaceState(null, '', `#${targetView}`);
+    } catch {
+      // ignore restricted history environments
+    }
   }
-  if (viewName === 'bist' && bistChart) {
-    requestAnimationFrame(() => bistChart.draw());
-    loadBistChart();
-  }
-  if (viewName === 'banks') {
+
+  // Render the activated view immediately (view-gated rendering)
+  if (targetView === 'markets') {
+    if (state.quotes.length > 0) {
+      renderMarketsTable([]);
+      updateChartHeaderLive();
+    }
+    if (mainChart) mainChart.scheduleDraw();
+  } else if (targetView === 'converter') {
+    recalculateConverter(true);
+  } else if (targetView === 'portfolio') {
+    renderPortfolio();
+  } else if (targetView === 'banks') {
+    renderBanksView();
     refreshBankSpreads();
-  }
-  if (viewName === 'vip') {
+  } else if (targetView === 'bist') {
+    renderBistView();
+    if (bistChart) bistChart.scheduleDraw();
+    loadBistChart();
+  } else if (targetView === 'alerts') {
+    renderAlertsTable();
+  } else if (targetView === 'vip') {
     renderVipView();
   }
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+
+  window.scrollTo(0, 0);
 }
 
 function bindNavigation() {
@@ -172,23 +263,63 @@ function bindNavigation() {
     e.preventDefault();
     switchView('markets');
   });
+  window.addEventListener('hashchange', () => {
+    const hashView = parseHashView();
+    if (hashView !== state.view) {
+      switchView(hashView, { updateHash: false });
+    }
+  });
 }
 
 // =========================================================================
-// WebSocket & Initial REST Data
+// WebSocket, Heartbeat, Visibility & Boot-Deduplicated REST Snapshot
 // =========================================================================
-async function fetchInitialSnapshot() {
+async function fetchInitialSnapshot({ force = false } = {}) {
   try {
     const res = await fetch('/api/market', { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
-    applyMarketPayload(data);
+    if (!force && hasInitialSnapshot) return;
+    enqueueMarketPayload({ type: 'snapshot', ...data });
   } catch (err) {
     console.warn('Initial snapshot failed:', err);
+    updateOfflineBanner();
   }
 }
 
+function clearWsTimers() {
+  if (wsPingInterval) {
+    clearInterval(wsPingInterval);
+    wsPingInterval = null;
+  }
+  if (wsPongTimeout) {
+    clearTimeout(wsPongTimeout);
+    wsPongTimeout = null;
+  }
+}
+
+function scheduleWsReconnect() {
+  if (wsReconnectTimer) return;
+  const jitter = 0.8 + Math.random() * 0.4;
+  const delay = Math.round(state.wsReconnectDelay * jitter);
+  state.wsReconnectDelay = Math.min(15000, Math.round(state.wsReconnectDelay * 1.5));
+  wsReconnectTimer = setTimeout(() => {
+    wsReconnectTimer = null;
+    if (navigator.onLine !== false) {
+      connectWebSocket();
+    }
+  }, delay);
+}
+
 function connectWebSocket() {
+  if (wsReconnectTimer) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
+  }
+  if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
+    return;
+  }
+
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const wsUrl = `${proto}//${location.host}/ws`;
   const ws = new WebSocket(wsUrl);
@@ -197,13 +328,38 @@ function connectWebSocket() {
   ws.addEventListener('open', () => {
     state.wsReconnectDelay = 1200;
     updateConnectionBadge();
+    updateOfflineBanner();
+
+    clearWsTimers();
+    wsPingInterval = setInterval(() => {
+      if (state.ws !== ws || ws.readyState !== WebSocket.OPEN || document.hidden) return;
+      try {
+        ws.send(JSON.stringify({ type: 'ping' }));
+        if (wsPongTimeout) clearTimeout(wsPongTimeout);
+        wsPongTimeout = setTimeout(() => {
+          wsPongTimeout = null;
+          if (state.ws === ws && ws.readyState === WebSocket.OPEN) {
+            ws.close();
+          }
+        }, 8000);
+      } catch {
+        // ignore send errors
+      }
+    }, 25000);
   });
 
   ws.addEventListener('message', (event) => {
     try {
       const msg = JSON.parse(event.data);
+      if (msg.type === 'pong') {
+        if (wsPongTimeout) {
+          clearTimeout(wsPongTimeout);
+          wsPongTimeout = null;
+        }
+        return;
+      }
       if (msg.type === 'snapshot' || msg.type === 'tick') {
-        applyMarketPayload(msg);
+        enqueueMarketPayload(msg);
       }
     } catch {
       // ignore malformed frames
@@ -211,58 +367,189 @@ function connectWebSocket() {
   });
 
   ws.addEventListener('close', () => {
-    state.ws = null;
+    if (state.ws === ws) {
+      state.ws = null;
+    }
+    clearWsTimers();
     updateConnectionBadge();
-    setTimeout(connectWebSocket, state.wsReconnectDelay);
-    state.wsReconnectDelay = Math.min(12000, Math.round(state.wsReconnectDelay * 1.5));
+    updateOfflineBanner();
+    scheduleWsReconnect();
   });
 
   ws.addEventListener('error', () => {
-    ws.close();
+    try {
+      ws.close();
+    } catch {
+      // ignore
+    }
   });
 }
 
-function applyMarketPayload(payload) {
+function rebuildBistMap() {
+  const map = {};
+  const indices = state.bist?.indices || [];
+  const stocks = state.bist?.stocks || [];
+  for (let i = 0; i < indices.length; i++) {
+    map[indices[i].id] = indices[i];
+  }
+  for (let i = 0; i < stocks.length; i++) {
+    map[stocks[i].id] = stocks[i];
+  }
+  state.bistMap = map;
+}
+
+function mergeMarketPayload(payload) {
   if (payload.version && payload.buildId) {
-    $('appVersionFooter').textContent = `v${payload.version} • #${payload.buildId}`;
+    const footerEl = $('appVersionFooter');
+    if (footerEl) footerEl.textContent = `v${payload.version} • #${payload.buildId}`;
   }
   if (payload.status) state.status = payload.status;
   if (payload.session) state.session = payload.session;
+  state.lastDataTs = Date.now();
 
+  const isSnapshot = payload.type === 'snapshot' || state.quotes.length === 0;
   if (Array.isArray(payload.quotes) && payload.quotes.length > 0) {
-    for (const q of state.quotes) {
-      state.prevSellMap[q.id] = q.sell;
+    if (isSnapshot) {
+      for (const q of state.quotes) {
+        state.prevSellMap[q.id] = q.sell;
+      }
+      state.quotes = payload.quotes.map((q) => ({ ...q }));
+      state.quotesMap = {};
+      for (const q of state.quotes) {
+        state.quotesMap[q.id] = q;
+      }
+    } else {
+      // Compact delta tick merge: preserve metadata & unchanged instruments
+      for (const delta of payload.quotes) {
+        if (!delta || !delta.id) continue;
+        const existing = state.quotesMap[delta.id];
+        if (existing) {
+          state.prevSellMap[delta.id] = existing.sell;
+          Object.assign(existing, delta);
+          if (
+            delta.spread == null &&
+            Number.isFinite(existing.buy) &&
+            Number.isFinite(existing.sell)
+          ) {
+            existing.spread = Math.max(0, existing.sell - existing.buy);
+            existing.spreadPct = existing.buy > 0 ? (existing.spread / existing.buy) * 100 : 0;
+          }
+        } else {
+          const copy = { ...delta };
+          state.quotesMap[delta.id] = copy;
+          state.quotes.push(copy);
+        }
+      }
     }
-    state.quotes = payload.quotes;
-    state.quotesMap = Object.fromEntries(payload.quotes.map((q) => [q.id, q]));
   }
 
   if (payload.banks) {
     state.banksByAsset = payload.banks;
+    dirtyFlags.banks = true;
   }
 
   if (payload.bist) {
     state.bist = payload.bist;
+    rebuildBistMap();
+    dirtyFlags.bist = true;
   }
+
+  if (Array.isArray(payload.changedIds)) {
+    for (const id of payload.changedIds) {
+      pendingChangedIds.add(id);
+    }
+  } else if (!isSnapshot && Array.isArray(payload.quotes)) {
+    for (const q of payload.quotes) {
+      if (q && q.id) pendingChangedIds.add(q.id);
+    }
+  }
+
+  if (state.quotes.length > 0 && !hasInitialSnapshot) {
+    hasInitialSnapshot = true;
+    if (bootFallbackTimer) {
+      clearTimeout(bootFallbackTimer);
+      bootFallbackTimer = null;
+    }
+  }
+}
+
+function enqueueMarketPayload(payload) {
+  mergeMarketPayload(payload);
+  evaluateAlerts();
+
+  if (document.hidden) {
+    pendingRenderWhileHidden = true;
+    return;
+  }
+  scheduleUiFlush();
+}
+
+function scheduleUiFlush() {
+  if (renderRafId) return;
+  renderRafId = requestAnimationFrame(() => {
+    renderRafId = 0;
+    flushUiRender();
+  });
+}
+
+function flushUiRender() {
+  if (document.hidden) {
+    pendingRenderWhileHidden = true;
+    return;
+  }
+  pendingRenderWhileHidden = false;
+
+  const changedIds = Array.from(pendingChangedIds);
+  pendingChangedIds.clear();
 
   if (!selectorsPopulated && state.quotes.length > 0) {
     populateAssetSelectors();
     selectorsPopulated = true;
     loadMainChart();
-    loadBistChart();
+    if (state.view === 'bist' && !bistChartLoaded) {
+      loadBistChart();
+    }
   }
 
+  // Lightweight always-on header/strip updates
   updateConnectionBadge();
+  updateOfflineBanner();
+  updateAlertsBadge();
   renderTickerStrip();
-  renderMarketsTable(payload.changedIds || []);
-  updateChartHeaderLive();
-  recalculateConverter(false);
-  renderPortfolio();
-  renderBanksView();
-  renderBistView();
-  evaluateAlerts();
-  renderAlertsTable();
-  if (state.view === 'vip') renderVipView();
+
+  // View-gated active view render only (zero work for hidden views)
+  switch (state.view) {
+    case 'markets':
+      renderMarketsTable(changedIds);
+      updateChartHeaderLive();
+      break;
+    case 'converter':
+      recalculateConverter(false);
+      break;
+    case 'portfolio':
+      renderPortfolio();
+      break;
+    case 'banks':
+      if (dirtyFlags.banks) {
+        renderBanksView();
+        dirtyFlags.banks = false;
+      }
+      break;
+    case 'bist':
+      if (dirtyFlags.bist) {
+        renderBistView();
+        dirtyFlags.bist = false;
+      }
+      break;
+    case 'alerts':
+      renderAlertsTable();
+      break;
+    case 'vip':
+      renderVipView();
+      break;
+    default:
+      break;
+  }
 }
 
 function updateConnectionBadge() {
@@ -271,7 +558,10 @@ function updateConnectionBadge() {
   const clock = $('istanbulClock');
   const wsOpen = state.ws && state.ws.readyState === WebSocket.OPEN;
 
-  if (wsOpen && state.status?.connected && state.status?.source === 'harem-ws') {
+  if (navigator.onLine === false) {
+    dot.className = 'live-dot off';
+    txt.textContent = 'Çevrimdışı';
+  } else if (wsOpen && state.status?.connected && state.status?.source === 'harem-ws') {
     dot.className = 'live-dot';
     txt.textContent = 'Harem Altın Canlı WS';
   } else if (wsOpen) {
@@ -287,132 +577,314 @@ function updateConnectionBadge() {
   }
 }
 
+function updateOfflineBanner() {
+  const banner = $('offlineBanner');
+  const textEl = $('offlineBannerText');
+  if (!banner || !textEl) return;
+
+  const isOffline = navigator.onLine === false;
+  const wsOpen = Boolean(state.ws && state.ws.readyState === WebSocket.OPEN);
+  const isStale = state.lastDataTs > 0 && Date.now() - state.lastDataTs > 60000;
+
+  if (isOffline) {
+    textEl.textContent = 'İnternet bağlantısı yok — önbellekteki son veriler gösteriliyor.';
+    banner.classList.remove('hidden');
+  } else if (!wsOpen && hasInitialSnapshot && isStale) {
+    textEl.textContent = 'Canlı akış gecikti — yeniden bağlanmayı deneyin.';
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+}
+
 // =========================================================================
-// Ticker Strip & Markets Table
+// Surgical Keyed Ticker Strip & Markets Table (0 childList teardown on ticks)
 // =========================================================================
+function createTickerNode(key, name, attrName, attrVal) {
+  const root = document.createElement('div');
+  root.className = 'ticker-item';
+  root.setAttribute(attrName, attrVal);
+
+  const nameEl = document.createElement('span');
+  nameEl.className = 'ticker-name';
+  nameEl.textContent = name;
+
+  const valEl = document.createElement('span');
+  valEl.className = 'ticker-val';
+
+  const chgEl = document.createElement('span');
+  chgEl.className = 'ticker-chg';
+
+  root.append(nameEl, valEl, chgEl);
+  const rec = { root, valEl, chgEl, lastVal: '', lastChg: '', lastCls: '' };
+  tickerNodes.set(key, rec);
+  return rec;
+}
+
 function renderTickerStrip() {
   const container = $('tickerStrip');
+  if (!container || state.quotes.length === 0) return;
+
   const ids = ['HAS', 'GRAM24', 'CEYREK', 'ONS', 'USDTRY', 'EURTRY'];
-  const parts = [];
+  const needsInit = tickerNodes.size === 0;
+  let frag = null;
+  if (needsInit) {
+    frag = document.createDocumentFragment();
+  }
 
   for (const id of ids) {
     const q = state.quotesMap[id];
     if (!q) continue;
-    const chgClass = q.changePct > 0.005 ? 'change-up' : q.changePct < -0.005 ? 'change-down' : 'change-flat';
-    parts.push(
-      `<div class="ticker-item" data-pick-symbol="${q.id}">
-        <span class="ticker-name">${q.shortName}</span>
-        <span class="ticker-val">${formatCurrency(q.sell, q.currency, q.decimals)}</span>
-        <span class="ticker-chg ${chgClass}">${formatPct(q.changePct)}</span>
-      </div>`
-    );
+    let rec = tickerNodes.get(id);
+    if (!rec) {
+      rec = createTickerNode(id, q.shortName, 'data-pick-symbol', q.id);
+      if (frag) frag.appendChild(rec.root);
+      else container.appendChild(rec.root);
+    }
+    const valStr = formatCurrency(q.sell, q.currency, q.decimals);
+    const chgStr = formatPct(q.changePct);
+    const cls = `ticker-chg ${
+      q.changePct > 0.005 ? 'change-up' : q.changePct < -0.005 ? 'change-down' : 'change-flat'
+    }`;
+
+    if (rec.lastVal !== valStr) {
+      rec.valEl.textContent = valStr;
+      rec.lastVal = valStr;
+    }
+    if (rec.lastChg !== chgStr) {
+      rec.chgEl.textContent = chgStr;
+      rec.lastChg = chgStr;
+    }
+    if (rec.lastCls !== cls) {
+      rec.chgEl.className = cls;
+      rec.lastCls = cls;
+    }
   }
 
-  const xu100 = state.bist.indices?.find((i) => i.id === 'XU100');
+  const xu100 = state.bistMap.XU100;
   if (xu100) {
-    const chgClass = xu100.changePct >= 0 ? 'change-up' : 'change-down';
-    parts.push(
-      `<div class="ticker-item" data-go-bist="1">
-        <span class="ticker-name">BIST 100</span>
-        <span class="ticker-val">${formatNumber(xu100.price, 2)}</span>
-        <span class="ticker-chg ${chgClass}">${formatPct(xu100.changePct)}</span>
-      </div>`
-    );
+    let rec = tickerNodes.get('XU100');
+    if (!rec) {
+      rec = createTickerNode('XU100', 'BIST 100', 'data-go-bist', '1');
+      if (frag) frag.appendChild(rec.root);
+      else container.appendChild(rec.root);
+    }
+    const valStr = formatNumber(xu100.price, 2);
+    const chgStr = formatPct(xu100.changePct);
+    const cls = `ticker-chg ${xu100.changePct >= 0 ? 'change-up' : 'change-down'}`;
+
+    if (rec.lastVal !== valStr) {
+      rec.valEl.textContent = valStr;
+      rec.lastVal = valStr;
+    }
+    if (rec.lastChg !== chgStr) {
+      rec.chgEl.textContent = chgStr;
+      rec.lastChg = chgStr;
+    }
+    if (rec.lastCls !== cls) {
+      rec.chgEl.className = cls;
+      rec.lastCls = cls;
+    }
   }
 
-  container.innerHTML = parts.join('');
-  container.querySelectorAll('[data-pick-symbol]').forEach((el) => {
-    el.addEventListener('click', () => {
-      selectChartSymbol(el.dataset.pickSymbol);
-      switchView('markets');
-    });
-  });
-  const bistEl = container.querySelector('[data-go-bist]');
-  if (bistEl) bistEl.addEventListener('click', () => switchView('bist'));
+  if (needsInit && frag && frag.childNodes.length > 0) {
+    container.textContent = '';
+    container.appendChild(frag);
+  }
+}
+
+function createMarketRow(q) {
+  const tr = document.createElement('tr');
+  tr.className = 'clickable';
+  tr.dataset.sym = q.id;
+
+  const badgeLabel = q.id === 'GRAM24' ? '24K' : q.id === 'AYAR22' ? '22K' : q.id.slice(0, 3);
+
+  const tdInst = document.createElement('td');
+  const instCell = document.createElement('div');
+  instCell.className = 'inst-cell';
+  const badge = document.createElement('span');
+  badge.className = `inst-badge${q.category === 'fx' ? ' fx' : ''}`;
+  badge.textContent = badgeLabel;
+  const nameWrap = document.createElement('div');
+  const nameEl = document.createElement('div');
+  nameEl.className = 'inst-name';
+  nameEl.textContent = q.name;
+  const codeEl = document.createElement('div');
+  codeEl.className = 'inst-code';
+  codeEl.textContent = q.haremCode || q.id;
+  nameWrap.append(nameEl, codeEl);
+  instCell.append(badge, nameWrap);
+  tdInst.appendChild(instCell);
+
+  const buyEl = document.createElement('td');
+  buyEl.className = 'right price-cell';
+
+  const sellEl = document.createElement('td');
+  sellEl.className = 'right price-cell';
+
+  const tdSpread = document.createElement('td');
+  tdSpread.className = 'right hide-sm mono';
+  tdSpread.style.color = 'var(--text-secondary)';
+  tdSpread.style.fontSize = '0.8rem';
+  const spreadValEl = document.createElement('span');
+  const spreadPctEl = document.createElement('span');
+  spreadPctEl.style.color = 'var(--text-muted)';
+  tdSpread.append(spreadValEl, document.createTextNode(' '), spreadPctEl);
+
+  const chgEl = document.createElement('td');
+  chgEl.className = 'right mono';
+  chgEl.style.fontWeight = '700';
+
+  const tdAct = document.createElement('td');
+  tdAct.className = 'right hide-sm';
+  const actionsDiv = document.createElement('div');
+  actionsDiv.className = 'row-actions';
+  const convBtn = document.createElement('button');
+  convBtn.className = 'mini-btn';
+  convBtn.dataset.act = 'convert';
+  convBtn.dataset.sym = q.id;
+  convBtn.title = 'Çevir';
+  convBtn.textContent = 'Çevir';
+  const alertBtn = document.createElement('button');
+  alertBtn.className = 'mini-btn';
+  alertBtn.dataset.act = 'alert';
+  alertBtn.dataset.sym = q.id;
+  alertBtn.title = 'Alarm Kur';
+  alertBtn.textContent = '🔔';
+  actionsDiv.append(convBtn, alertBtn);
+  tdAct.appendChild(actionsDiv);
+
+  tr.append(tdInst, buyEl, sellEl, tdSpread, chgEl, tdAct);
+
+  return {
+    tr,
+    buyEl,
+    sellEl,
+    spreadValEl,
+    spreadPctEl,
+    chgEl,
+    lastBuy: '',
+    lastSell: '',
+    lastSpread: '',
+    lastSpreadPct: '',
+    lastChg: '',
+    lastChgCls: '',
+    flashTimer: null
+  };
+}
+
+function triggerCellFlash(rec, cls) {
+  if (rec.flashTimer) {
+    clearTimeout(rec.flashTimer);
+    rec.flashTimer = null;
+  }
+  rec.buyEl.classList.remove('flash-up', 'flash-down');
+  rec.sellEl.classList.remove('flash-up', 'flash-down');
+  rec.buyEl.classList.add(cls);
+  rec.sellEl.classList.add(cls);
+  rec.flashTimer = setTimeout(() => {
+    rec.buyEl.classList.remove('flash-up', 'flash-down');
+    rec.sellEl.classList.remove('flash-up', 'flash-down');
+    rec.flashTimer = null;
+  }, 780);
 }
 
 function renderMarketsTable(changedIds = []) {
   const tbody = $('marketsTbody');
+  if (!tbody || state.quotes.length === 0) return;
+
   const filtered = state.quotes.filter(
     (q) => state.marketFilter === 'all' || q.category === state.marketFilter
   );
 
-  const nowStr = new Date().toLocaleTimeString('tr-TR', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  });
-  $('lastTickTag').textContent = `Son güncelleme: ${nowStr}`;
+  const tickTag = $('lastTickTag');
+  if (tickTag) {
+    tickTag.textContent = `Son güncelleme: ${fmtClockHHMMSS.format(Date.now())}`;
+  }
 
-  tbody.innerHTML = filtered
-    .map((q) => {
+  const nextKey = filtered.map((q) => q.id).join(',');
+  const needsRebuild =
+    marketRowNodes.size === 0 ||
+    renderedMarketFilter !== state.marketFilter ||
+    renderedMarketKey !== nextKey;
+
+  if (needsRebuild) {
+    marketRowNodes.clear();
+    const frag = document.createDocumentFragment();
+    for (const q of filtered) {
+      const rec = createMarketRow(q);
+      marketRowNodes.set(q.id, rec);
+      frag.appendChild(rec.tr);
+    }
+    tbody.textContent = '';
+    tbody.appendChild(frag);
+    renderedMarketFilter = state.marketFilter;
+    renderedMarketKey = nextKey;
+  }
+
+  const changedSet = changedIds.length > 0 ? new Set(changedIds) : null;
+
+  for (const q of filtered) {
+    const rec = marketRowNodes.get(q.id);
+    if (!rec) continue;
+
+    rec.tr.classList.toggle('selected', q.id === state.selectedSymbol);
+
+    const buyStr = formatCurrency(q.buy, q.currency, q.decimals);
+    const sellStr = formatCurrency(q.sell, q.currency, q.decimals);
+    const spreadStr = formatCurrency(q.spread, q.currency, q.decimals);
+    const spreadPctStr = `(%${formatNumber(q.spreadPct, 2)})`;
+    const chgStr = formatPct(q.changePct);
+    const chgCls = `right mono ${
+      q.changePct > 0.005 ? 'change-up' : q.changePct < -0.005 ? 'change-down' : 'change-flat'
+    }`;
+
+    if (rec.lastBuy !== buyStr) {
+      rec.buyEl.textContent = buyStr;
+      rec.lastBuy = buyStr;
+    }
+    if (rec.lastSell !== sellStr) {
+      rec.sellEl.textContent = sellStr;
+      rec.lastSell = sellStr;
+    }
+    if (rec.lastSpread !== spreadStr) {
+      rec.spreadValEl.textContent = spreadStr;
+      rec.lastSpread = spreadStr;
+    }
+    if (rec.lastSpreadPct !== spreadPctStr) {
+      rec.spreadPctEl.textContent = spreadPctStr;
+      rec.lastSpreadPct = spreadPctStr;
+    }
+    if (rec.lastChg !== chgStr) {
+      rec.chgEl.textContent = chgStr;
+      rec.lastChg = chgStr;
+    }
+    if (rec.lastChgCls !== chgCls) {
+      rec.chgEl.className = chgCls;
+      rec.lastChgCls = chgCls;
+    }
+
+    if (changedSet && changedSet.has(q.id)) {
       const prevSell = state.prevSellMap[q.id];
-      let flashClass = '';
-      if (changedIds.includes(q.id) && Number.isFinite(prevSell)) {
-        if (q.sell > prevSell) flashClass = 'flash-up';
-        else if (q.sell < prevSell) flashClass = 'flash-down';
+      if (Number.isFinite(prevSell)) {
+        if (q.sell > prevSell) triggerCellFlash(rec, 'flash-up');
+        else if (q.sell < prevSell) triggerCellFlash(rec, 'flash-down');
       }
-      const chgClass = q.changePct > 0.005 ? 'change-up' : q.changePct < -0.005 ? 'change-down' : 'change-flat';
-      const isSelected = q.id === state.selectedSymbol ? 'selected' : '';
-      const badgeLabel = q.id === 'GRAM24' ? '24K' : q.id === 'AYAR22' ? '22K' : q.id.slice(0, 3);
-
-      return `<tr class="clickable ${isSelected} ${flashClass}" data-sym="${q.id}">
-        <td>
-          <div class="inst-cell">
-            <span class="inst-badge ${q.category === 'fx' ? 'fx' : ''}">${badgeLabel}</span>
-            <div>
-              <div class="inst-name">${q.name}</div>
-              <div class="inst-code">${q.haremCode}</div>
-            </div>
-          </div>
-        </td>
-        <td class="right price-cell">${formatCurrency(q.buy, q.currency, q.decimals)}</td>
-        <td class="right price-cell">${formatCurrency(q.sell, q.currency, q.decimals)}</td>
-        <td class="right hide-sm mono" style="color:var(--text-secondary);font-size:0.8rem">
-          ${formatCurrency(q.spread, q.currency, q.decimals)} <span style="color:var(--text-muted)">(%${formatNumber(q.spreadPct, 2)})</span>
-        </td>
-        <td class="right mono ${chgClass}" style="font-weight:700">${formatPct(q.changePct)}</td>
-        <td class="right">
-          <div class="row-actions">
-            <button class="mini-btn" data-act="convert" data-sym="${q.id}" title="Çevir">Çevir</button>
-            <button class="mini-btn" data-act="alert" data-sym="${q.id}" title="Alarm Kur">🔔</button>
-          </div>
-        </td>
-      </tr>`;
-    })
-    .join('');
-
-  tbody.querySelectorAll('tr[data-sym]').forEach((row) => {
-    row.addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-act]');
-      if (btn) {
-        e.stopPropagation();
-        const sym = btn.dataset.sym;
-        if (btn.dataset.act === 'convert') {
-          state.conv.fromAsset = 'TRY';
-          state.conv.toAsset = sym;
-          $('convFromAsset').value = 'TRY';
-          $('convToAsset').value = sym;
-          recalculateConverter(true);
-          switchView('converter');
-        } else if (btn.dataset.act === 'alert') {
-          prefillAlertFor(sym);
-          switchView('alerts');
-        }
-        return;
-      }
-      selectChartSymbol(row.dataset.sym);
-    });
-  });
+    }
+  }
 }
 
 // =========================================================================
 // 1G / 1H / 1A Interactive Chart
 // =========================================================================
-function selectChartSymbol(sym) {
+function selectChartSymbol(sym, { scrollOnMobile = false } = {}) {
   state.selectedSymbol = sym;
   renderMarketsTable([]);
   loadMainChart();
+  if (scrollOnMobile && window.innerWidth < 1040) {
+    $('mainChartPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
 function updateChartHeaderLive() {
@@ -484,7 +956,6 @@ function populateAssetSelectors() {
   $('alertSymbol').innerHTML = alertOptions;
   prefillAlertPrice();
 
-  // Default date today for portfolio form
   $('pfDate').value = new Date().toISOString().slice(0, 10);
 }
 
@@ -648,7 +1119,7 @@ function renderPortfolio() {
       .join('');
   }
 
-  // Holdings table
+  // Holdings table (4 crisp columns on mobile, 6 on >=640px)
   const hBody = $('pfHoldingsTbody');
   if (holdings.length === 0) {
     hBody.innerHTML = `<tr><td colspan="6" class="empty-state">Portföyünüzde henüz varlık yok. Yukarıdan işlem ekleyin veya "Örnek Portföy Yükle" butonunu deneyin.</td></tr>`;
@@ -660,10 +1131,11 @@ function renderPortfolio() {
           <td>
             <div class="inst-name">${h.name}</div>
             <div class="inst-code">Ağırlık: %${formatNumber(h.weightPct, 1)} • ${h.txCount} işlem</div>
+            <div class="inst-code show-sm-only mono">Ort: ${formatTRY(h.avgCost, 2)}</div>
           </td>
           <td class="right mono">${formatNumber(h.qty, h.qty % 1 === 0 ? 0 : 3)} ${h.unit}</td>
-          <td class="right mono">${formatTRY(h.avgCost, 2)}</td>
-          <td class="right mono">${formatTRY(h.livePrice, 2)}</td>
+          <td class="right hide-sm mono">${formatTRY(h.avgCost, 2)}</td>
+          <td class="right hide-sm mono">${formatTRY(h.livePrice, 2)}</td>
           <td class="right mono" style="font-weight:700">${formatTRY(h.currentValue, 2)}</td>
           <td class="right mono ${cls}" style="font-weight:700">
             ${h.unrealizedPnl >= 0 ? '+' : ''}${formatTRY(h.unrealizedPnl, 2)}
@@ -674,7 +1146,7 @@ function renderPortfolio() {
       .join('');
   }
 
-  // Transactions ledger
+  // Transactions ledger (delegated delete click listener bound once in bindInteractions)
   const tBody = $('pfTxTbody');
   if (state.portfolioTx.length === 0) {
     tBody.innerHTML = `<tr><td colspan="7" class="empty-state">Henüz işlem kaydı bulunmuyor.</td></tr>`;
@@ -684,28 +1156,23 @@ function renderPortfolio() {
       .map((tx) => {
         const effPrice = tx.side === 'buy' && tx.includeBsmv ? tx.unitPrice * (1 + BSMV_RATE) : tx.unitPrice;
         const total = tx.qty * effPrice;
+        const qtyStr = formatNumber(tx.qty, tx.qty % 1 === 0 ? 0 : 3);
         return `<tr>
-          <td class="mono" style="font-size:0.8rem">${tx.date}</td>
-          <td><strong>${getAssetLabel(tx.asset)}</strong></td>
+          <td class="hide-sm mono" style="font-size:0.8rem">${tx.date}</td>
+          <td>
+            <strong>${getAssetLabel(tx.asset)}</strong>
+            <div class="inst-code show-sm-only mono">${tx.date} • ${qtyStr}</div>
+          </td>
           <td><span class="tag ${tx.side === 'buy' ? 'up' : 'down'}">${tx.side === 'buy' ? 'Alış' : 'Satış'}${
             tx.side === 'buy' && tx.includeBsmv ? ' +BSMV' : ''
           }</span></td>
-          <td class="right mono">${formatNumber(tx.qty, tx.qty % 1 === 0 ? 0 : 3)}</td>
-          <td class="right mono">${formatTRY(tx.unitPrice, 2)}</td>
+          <td class="right hide-sm mono">${qtyStr}</td>
+          <td class="right hide-sm mono">${formatTRY(tx.unitPrice, 2)}</td>
           <td class="right mono">${formatTRY(total, 2)}</td>
           <td class="right"><button class="mini-btn danger" data-del-tx="${tx.id}">Sil</button></td>
         </tr>`;
       })
       .join('');
-
-    tBody.querySelectorAll('[data-del-tx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.portfolioTx = state.portfolioTx.filter((t) => t.id !== btn.dataset.delTx);
-        saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
-        renderPortfolio();
-        showToast('İşlem portföyden silindi.');
-      });
-    });
   }
 }
 
@@ -767,6 +1234,7 @@ async function refreshBankSpreads() {
     if (!res.ok) return;
     const data = await res.json();
     state.banksByAsset[state.bankAsset] = data;
+    dirtyFlags.banks = false;
     renderBanksView();
   } catch {
     // use existing snapshot
@@ -788,10 +1256,18 @@ function renderBanksView() {
     return { ...b, sell, spread, spreadPct, haremSellDiff, includeBsmv: true };
   });
 
-  const sortedBySpread = [...adjustedBanks].sort((a, b) => a.spreadPct - b.spreadPct);
-  const bestSellBank = [...adjustedBanks].sort((a, b) => a.sell - b.sell)[0];
-  const bestBuyBank = [...adjustedBanks].sort((a, b) => b.buy - a.buy)[0];
-  const tightestBank = sortedBySpread[0];
+  // Single-pass min/max instead of 3 redundant sorts
+  let tightestBank = adjustedBanks[0];
+  let bestSellBank = adjustedBanks[0];
+  let bestBuyBank = adjustedBanks[0];
+  let maxSpreadPct = 1;
+  for (let i = 0; i < adjustedBanks.length; i++) {
+    const b = adjustedBanks[i];
+    if (b.spreadPct < tightestBank.spreadPct) tightestBank = b;
+    if (b.sell < bestSellBank.sell) bestSellBank = b;
+    if (b.buy > bestBuyBank.buy) bestBuyBank = b;
+    if (b.spreadPct > maxSpreadPct) maxSpreadPct = b.spreadPct;
+  }
 
   $('bankSessionState').textContent = data.session?.sessionLabel || '—';
   $('bankSessionTime').textContent = `İstanbul: ${data.session?.istanbulTime || '—'} TRT`;
@@ -819,8 +1295,6 @@ function renderBanksView() {
   else if (state.bankSort === 'buy') list.sort((a, b) => b.buy - a.buy);
   else list.sort((a, b) => a.spreadPct - b.spreadPct);
 
-  const maxSpreadPct = Math.max(...list.map((b) => b.spreadPct), 1);
-
   $('banksTbody').innerHTML = list
     .map((b) => {
       const isBestSell = bestSellBank?.id === b.id;
@@ -835,17 +1309,22 @@ function renderBanksView() {
             ? 'Özel Banka'
             : `${b.type} Bankası`;
 
+      const badgesHtml =
+        isBestSell || isBestBuy
+          ? `<div class="bank-badges-row">${
+              isBestSell ? '<span class="tag up">En Ucuz Alım</span>' : ''
+            }${isBestBuy ? '<span class="tag gold">En İyi Bozdurma</span>' : ''}</div>`
+          : '';
+
       return `<tr>
         <td>
-          <div class="inst-name">${b.name}
-            ${isBestSell ? '<span class="tag up" style="margin-left:6px">En Ucuz Alım</span>' : ''}
-            ${isBestBuy ? '<span class="tag gold" style="margin-left:6px">En İyi Bozdurma</span>' : ''}
-          </div>
+          <div class="inst-name">${b.name}</div>
           <div class="inst-code">${bankTypeLabel}</div>
+          ${badgesHtml}
         </td>
         <td class="right mono price-cell">${formatTRY(b.buy, dec)}</td>
         <td class="right mono price-cell">${formatTRY(b.sell, dec)}</td>
-        <td class="right mono">${formatTRY(b.spread, dec)}</td>
+        <td class="right hide-sm mono">${formatTRY(b.spread, dec)}</td>
         <td class="right mono">
           <span class="spread-meter"><span class="spread-meter-fill" style="width:${widthPct.toFixed(0)}%"></span></span>
           <strong>%${formatNumber(b.spreadPct, 2)}</strong>
@@ -859,36 +1338,30 @@ function renderBanksView() {
 }
 
 // =========================================================================
-// BIST View & Chart
+// BIST View & Chart (Delegated clicks bound once in bindInteractions)
 // =========================================================================
 function renderBistView() {
   const { indices = [], stocks = [], source } = state.bist;
   $('bistSourceTag').textContent = source === 'yahoo-live' ? 'Borsa İstanbul Canlı' : 'BIST Önbellek';
 
-  $('bistIndexGrid').innerHTML = indices
-    .map((idx) => {
-      const cls = idx.changePct >= 0 ? 'change-up' : 'change-down';
-      const sel = idx.id === state.bistSelectedSymbol ? 'selected' : '';
-      return `<div class="index-card ${sel}" data-bist-sym="${idx.id}">
-        <div class="kpi-label">${idx.name} (${idx.id})</div>
-        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px">
-          <span class="kpi-value">${formatNumber(idx.price, 2)}</span>
-          <span class="tag ${idx.changePct >= 0 ? 'up' : 'down'} mono">${formatPct(idx.changePct)}</span>
-        </div>
-        <div class="kpi-sub mono ${cls}">
-          ${idx.change >= 0 ? '+' : ''}${formatNumber(idx.change, 2)} puan • Gün: ${formatNumber(idx.low, 0)} - ${formatNumber(idx.high, 0)}
-        </div>
-      </div>`;
-    })
-    .join('');
-
-  $('bistIndexGrid').querySelectorAll('[data-bist-sym]').forEach((card) => {
-    card.addEventListener('click', () => {
-      state.bistSelectedSymbol = card.dataset.bistSym;
-      renderBistView();
-      loadBistChart();
-    });
-  });
+  if (indices.length > 0) {
+    $('bistIndexGrid').innerHTML = indices
+      .map((idx) => {
+        const cls = idx.changePct >= 0 ? 'change-up' : 'change-down';
+        const sel = idx.id === state.bistSelectedSymbol ? 'selected' : '';
+        return `<div class="index-card ${sel}" data-bist-sym="${idx.id}">
+          <div class="kpi-label">${idx.name} (${idx.id})</div>
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px">
+            <span class="kpi-value">${formatNumber(idx.price, 2)}</span>
+            <span class="tag ${idx.changePct >= 0 ? 'up' : 'down'} mono">${formatPct(idx.changePct)}</span>
+          </div>
+          <div class="kpi-sub mono ${cls}">
+            ${idx.change >= 0 ? '+' : ''}${formatNumber(idx.change, 2)} puan • Gün: ${formatNumber(idx.low, 0)} - ${formatNumber(idx.high, 0)}
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
 
   const q = state.bistSearch.trim().toLowerCase();
   const filtered = stocks.filter(
@@ -920,22 +1393,17 @@ function renderBistView() {
       </tr>`;
     })
     .join('');
-
-  $('bistStocksTbody').querySelectorAll('tr[data-bist-sym]').forEach((row) => {
-    row.addEventListener('click', () => {
-      state.bistSelectedSymbol = row.dataset.bistSym;
-      renderBistView();
-      loadBistChart();
-    });
-  });
 }
 
 async function loadBistChart() {
   if (!bistChart) return;
-  const all = [...(state.bist.indices || []), ...(state.bist.stocks || [])];
-  const item = all.find((x) => x.id === state.bistSelectedSymbol) || all[0];
+  const item =
+    state.bistMap[state.bistSelectedSymbol] ||
+    state.bist.indices?.[0] ||
+    state.bist.stocks?.[0];
   if (!item) return;
 
+  bistChartLoaded = true;
   $('bistChartTitle').textContent = item.name;
   $('bistChartSub').textContent = `${item.id} • ${item.sector}`;
   $('bistChartPrice').textContent = item.isIndex ? formatNumber(item.price, 2) : formatTRY(item.price, 2);
@@ -961,19 +1429,19 @@ async function loadBistChart() {
 }
 
 // =========================================================================
-// Live Price Alerts
+// Live Price Alerts (O(1) lookups via quotesMap & bistMap, HTML-escaped notes)
 // =========================================================================
 function getCurrentPriceForAnySymbol(symbol) {
-  if (state.quotesMap[symbol]) return state.quotesMap[symbol].sell;
-  const allBist = [...(state.bist.indices || []), ...(state.bist.stocks || [])];
-  const b = allBist.find((x) => x.id === symbol);
+  const q = state.quotesMap[symbol];
+  if (q) return q.sell;
+  const b = state.bistMap[symbol];
   return b ? b.price : 0;
 }
 
 function getSymbolDisplayName(symbol) {
-  if (state.quotesMap[symbol]) return state.quotesMap[symbol].name;
-  const allBist = [...(state.bist.indices || []), ...(state.bist.stocks || [])];
-  const b = allBist.find((x) => x.id === symbol);
+  const q = state.quotesMap[symbol];
+  if (q) return q.name;
+  const b = state.bistMap[symbol];
   return b ? `${b.id} (${b.name})` : symbol;
 }
 
@@ -989,6 +1457,19 @@ function prefillAlertPrice() {
   const live = getCurrentPriceForAnySymbol(sym);
   if (live > 0) {
     $('alertPrice').value = Number((live * 1.005).toFixed(live < 100 ? 4 : 2));
+  }
+}
+
+function updateAlertsBadge() {
+  const activeCount = state.alerts.reduce((acc, a) => acc + (a.active ? 1 : 0), 0);
+  const badge = $('activeAlertsBadge');
+  if (badge) {
+    badge.textContent = String(activeCount);
+    badge.classList.toggle('hidden', activeCount === 0);
+  }
+  const tag = $('alertsCountTag');
+  if (tag) {
+    tag.textContent = `${activeCount} Aktif Alarm`;
   }
 }
 
@@ -1028,15 +1509,14 @@ function evaluateAlerts() {
       }
     }
   }
-  if (changed) saveJson(STORAGE_KEYS.alerts, state.alerts);
+  if (changed) {
+    saveJson(STORAGE_KEYS.alerts, state.alerts);
+    updateAlertsBadge();
+  }
 }
 
 function renderAlertsTable() {
-  const activeCount = state.alerts.filter((a) => a.active).length;
-  $('alertsCountTag').textContent = `${activeCount} Aktif Alarm`;
-  const badge = $('activeAlertsBadge');
-  badge.textContent = String(activeCount);
-  badge.classList.toggle('hidden', activeCount === 0);
+  updateAlertsBadge();
 
   const tbody = $('alertsTbody');
   if (state.alerts.length === 0) {
@@ -1048,36 +1528,29 @@ function renderAlertsTable() {
     .map((al) => {
       const live = getCurrentPriceForAnySymbol(al.symbol);
       const dec = live < 100 ? 4 : 2;
+      const condShort = al.condition === 'above' ? '≥' : '≤';
       const statusHtml = al.triggeredAt
-        ? `<span class="tag gold">Tetiklendi (${new Date(al.triggeredAt).toLocaleTimeString('tr-TR', {
-            hour: '2-digit',
-            minute: '2-digit'
-          })})</span>`
-        : `<span class="tag up">Aktif İzleniyor</span>`;
+        ? `<span class="tag gold">Tetiklendi (${fmtAlertTimeHHMM.format(al.triggeredAt)})</span>`
+        : `<span class="tag up">Aktif</span>`;
+      const safeNote = al.note ? escapeHtml(al.note) : '';
+      const safeName = escapeHtml(getSymbolDisplayName(al.symbol));
 
       return `<tr>
         <td>
-          <div class="inst-name">${getSymbolDisplayName(al.symbol)}</div>
-          ${al.note ? `<div class="inst-code">${al.note}</div>` : ''}
+          <div class="inst-name">${safeName}</div>
+          ${safeNote ? `<div class="inst-code">${safeNote}</div>` : ''}
+          <div class="inst-code show-sm-only mono">${condShort} • Anlık: ${live > 0 ? formatNumber(live, dec) : '—'}</div>
         </td>
-        <td>${al.condition === 'above' ? 'Üzerine çıkınca (≥)' : 'Altına inince (≤)'}</td>
+        <td class="hide-sm">${al.condition === 'above' ? 'Üzerine çıkınca (≥)' : 'Altına inince (≤)'}</td>
         <td class="right mono" style="font-weight:700">${formatNumber(al.targetPrice, dec)}</td>
-        <td class="right mono">${live > 0 ? formatNumber(live, dec) : '—'}</td>
+        <td class="right hide-sm mono">${live > 0 ? formatNumber(live, dec) : '—'}</td>
         <td>${statusHtml}</td>
         <td class="right">
-          <button class="mini-btn danger" data-del-alert="${al.id}">Sil</button>
+          <button class="mini-btn danger" data-del-alert="${escapeHtml(al.id)}">Sil</button>
         </td>
       </tr>`;
     })
     .join('');
-
-  tbody.querySelectorAll('[data-del-alert]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.alerts = state.alerts.filter((a) => a.id !== btn.dataset.delAlert);
-      saveJson(STORAGE_KEYS.alerts, state.alerts);
-      renderAlertsTable();
-    });
-  });
 }
 
 // =========================================================================
@@ -1215,15 +1688,128 @@ function renderDcaSimulator() {
 }
 
 // =========================================================================
-// Event Listeners & Service Worker Auto-Update
+// Delegated Event Listeners, Network/Visibility Lifecycle & SW Auto-Update
 // =========================================================================
+function initIosInstallHint() {
+  const banner = $('iosInstallBanner');
+  if (!banner) return;
+  const ua = navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+  const isStandalone =
+    window.navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches;
+  const dismissed = localStorage.getItem(STORAGE_KEYS.iosHintDismissed) === '1';
+
+  if (isIos && !isStandalone && !dismissed) {
+    banner.classList.remove('hidden');
+  }
+
+  $('dismissIosInstallBtn')?.addEventListener('click', () => {
+    banner.classList.add('hidden');
+    try {
+      localStorage.setItem(STORAGE_KEYS.iosHintDismissed, '1');
+    } catch {
+      // ignore
+    }
+  });
+}
+
 function bindInteractions() {
+  // Delegated click handler on tickerStrip (bound once!)
+  $('tickerStrip').addEventListener('click', (e) => {
+    const pick = e.target.closest('[data-pick-symbol]');
+    if (pick) {
+      selectChartSymbol(pick.dataset.pickSymbol, { scrollOnMobile: true });
+      if (state.view !== 'markets') switchView('markets');
+      return;
+    }
+    if (e.target.closest('[data-go-bist]')) {
+      switchView('bist');
+    }
+  });
+
+  // Delegated click handler on marketsTbody (bound once!)
+  $('marketsTbody').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (btn) {
+      e.stopPropagation();
+      const sym = btn.dataset.sym;
+      if (btn.dataset.act === 'convert') {
+        state.conv.fromAsset = 'TRY';
+        state.conv.toAsset = sym;
+        $('convFromAsset').value = 'TRY';
+        $('convToAsset').value = sym;
+        recalculateConverter(true);
+        switchView('converter');
+      } else if (btn.dataset.act === 'alert') {
+        prefillAlertFor(sym);
+        switchView('alerts');
+      }
+      return;
+    }
+    const row = e.target.closest('tr[data-sym]');
+    if (row) {
+      selectChartSymbol(row.dataset.sym, { scrollOnMobile: true });
+    }
+  });
+
+  // Delegated click handler on pfTxTbody (bound once!)
+  $('pfTxTbody').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-del-tx]');
+    if (!btn) return;
+    state.portfolioTx = state.portfolioTx.filter((t) => t.id !== btn.dataset.delTx);
+    saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
+    renderPortfolio();
+    showToast('İşlem portföyden silindi.');
+  });
+
+  // Delegated click handler on bistIndexGrid (bound once!)
+  $('bistIndexGrid').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-bist-sym]');
+    if (!card) return;
+    state.bistSelectedSymbol = card.dataset.bistSym;
+    renderBistView();
+    loadBistChart();
+    if (window.innerWidth < 1040) {
+      $('bistChartPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
+  // Delegated click handler on bistStocksTbody (bound once!)
+  $('bistStocksTbody').addEventListener('click', (e) => {
+    const row = e.target.closest('tr[data-bist-sym]');
+    if (!row) return;
+    state.bistSelectedSymbol = row.dataset.bistSym;
+    renderBistView();
+    loadBistChart();
+    if (window.innerWidth < 1040) {
+      $('bistChartPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
+  // Delegated click handler on alertsTbody (bound once!)
+  $('alertsTbody').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-del-alert]');
+    if (!btn) return;
+    state.alerts = state.alerts.filter((a) => a.id !== btn.dataset.delAlert);
+    saveJson(STORAGE_KEYS.alerts, state.alerts);
+    renderAlertsTable();
+  });
+
+  // Manual reconnect button in offline/stale banner
+  $('reconnectWsBtn')?.addEventListener('click', () => {
+    state.wsReconnectDelay = 1200;
+    connectWebSocket();
+    fetchInitialSnapshot({ force: true });
+    showToast('Bağlantı yenileniyor...', 'gold');
+  });
+
   // Market category filter
   $('marketFilterGroup').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-filter]');
     if (!btn) return;
     state.marketFilter = btn.dataset.filter;
-    $('marketFilterGroup').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === btn));
+    setActiveChip($('marketFilterGroup'), btn);
     renderMarketsTable([]);
   });
 
@@ -1232,7 +1818,7 @@ function bindInteractions() {
     const btn = e.target.closest('[data-range]');
     if (!btn) return;
     state.chartRange = btn.dataset.range;
-    $('chartRangeGroup').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === btn));
+    setActiveChip($('chartRangeGroup'), btn);
     loadMainChart();
   });
 
@@ -1267,7 +1853,7 @@ function bindInteractions() {
     const btn = e.target.closest('[data-rate-mode]');
     if (!btn) return;
     state.conv.rateMode = btn.dataset.rateMode;
-    $('convRateModeGroup').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === btn));
+    setActiveChip($('convRateModeGroup'), btn);
     recalculateConverter(true);
   });
 
@@ -1325,7 +1911,7 @@ function bindInteractions() {
     const btn = e.target.closest('[data-val-mode]');
     if (!btn) return;
     state.pfValuationMode = btn.dataset.valMode;
-    $('pfValuationModeGroup').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === btn));
+    setActiveChip($('pfValuationModeGroup'), btn);
     renderPortfolio();
   });
 
@@ -1344,7 +1930,8 @@ function bindInteractions() {
     const btn = e.target.closest('[data-bank-asset]');
     if (!btn) return;
     state.bankAsset = btn.dataset.bankAsset;
-    $('bankAssetGroup').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === btn));
+    setActiveChip($('bankAssetGroup'), btn);
+    renderBanksView();
     refreshBankSpreads();
   });
   $('bankBsmvToggle').addEventListener('change', (e) => {
@@ -1366,6 +1953,7 @@ function bindInteractions() {
       const res = await fetch('/api/bist?refresh=1', { cache: 'no-store' });
       if (res.ok) {
         state.bist = await res.json();
+        rebuildBistMap();
         renderBistView();
         loadBistChart();
         showToast('BIST verileri güncellendi.', 'up');
@@ -1378,7 +1966,7 @@ function bindInteractions() {
     const btn = e.target.closest('[data-bist-range]');
     if (!btn) return;
     state.bistRange = btn.dataset.bistRange;
-    $('bistRangeGroup').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === btn));
+    setActiveChip($('bistRangeGroup'), btn);
     loadBistChart();
   });
 
@@ -1440,6 +2028,48 @@ function bindInteractions() {
     $(id).addEventListener('change', renderDcaSimulator);
   });
 
+  // Network online/offline listeners
+  window.addEventListener('online', () => {
+    updateConnectionBadge();
+    updateOfflineBanner();
+    state.wsReconnectDelay = 1200;
+    connectWebSocket();
+    fetchInitialSnapshot({ force: true });
+  });
+
+  window.addEventListener('offline', () => {
+    updateConnectionBadge();
+    updateOfflineBanner();
+  });
+
+  // Foreground/background lifecycle (pause hidden DOM & SW polling; catch up on visible)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (pendingRenderWhileHidden) {
+        scheduleUiFlush();
+      }
+      const wsReady = state.ws && state.ws.readyState === WebSocket.OPEN;
+      const isStale = state.lastDataTs === 0 || Date.now() - state.lastDataTs > 30000;
+      if (!wsReady && navigator.onLine !== false) {
+        state.wsReconnectDelay = 1200;
+        connectWebSocket();
+      }
+      if (isStale && navigator.onLine !== false) {
+        fetchInitialSnapshot({ force: true });
+      }
+      if (swRegistration) {
+        swRegistration.update().catch(() => {});
+      }
+      updateConnectionBadge();
+      updateOfflineBanner();
+    }
+  });
+
+  // Periodic stale-data indicator check (lightweight, skipped when hidden)
+  setInterval(() => {
+    if (!document.hidden) updateOfflineBanner();
+  }, 15000);
+
   // PWA Install Prompt
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -1474,6 +2104,7 @@ function registerAutoUpdatingServiceWorker() {
   window.addEventListener('load', async () => {
     try {
       const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+      swRegistration = reg;
 
       const activateWaiting = (worker) => {
         if (worker) {
@@ -1494,11 +2125,10 @@ function registerAutoUpdatingServiceWorker() {
         });
       });
 
-      // Periodically poll for deploys on Render & when tab returns to foreground
-      setInterval(() => reg.update().catch(() => {}), 60000);
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') reg.update().catch(() => {});
-      });
+      // Poll for deploys on Render ONLY while visible (saves background battery)
+      setInterval(() => {
+        if (!document.hidden) reg.update().catch(() => {});
+      }, 60000);
     } catch (err) {
       console.warn('[PWA] Service Worker registration failed:', err);
     }
@@ -1512,13 +2142,28 @@ function boot() {
   initTheme();
   bindNavigation();
   bindInteractions();
+  initIosInstallHint();
   updateVipButtons();
+  updateAlertsBadge();
 
   mainChart = new RadarChart($('mainChartCanvas'), $('mainChartTooltip'));
   bistChart = new RadarChart($('bistChartCanvas'), $('bistChartTooltip'));
 
-  fetchInitialSnapshot();
+  // Support PWA hash shortcuts (/#converter, /#portfolio, /#banks, etc.)
+  const initialView = parseHashView();
+  if (initialView !== 'markets') {
+    switchView(initialView, { updateHash: false });
+  }
+
+  // Boot deduplication: connect WS first; fallback to REST /api/market only if WS hasn't delivered snapshot within 350ms
   connectWebSocket();
+  bootFallbackTimer = setTimeout(() => {
+    bootFallbackTimer = null;
+    if (!hasInitialSnapshot) {
+      fetchInitialSnapshot();
+    }
+  }, 350);
+
   registerAutoUpdatingServiceWorker();
 }
 

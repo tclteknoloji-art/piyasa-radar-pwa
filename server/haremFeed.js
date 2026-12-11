@@ -1,6 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { io } from 'socket.io-client';
+import { getTurkeyMarketHours } from './banksFeed.js';
 import { HAREM_SOCKET_URL, INSTRUMENTS, INSTRUMENT_BY_HAREM } from './config.js';
+
+const FALLBACK_ACTIVE_INTERVAL_MS = 20000;
+const FALLBACK_QUIET_INTERVAL_MS = 300000; // 5 min during weekends/off-hours or when idle
 
 function toNum(val, fallback = 0) {
   if (typeof val === 'number' && Number.isFinite(val)) return val;
@@ -18,7 +22,7 @@ function toNum(val, fallback = 0) {
 }
 
 export class HaremFeed extends EventEmitter {
-  constructor() {
+  constructor({ hasClients = null } = {}) {
     super();
     this.socket = null;
     this.connected = false;
@@ -27,8 +31,10 @@ export class HaremFeed extends EventEmitter {
     this.lastHaremTickTs = 0;
     this.tickCount = 0;
     this.quotes = new Map();
-    this.intradayTicks = new Map(); // id -> Array<{ t, v }>
     this.fallbackTimer = null;
+    this._fallbackInFlight = null;
+    this._lastFallbackPollTs = 0;
+    this._hasClients = typeof hasClients === 'function' ? hasClients : () => true;
 
     this._initSeedQuotes();
   }
@@ -62,19 +68,26 @@ export class HaremFeed extends EventEmitter {
         dir: 'flat',
         updatedAt: now
       });
-      this.intradayTicks.set(inst.id, [{ t: now, v: sell }]);
     }
   }
 
   start() {
     this._connectHaremSocket();
-    // Monitor health and activate Yahoo backup if Harem WS is silent > 35s
+    // Monitor health and activate Yahoo backup if Harem WS is silent > 35s (with off-hours/idle backoff)
     this.fallbackTimer = setInterval(() => {
-      const silentMs = Date.now() - this.lastHaremTickTs;
-      if (!this.connected || silentMs > 35000) {
-        this._pollYahooFallback().catch(() => {});
+      const now = Date.now();
+      const silentMs = now - this.lastHaremTickTs;
+      if (this.connected && silentMs <= 35000) return;
+
+      const session = getTurkeyMarketHours();
+      const isQuiet = session.isWeekend || !session.isBusinessHours || !this._hasClients();
+      const minGapMs = isQuiet ? FALLBACK_QUIET_INTERVAL_MS : FALLBACK_ACTIVE_INTERVAL_MS;
+
+      if (this._lastFallbackPollTs > 0 && now - this._lastFallbackPollTs < minGapMs) {
+        return;
       }
-    }, 20000);
+      this._pollYahooFallback().catch(() => {});
+    }, FALLBACK_ACTIVE_INTERVAL_MS);
   }
 
   stop() {
@@ -140,7 +153,7 @@ export class HaremFeed extends EventEmitter {
     if (!data || typeof data !== 'object') return;
 
     const now = Date.now();
-    const changed = [];
+    const changedIds = [];
 
     for (const [haremCode, inst] of Object.entries(INSTRUMENT_BY_HAREM)) {
       const raw = data[haremCode];
@@ -183,9 +196,8 @@ export class HaremFeed extends EventEmitter {
 
       const priceMoved = next.buy !== prev.buy || next.sell !== prev.sell;
       this.quotes.set(inst.id, next);
-      this._recordIntradayTick(inst.id, now, sell);
       if (priceMoved || this.tickCount === 0) {
-        changed.push(next);
+        changedIds.push(inst.id);
       }
     }
 
@@ -194,102 +206,100 @@ export class HaremFeed extends EventEmitter {
     this.source = 'harem-ws';
     this.tickCount += 1;
 
-    if (changed.length > 0 || this.tickCount === 1) {
+    if (changedIds.length > 0 || this.tickCount === 1) {
       this.emit('update', {
         source: this.source,
         connected: this.connected,
         updatedAt: now,
-        quotes: this.getQuotesArray(),
-        changedIds: changed.map((c) => c.id)
+        changedIds
       });
     }
   }
 
   async _pollYahooFallback() {
-    const fetchMeta = async (sym) => {
-      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=5m`;
-      const res = await fetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-        signal: AbortSignal.timeout(6000)
-      });
-      if (!res.ok) return null;
-      const json = await res.json();
-      return json?.chart?.result?.[0]?.meta || null;
-    };
-
-    const [usdMeta, eurMeta, goldMeta] = await Promise.all([
-      fetchMeta('TRY=X'),
-      fetchMeta('EURTRY=X'),
-      fetchMeta('GC=F')
-    ]);
-
-    if (!usdMeta?.regularMarketPrice || !goldMeta?.regularMarketPrice) return;
-
-    const now = Date.now();
-    const usdMid = usdMeta.regularMarketPrice;
-    const eurMid = eurMeta?.regularMarketPrice || usdMid * 1.076;
-    const onsMid = goldMeta.regularMarketPrice;
-    const hasMid = (onsMid * usdMid) / 31.1034768;
-
-    const syntheticMap = {
-      HAS: { buy: hasMid * 0.997, sell: hasMid * 1.003 },
-      GRAM24: { buy: hasMid * 0.992, sell: hasMid * 1.007 },
-      CEYREK: { buy: hasMid * 1.622, sell: hasMid * 1.644 },
-      YARIM: { buy: hasMid * 3.218, sell: hasMid * 3.285 },
-      TAM: { buy: hasMid * 6.458, sell: hasMid * 6.552 },
-      ATA: { buy: hasMid * 6.665, sell: hasMid * 6.730 },
-      AYAR22: { buy: hasMid * 0.909, sell: hasMid * 0.941 },
-      ONS: { buy: onsMid - 0.25, sell: onsMid + 0.25 },
-      USDTRY: { buy: usdMid * 0.999, sell: usdMid * 1.001 },
-      EURTRY: { buy: eurMid * 0.9985, sell: eurMid * 1.0015 }
-    };
-
-    for (const [id, vals] of Object.entries(syntheticMap)) {
-      const prev = this.quotes.get(id);
-      if (!prev) continue;
-      const buy = Number(vals.buy.toFixed(prev.decimals));
-      const sell = Number(vals.sell.toFixed(prev.decimals));
-      const spread = Math.max(0, sell - buy);
-      const spreadPct = buy > 0 ? (spread / buy) * 100 : 0;
-      const changePct = prev.prevClose > 0 ? ((sell - prev.prevClose) / prev.prevClose) * 100 : 0;
-      const dir = sell > prev.sell ? 'up' : sell < prev.sell ? 'down' : 'flat';
-
-      this.quotes.set(id, {
-        ...prev,
-        buy,
-        sell,
-        mid: (buy + sell) / 2,
-        spread,
-        spreadPct,
-        changePct,
-        dir,
-        updatedAt: now
-      });
-      this._recordIntradayTick(id, now, sell);
+    if (this._fallbackInFlight) {
+      return this._fallbackInFlight;
     }
 
-    this.lastUpdateTs = now;
-    if (!this.connected) this.source = 'yahoo-fallback';
-    this.emit('update', {
-      source: this.source,
-      connected: this.connected,
-      updatedAt: now,
-      quotes: this.getQuotesArray(),
-      changedIds: Object.keys(syntheticMap)
-    });
-  }
+    this._lastFallbackPollTs = Date.now();
+    this._fallbackInFlight = (async () => {
+      const fetchMeta = async (sym) => {
+        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=5m`;
+        const res = await fetch(url, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(6000)
+        });
+        if (!res.ok) return null;
+        const json = await res.json();
+        return json?.chart?.result?.[0]?.meta || null;
+      };
 
-  _recordIntradayTick(id, ts, value) {
-    const list = this.intradayTicks.get(id) || [];
-    const last = list[list.length - 1];
-    // Sample at most once per 10s unless price jumped meaningfully
-    if (!last || ts - last.t >= 10000) {
-      list.push({ t: ts, v: value });
-      if (list.length > 360) list.shift();
-      this.intradayTicks.set(id, list);
-    } else {
-      last.v = value;
-      last.t = ts;
+      const [usdMeta, eurMeta, goldMeta] = await Promise.all([
+        fetchMeta('TRY=X'),
+        fetchMeta('EURTRY=X'),
+        fetchMeta('GC=F')
+      ]);
+
+      if (!usdMeta?.regularMarketPrice || !goldMeta?.regularMarketPrice) return;
+
+      const now = Date.now();
+      const usdMid = usdMeta.regularMarketPrice;
+      const eurMid = eurMeta?.regularMarketPrice || usdMid * 1.076;
+      const onsMid = goldMeta.regularMarketPrice;
+      const hasMid = (onsMid * usdMid) / 31.1034768;
+
+      const syntheticMap = {
+        HAS: { buy: hasMid * 0.997, sell: hasMid * 1.003 },
+        GRAM24: { buy: hasMid * 0.992, sell: hasMid * 1.007 },
+        CEYREK: { buy: hasMid * 1.622, sell: hasMid * 1.644 },
+        YARIM: { buy: hasMid * 3.218, sell: hasMid * 3.285 },
+        TAM: { buy: hasMid * 6.458, sell: hasMid * 6.552 },
+        ATA: { buy: hasMid * 6.665, sell: hasMid * 6.730 },
+        AYAR22: { buy: hasMid * 0.909, sell: hasMid * 0.941 },
+        ONS: { buy: onsMid - 0.25, sell: onsMid + 0.25 },
+        USDTRY: { buy: usdMid * 0.999, sell: usdMid * 1.001 },
+        EURTRY: { buy: eurMid * 0.9985, sell: eurMid * 1.0015 }
+      };
+
+      const changedIds = [];
+      for (const [id, vals] of Object.entries(syntheticMap)) {
+        const prev = this.quotes.get(id);
+        if (!prev) continue;
+        const buy = Number(vals.buy.toFixed(prev.decimals));
+        const sell = Number(vals.sell.toFixed(prev.decimals));
+        const spread = Math.max(0, sell - buy);
+        const spreadPct = buy > 0 ? (spread / buy) * 100 : 0;
+        const changePct = prev.prevClose > 0 ? ((sell - prev.prevClose) / prev.prevClose) * 100 : 0;
+        const dir = sell > prev.sell ? 'up' : sell < prev.sell ? 'down' : 'flat';
+
+        this.quotes.set(id, {
+          ...prev,
+          buy,
+          sell,
+          mid: (buy + sell) / 2,
+          spread,
+          spreadPct,
+          changePct,
+          dir,
+          updatedAt: now
+        });
+        changedIds.push(id);
+      }
+
+      this.lastUpdateTs = now;
+      if (!this.connected) this.source = 'yahoo-fallback';
+      this.emit('update', {
+        source: this.source,
+        connected: this.connected,
+        updatedAt: now,
+        changedIds
+      });
+    })();
+
+    try {
+      return await this._fallbackInFlight;
+    } finally {
+      this._fallbackInFlight = null;
     }
   }
 
@@ -303,10 +313,6 @@ export class HaremFeed extends EventEmitter {
 
   getQuotesArray() {
     return INSTRUMENTS.map((inst) => this.quotes.get(inst.id));
-  }
-
-  getIntradayTicks(id) {
-    return this.intradayTicks.get(id) || [];
   }
 
   getStatus() {
