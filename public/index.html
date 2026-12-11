@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0e11" />
+    <meta
+      name="description"
+      content="Piyasa Radar PWA: Canlı Harem Altın WebSocket fiyatları, USD/EUR, %0,2 BSMV çift yönlü çevirici, ağırlıklı ortalama maliyetli portföy takibi, canlı Türkiye banka makasları, BIST ve fiyat alarmları."
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Piyasa Radar" />
+
+    <title>Piyasa Radar — Canlı Harem Altın, Döviz, Banka Makasları ve BIST</title>
+
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180.png" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="#markets" class="brand" id="brandHomeLink">
+          <img src="/icons/icon-192.png" alt="Piyasa Radar" class="brand-icon" width="34" height="34" />
+          <div class="brand-text">
+            <span class="brand-title">Piyasa Radar</span>
+            <span class="brand-sub">
+              <span class="live-dot" id="liveDot"></span>
+              <span id="feedStatusText">Bağlanıyor...</span>
+              <span id="istanbulClock" class="mono"></span>
+            </span>
+          </div>
+        </a>
+
+        <nav class="desktop-nav" aria-label="Ana menü">
+          <button class="nav-btn active" data-view="markets" id="navMarkets">Piyasalar</button>
+          <button class="nav-btn" data-view="converter" id="navConverter">Çevirici</button>
+          <button class="nav-btn" data-view="portfolio" id="navPortfolio">Portföy</button>
+          <button class="nav-btn" data-view="banks" id="navBanks">Banka Makasları</button>
+          <button class="nav-btn" data-view="bist" id="navBist">BIST</button>
+          <button class="nav-btn" data-view="alerts" id="navAlerts">Alarmlar</button>
+          <button class="nav-btn" data-view="vip" id="navVip">VIP Demo</button>
+        </nav>
+
+        <div class="topbar-actions">
+          <button class="icon-btn" id="installPwaBtn" style="display: none" title="Uygulamayı Yükle">
+            <span>Yükle</span>
+          </button>
+          <button class="icon-btn" id="headerAlertsBtn" data-view="alerts" title="Fiyat Alarmları">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span class="badge-count hidden" id="activeAlertsBadge">0</span>
+          </button>
+          <button class="icon-btn vip-btn" id="headerVipBtn" data-view="vip" title="VIP Demo Modu">
+            <span>VIP</span>
+          </button>
+          <button class="icon-btn" id="themeToggleBtn" title="Tema Değiştir" aria-label="Tema Değiştir">
+            <span id="themeIcon">☀</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Ticker Strip -->
+      <div class="ticker-strip" aria-label="Canlı özet şeridi">
+        <div class="ticker-inner" id="tickerStrip"></div>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <!-- ===================== 1. PİYASALAR ===================== -->
+      <section class="view-section active" id="view-markets">
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">Canlı Harem Altın & Döviz Piyasası</h1>
+            <p class="section-subtitle">
+              Gerçek zamanlı Harem Altın WebSocket akışı, anlık makas ve 1G / 1H / 1A fiyat grafikleri
+            </p>
+          </div>
+          <div class="chip-group" id="marketFilterGroup">
+            <button class="chip active" data-filter="all">Tümü (10)</button>
+            <button class="chip" data-filter="gold">Altın (8)</button>
+            <button class="chip" data-filter="fx">Döviz (2)</button>
+          </div>
+        </div>
+
+        <div class="markets-layout">
+          <!-- Live Quotes Table -->
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Harem Altın Canlı Fiyat Listesi</h2>
+              <span class="tag gold" id="lastTickTag">Son güncelleme: —</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="marketsTable">
+                <thead>
+                  <tr>
+                    <th>Enstrüman</th>
+                    <th class="right">Alış</th>
+                    <th class="right">Satış</th>
+                    <th class="right hide-sm">Makas</th>
+                    <th class="right">Değişim</th>
+                    <th class="right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="marketsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Interactive 1G / 1H / 1A Chart -->
+          <div class="card chart-panel">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title" id="chartSymbolTitle">Has Altın</h2>
+                <span class="inst-code" id="chartSymbolSub">Harem Altın • 999.9</span>
+              </div>
+              <div class="chip-group" id="chartRangeGroup">
+                <button class="chip active" data-range="1G">1G</button>
+                <button class="chip" data-range="1H">1H</button>
+                <button class="chip" data-range="1A">1A</button>
+              </div>
+            </div>
+
+            <div class="chart-price-hero">
+              <div class="chart-main-price" id="chartLivePrice">—</div>
+              <span class="tag" id="chartPeriodChange">%0,00</span>
+            </div>
+
+            <div class="chart-canvas-wrap">
+              <canvas id="mainChartCanvas" aria-label="Fiyat grafiği"></canvas>
+              <div class="chart-tooltip" id="mainChartTooltip"></div>
+            </div>
+
+            <div class="chart-stats-row">
+              <div class="chart-stat">
+                <span>Açılış</span>
+                <strong id="statOpen">—</strong>
+              </div>
+              <div class="chart-stat">
+                <span>En Yüksek</span>
+                <strong id="statHigh">—</strong>
+              </div>
+              <div class="chart-stat">
+                <span>En Düşük</span>
+                <strong id="statLow">—</strong>
+              </div>
+              <div class="chart-stat">
+                <span>Makas</span>
+                <strong id="statSpread">—</strong>
+              </div>
+            </div>
+
+            <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">
+              <button class="btn btn-primary" id="chartToConvertBtn" style="flex: 1">Çeviricide Aç</button>
+              <button class="btn" id="chartToAlertBtn" style="flex: 1">Alarm Kur</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 2. ÇEVİRİCİ ===================== -->
+      <section class="view-section" id="view-converter">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Çift Yönlü TL / Altın / USD / EUR Çevirici</h2>
+            <p class="section-subtitle">
+              Her iki alana da yazarak anlık çift yönlü hesaplama yapın — %0,2 BSMV vergisi dahil
+            </p>
+          </div>
+          <div class="chip-group" id="convRateModeGroup">
+            <button class="chip active" data-rate-mode="sell">Satış Kuru</button>
+            <button class="chip" data-rate-mode="buy">Alış Kuru</button>
+            <button class="chip" data-rate-mode="mid">Orta Kur</button>
+          </div>
+        </div>
+
+        <div class="converter-grid">
+          <div class="card">
+            <div class="conv-box">
+              <div class="conv-box-top">
+                <span>Kaynak Varlık (Gönderilen / Ödenen)</span>
+                <span id="convFromUnitLabel">TL</span>
+              </div>
+              <div class="conv-row">
+                <select class="select-control" id="convFromAsset" aria-label="Kaynak varlık"></select>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  class="input-control conv-amount-input"
+                  id="convFromAmount"
+                  value="10000"
+                  aria-label="Kaynak tutar"
+                />
+              </div>
+            </div>
+
+            <div class="swap-wrap">
+              <button class="swap-btn" id="convSwapBtn" title="Yönü Değiştir (Takas)" aria-label="Yönü Değiştir">
+                ⇅
+              </button>
+            </div>
+
+            <div class="conv-box">
+              <div class="conv-box-top">
+                <span>Hedef Varlık (Alınan / Karşılık)</span>
+                <span id="convToUnitLabel">Gram 24K</span>
+              </div>
+              <div class="conv-row">
+                <select class="select-control" id="convToAsset" aria-label="Hedef varlık"></select>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  class="input-control conv-amount-input"
+                  id="convToAmount"
+                  aria-label="Hedef tutar"
+                />
+              </div>
+            </div>
+
+            <div
+              style="
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                margin-top: 14px;
+              "
+            >
+              <label class="toggle-label">
+                <input type="checkbox" id="convBsmvToggle" checked />
+                <span>%0,2 BSMV Vergisi Dahil Et</span>
+              </label>
+              <span class="tag gold mono" id="convUnitRateBadge">1 birim = —</span>
+            </div>
+
+            <div class="preset-row" id="convPresets">
+              <button class="mini-btn" data-preset="1000">1.000</button>
+              <button class="mini-btn" data-preset="10000">10.000</button>
+              <button class="mini-btn" data-preset="50000">50.000</button>
+              <button class="mini-btn" data-preset="100000">100.000</button>
+              <button class="mini-btn" data-preset="1">1 Birim</button>
+              <button class="mini-btn" data-preset="10">10 Birim</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">İşlem & BSMV Dökümü</h3>
+              <span class="tag" id="convTaxBadge">%0,2 BSMV Aktif</span>
+            </div>
+            <div class="receipt-list" id="convReceipt"></div>
+            <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 14px; margin-bottom: 0">
+              Türkiye'de kambiyo ve fiziki/kaydi altın alımlarında %0,2 (binde iki) oranında BSMV uygulanır.
+              Satış (TL'ye dönüş) yönünde BSMV otomatik olarak 0 ₺ hesaplanır.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 3. PORTFÖY ===================== -->
+      <section class="view-section" id="view-portfolio">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Portföy Takibi (Ağırlıklı Ortalama Maliyet)</h2>
+            <p class="section-subtitle">
+              Alış ve satış işlemlerinizi ekleyin; ağırlıklı ortalama maliyet, net K/Z ve dağılım canlı hesaplansın
+            </p>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+            <button class="btn" id="loadSamplePortfolioBtn">Örnek Portföy Yükle</button>
+            <button class="btn" id="exportPortfolioCsvBtn">CSV Dışa Aktar</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="portfolioKpis">
+          <div class="kpi-card">
+            <div class="kpi-label">Toplam Portföy Değeri</div>
+            <div class="kpi-value" id="pfTotalValue">0,00 ₺</div>
+            <div class="kpi-sub" id="pfValuationNote">Canlı Harem Alış kurundan</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Toplam Maliyet</div>
+            <div class="kpi-value" id="pfTotalCost">0,00 ₺</div>
+            <div class="kpi-sub">Ağırlıklı ortalama bazlı</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Açık Kar / Zarar</div>
+            <div class="kpi-value" id="pfUnrealizedPnl">0,00 ₺</div>
+            <div class="kpi-sub" id="pfUnrealizedPct">%0,00</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Realize Kar / Zarar</div>
+            <div class="kpi-value" id="pfRealizedPnl">0,00 ₺</div>
+            <div class="kpi-sub" id="pfDayChange">Günlük etki: 0,00 ₺</div>
+          </div>
+        </div>
+
+        <!-- Add Transaction Form -->
+        <div class="card" style="margin-bottom: 16px">
+          <div class="card-header">
+            <h3 class="card-title">Yeni İşlem Ekle (Alış / Satış)</h3>
+            <label class="toggle-label">
+              <input type="checkbox" id="pfTxBsmv" checked />
+              <span>Alış maliyetine %0,2 BSMV ekle</span>
+            </label>
+          </div>
+          <form id="portfolioTxForm" class="form-grid">
+            <div class="field">
+              <label for="pfAsset">Varlık</label>
+              <select class="select-control" id="pfAsset" required></select>
+            </div>
+            <div class="field">
+              <label for="pfSide">İşlem Türü</label>
+              <select class="select-control" id="pfSide">
+                <option value="buy">Alış (+)</option>
+                <option value="sell">Satış (-)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pfQty">Miktar (Gr / Adet / Döviz)</label>
+              <input type="number" step="any" min="0.0001" class="input-control mono" id="pfQty" placeholder="Örn: 5" required />
+            </div>
+            <div class="field">
+              <label for="pfUnitPrice">Birim Fiyat (₺)</label>
+              <input type="number" step="any" min="0.0001" class="input-control mono" id="pfUnitPrice" placeholder="Otomatik canlı kur" required />
+            </div>
+            <div class="field">
+              <label for="pfDate">Tarih</label>
+              <input type="date" class="input-control" id="pfDate" required />
+            </div>
+            <div class="field" style="justify-content: flex-end">
+              <label>&nbsp;</label>
+              <button type="submit" class="btn btn-primary">İşlemi Kaydet</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Holdings & Allocation -->
+        <div class="card" style="margin-bottom: 16px">
+          <div class="card-header">
+            <h3 class="card-title">Varlık Pozisyonları & Ağırlıklı Ortalama Maliyet</h3>
+            <div class="chip-group" id="pfValuationModeGroup">
+              <button class="chip active" data-val-mode="buy">Bozdurma (Alış)</button>
+              <button class="chip" data-val-mode="sell">Satış Kuru</button>
+            </div>
+          </div>
+          <div class="alloc-bar" id="pfAllocBar"></div>
+          <div class="alloc-legend" id="pfAllocLegend"></div>
+          <div class="table-wrap" style="margin-top: 12px">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Varlık</th>
+                  <th class="right">Miktar</th>
+                  <th class="right">Ağ. Ort. Maliyet</th>
+                  <th class="right">Canlı Kur</th>
+                  <th class="right">Güncel Değer</th>
+                  <th class="right">Kar / Zarar</th>
+                </tr>
+              </thead>
+              <tbody id="pfHoldingsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Transaction History -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">İşlem Geçmişi</h3>
+            <button class="mini-btn danger" id="clearPortfolioBtn">Tümünü Temizle</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Tarih</th>
+                  <th>Varlık</th>
+                  <th>Tür</th>
+                  <th class="right">Miktar</th>
+                  <th class="right">Birim Fiyat</th>
+                  <th class="right">Toplam</th>
+                  <th class="right">Sil</th>
+                </tr>
+              </thead>
+              <tbody id="pfTxTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 4. BANKA MAKASLARI ===================== -->
+      <section class="view-section" id="view-banks">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Canlı Türkiye Banka Makasları</h2>
+            <p class="section-subtitle">
+              12 büyük Türkiye bankasının anlık alış-satış makasları ve Kapalıçarşı / Harem Altın farkı
+            </p>
+          </div>
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+            <div class="chip-group" id="bankAssetGroup">
+              <button class="chip active" data-bank-asset="GRAM24">Gram Altın 24K</button>
+              <button class="chip" data-bank-asset="USDTRY">USD / TL</button>
+              <button class="chip" data-bank-asset="EURTRY">EUR / TL</button>
+            </div>
+            <label class="toggle-label">
+              <input type="checkbox" id="bankBsmvToggle" />
+              <span>%0,2 BSMV</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="banksKpiGrid">
+          <div class="kpi-card">
+            <div class="kpi-label">Piyasa Oturumu</div>
+            <div class="kpi-value" id="bankSessionState" style="font-size: 1rem">—</div>
+            <div class="kpi-sub" id="bankSessionTime">İstanbul Saati</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">En Dar Makas</div>
+            <div class="kpi-value" id="bankTightestName" style="font-size: 1rem">—</div>
+            <div class="kpi-sub" id="bankTightestPct">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Alım İçin En Ucuz</div>
+            <div class="kpi-value" id="bankBestSellName" style="font-size: 1rem">—</div>
+            <div class="kpi-sub mono" id="bankBestSellVal">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Bozdurma İçin En Yüksek</div>
+            <div class="kpi-value" id="bankBestBuyName" style="font-size: 1rem">—</div>
+            <div class="kpi-sub mono" id="bankBestBuyVal">—</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Banka Karşılaştırma Tablosu</h3>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+              <span class="tag gold mono" id="bankHaremSpotTag">Harem Spot: —</span>
+              <select class="select-control" id="bankSortSelect" style="width: auto; padding: 6px 10px; font-size: 0.78rem">
+                <option value="spreadPct">Sırala: En Dar Makas</option>
+                <option value="sell">Sırala: En Ucuz Satış</option>
+                <option value="buy">Sırala: En Yüksek Alış</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Banka</th>
+                  <th class="right">Alış</th>
+                  <th class="right">Satış</th>
+                  <th class="right">Makas (₺)</th>
+                  <th class="right">Makas (%)</th>
+                  <th class="right hide-sm">Harem Farkı</th>
+                </tr>
+              </thead>
+              <tbody id="banksTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 5. BIST ===================== -->
+      <section class="view-section" id="view-bist">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Borsa İstanbul (BIST)</h2>
+            <p class="section-subtitle">BIST 100, BIST 30 ve öne çıkan BIST hisseleri — tıklayarak grafik açın</p>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+            <input
+              type="search"
+              id="bistSearchInput"
+              class="input-control"
+              placeholder="Hisse ara (THYAO, ASELS)"
+              style="width: 245px; padding: 8px 12px; font-size: 0.84rem"
+            />
+            <button class="btn" id="refreshBistBtn">Yenile</button>
+          </div>
+        </div>
+
+        <div class="bist-index-grid" id="bistIndexGrid"></div>
+
+        <div class="markets-layout">
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Öne Çıkan BIST Hisseleri</h3>
+              <span class="tag" id="bistSourceTag">BIST Canlı</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Hisse</th>
+                    <th class="right">Son Fiyat</th>
+                    <th class="right">Değişim</th>
+                    <th class="right hide-sm">Gün İçi Aralık</th>
+                    <th class="right hide-sm">Hacim</th>
+                  </tr>
+                </thead>
+                <tbody id="bistStocksTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card chart-panel">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title" id="bistChartTitle">BIST 100 Endeksi</h3>
+                <span class="inst-code" id="bistChartSub">XU100</span>
+              </div>
+              <div class="chip-group" id="bistRangeGroup">
+                <button class="chip active" data-bist-range="1G">1G</button>
+                <button class="chip" data-bist-range="1H">1H</button>
+                <button class="chip" data-bist-range="1A">1A</button>
+              </div>
+            </div>
+            <div class="chart-price-hero">
+              <div class="chart-main-price" id="bistChartPrice">—</div>
+              <span class="tag" id="bistChartChange">%0,00</span>
+            </div>
+            <div class="chart-canvas-wrap">
+              <canvas id="bistChartCanvas" aria-label="BIST grafiği"></canvas>
+              <div class="chart-tooltip" id="bistChartTooltip"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 6. ALARMLAR ===================== -->
+      <section class="view-section" id="view-alerts">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Canlı Fiyat Alarmları</h2>
+            <p class="section-subtitle">
+              Hedef fiyata ulaşıldığında tarayıcı bildirimi, sesli uyarı ve anlık bildirim alın
+            </p>
+          </div>
+          <button class="btn" id="enableNotifBtn">Tarayıcı Bildirimlerini Aç</button>
+        </div>
+
+        <div class="card" style="margin-bottom: 16px">
+          <div class="card-header">
+            <h3 class="card-title">Yeni Fiyat Alarmı Oluştur</h3>
+            <label class="toggle-label">
+              <input type="checkbox" id="alertSoundToggle" checked />
+              <span>Sesli Uyarı</span>
+            </label>
+          </div>
+          <form id="alertForm" class="form-grid">
+            <div class="field">
+              <label for="alertSymbol">Enstrüman</label>
+              <select class="select-control" id="alertSymbol" required></select>
+            </div>
+            <div class="field">
+              <label for="alertCondition">Koşul</label>
+              <select class="select-control" id="alertCondition">
+                <option value="above">Fiyat Üzerine Çıkınca (≥)</option>
+                <option value="below">Fiyat Altına İnince (≤)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="alertPrice">Hedef Fiyat</label>
+              <input type="number" step="any" min="0.0001" class="input-control mono" id="alertPrice" required />
+            </div>
+            <div class="field">
+              <label for="alertNote">Not (Opsiyonel)</label>
+              <input type="text" class="input-control" id="alertNote" placeholder="Örn: Kademeli alım hedefi" maxlength="60" />
+            </div>
+            <div class="field" style="justify-content: flex-end">
+              <label>&nbsp;</label>
+              <button type="submit" class="btn btn-primary">Alarmı Kur</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Kurulu & Tetiklenen Alarmlar</h3>
+            <span class="tag" id="alertsCountTag">0 Aktif Alarm</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Enstrüman</th>
+                  <th>Koşul</th>
+                  <th class="right">Hedef</th>
+                  <th class="right">Anlık Fiyat</th>
+                  <th>Durum</th>
+                  <th class="right">İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="alertsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 7. VIP DEMO ===================== -->
+      <section class="view-section" id="view-vip">
+        <div class="vip-banner">
+          <div>
+            <span class="tag gold" id="vipStatusBadge">VIP DEMO HAZIR</span>
+            <h2 class="section-title" style="margin-top: 8px">Piyasa Radar VIP Terminal Demo</h2>
+            <p class="section-subtitle">
+              Kredi kartı veya üyelik gerekmeden VIP profesyonel modülleri tek tıkla canlı verilerle deneyin.
+            </p>
+          </div>
+          <button class="btn btn-primary" id="toggleVipDemoBtn">VIP Demo Modunu Başlat</button>
+        </div>
+
+        <div class="vip-grid">
+          <!-- VIP 1: Arbitrage Scanner -->
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Banka ↔ Kapalıçarşı Arbitraj Radarı</h3>
+              <span class="tag gold">VIP</span>
+            </div>
+            <div id="vipArbitrageContent"></div>
+          </div>
+
+          <!-- VIP 2: Live Technical Momentum Signals -->
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Anlık Momentum & Makas Sinyalleri</h3>
+              <span class="tag gold">VIP</span>
+            </div>
+            <div id="vipSignalsContent"></div>
+          </div>
+
+          <!-- VIP 3: DCA / Kademeli Alım Simülatörü -->
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Kademeli Alım (DCA) Simülatörü</h3>
+              <span class="tag gold">VIP</span>
+            </div>
+            <div class="form-grid" style="margin-bottom: 12px">
+              <div class="field">
+                <label for="dcaAsset">Varlık</label>
+                <select class="select-control" id="dcaAsset">
+                  <option value="GRAM24">Gram Altın 24K</option>
+                  <option value="HAS">Has Altın</option>
+                  <option value="CEYREK">Çeyrek Altın</option>
+                  <option value="USDTRY">USD / TL</option>
+                  <option value="EURTRY">EUR / TL</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="dcaMonthly">Aylık Tutar (₺)</label>
+                <input type="number" id="dcaMonthly" class="input-control mono" value="15000" min="500" step="500" />
+              </div>
+              <div class="field">
+                <label for="dcaMonths">Süre (Ay)</label>
+                <input type="number" id="dcaMonths" class="input-control mono" value="12" min="1" max="60" />
+              </div>
+            </div>
+            <div id="vipDcaResult"></div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer-note">
+        <span>Piyasa Radar PWA • Canlı Harem Altın WebSocket & BIST Terminali</span>
+        <span id="appVersionFooter" class="mono">v1.0.0</span>
+      </footer>
+    </main>
+
+    <!-- Mobile Sticky Bottom Nav -->
+    <nav class="bottom-nav" aria-label="Mobil navigasyon">
+      <button class="bottom-nav-btn active" data-view="markets">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        </svg>
+        <span>Piyasalar</span>
+      </button>
+      <button class="bottom-nav-btn" data-view="converter">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="17 1 21 5 17 9" />
+          <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+          <polyline points="7 23 3 19 7 15" />
+          <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+        </svg>
+        <span>Çevirici</span>
+      </button>
+      <button class="bottom-nav-btn" data-view="portfolio">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
+          <path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
+          <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
+        </svg>
+        <span>Portföy</span>
+      </button>
+      <button class="bottom-nav-btn" data-view="banks">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="12 2 2 7 22 7 12 2" />
+          <line x1="4" y1="22" x2="20" y2="22" />
+          <line x1="6" y1="18" x2="6" y2="11" />
+          <line x1="12" y1="18" x2="12" y2="11" />
+          <line x1="18" y1="18" x2="18" y2="11" />
+        </svg>
+        <span>Bankalar</span>
+      </button>
+      <button class="bottom-nav-btn" data-view="bist">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="12" width="4" height="9" />
+          <rect x="10" y="7" width="4" height="14" />
+          <rect x="17" y="3" width="4" height="18" />
+        </svg>
+        <span>BIST</span>
+      </button>
+      <button class="bottom-nav-btn" data-view="vip">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+        </svg>
+        <span>VIP</span>
+      </button>
+    </nav>
+
+    <!-- Toast Notifications & SW Auto-Update Banner -->
+    <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+    <div class="update-banner" id="updateBanner">
+      <span>Yeni sürüm hazır — otomatik güncelleniyor...</span>
+      <button class="btn btn-primary" id="reloadNowBtn" style="padding: 6px 12px; font-size: 0.78rem">Şimdi Yenile</button>
+    </div>
+
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>
