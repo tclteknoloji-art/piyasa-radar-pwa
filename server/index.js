@@ -9,6 +9,7 @@ import { APP_VERSION, BSMV_RATE, BUILD_ID, HOST, PORT } from './config.js';
 import { computeBankSpreads, getBankMicroBucket, getTurkeyMarketHours } from './banksFeed.js';
 import { BistAndHistoryFeed, isValidHistorySymbol } from './bistFeed.js';
 import { HaremFeed } from './haremFeed.js';
+import { AliCahitAdvisor } from './aliCahitAdvisor.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, '..', 'public');
@@ -134,7 +135,7 @@ export function createAppServer({ startFeeds = true } = {}) {
     res.json(bistFeed.getBistSnapshot());
   });
 
-  // 1G / 1H / 1A historical chart endpoint
+  // 1G / 1H / 1A / 1Y / 5Y historical chart endpoint
   app.get('/api/history/:symbol', async (req, res) => {
     const symbol = String(req.params.symbol || '').trim().toUpperCase();
     if (!isValidHistorySymbol(symbol)) {
@@ -148,6 +149,40 @@ export function createAppServer({ startFeeds = true } = {}) {
       res.json(history);
     } catch (err) {
       res.status(500).json({ error: 'Grafik verisi alınamadı', detail: err.message });
+    }
+  });
+
+  // Ali Cahit — Senior Investment Advisor (5Y data + technicals + TR & World news)
+  const aliCahit = new AliCahitAdvisor(haremFeed, bistFeed);
+
+  app.get('/api/advisor/news', async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=120');
+    try {
+      const news = await aliCahit.getLiveNews({ allowNetwork: startFeeds });
+      res.json(news);
+    } catch (err) {
+      res.status(500).json({ error: 'Haber akışı alınamadı', detail: err.message });
+    }
+  });
+
+  app.get('/api/advisor/analyze', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const symbol = String(req.query.symbol || 'GRAM24').trim().toUpperCase();
+    if (!isValidHistorySymbol(symbol)) {
+      return res.status(400).json({ error: 'Geçersiz sembol', symbol });
+    }
+    const intent = String(req.query.intent || 'buy').trim().toLowerCase();
+    const question = String(req.query.q || '').trim().slice(0, 260);
+    try {
+      const report = await aliCahit.analyze({
+        symbol,
+        intent,
+        question,
+        allowNetwork: startFeeds
+      });
+      res.json(report);
+    } catch (err) {
+      res.status(500).json({ error: 'Ali Cahit analizi oluşturulamadı', detail: err.message });
     }
   });
 

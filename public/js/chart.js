@@ -8,6 +8,10 @@ const fmtDateShort = new Intl.DateTimeFormat('tr-TR', {
   day: '2-digit',
   month: 'short'
 });
+const fmtMonthYear = new Intl.DateTimeFormat('tr-TR', {
+  month: 'short',
+  year: '2-digit'
+});
 const fmtDateLong = new Intl.DateTimeFormat('tr-TR', {
   day: '2-digit',
   month: 'long',
@@ -328,7 +332,12 @@ export class RadarChart {
     // Bottom time labels (cached DateTimeFormat)
     ctx.textAlign = 'center';
     const labelCount = Math.min(4, this.points.length);
-    const axisFmt = this.meta.range === '1G' ? fmtTimeHHMM : fmtDateShort;
+    const axisFmt =
+      this.meta.range === '1G'
+        ? fmtTimeHHMM
+        : this.meta.range === '1Y' || this.meta.range === '5Y'
+          ? fmtMonthYear
+          : fmtDateShort;
     for (let i = 0; i < labelCount; i++) {
       const idx = Math.round((i / Math.max(1, labelCount - 1)) * denomIdx);
       const p = this.points[idx];
@@ -401,7 +410,10 @@ export class RadarChart {
       ctx.stroke();
 
       if (this.tooltipEl && this._tooltipValEl && this._tooltipTsEl) {
-        const tsFmt = this.meta.range === '1A' ? fmtDateLong : fmtDateTime;
+        const tsFmt =
+          this.meta.range === '1A' || this.meta.range === '1Y' || this.meta.range === '5Y'
+            ? fmtDateLong
+            : fmtDateTime;
         this._tooltipValEl.textContent = formatCurrency(
           hp.v,
           this.meta.currency,

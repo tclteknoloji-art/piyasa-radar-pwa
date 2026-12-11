@@ -77,6 +77,7 @@
 
         <nav class="desktop-nav" aria-label="Ana menü">
           <button class="nav-btn active" data-view="markets" id="navMarkets" aria-current="page">Piyasalar</button>
+          <button class="nav-btn" data-view="advisor" id="navAdvisor">Ali Cahit YZ</button>
           <button class="nav-btn" data-view="converter" id="navConverter">Çevirici</button>
           <button class="nav-btn" data-view="portfolio" id="navPortfolio">Portföy</button>
           <button class="nav-btn" data-view="banks" id="navBanks">Banka Makasları</button>
@@ -145,6 +146,7 @@
             <button class="chip active" data-filter="all" aria-pressed="true">Tümü (10)</button>
             <button class="chip" data-filter="gold" aria-pressed="false">Altın (8)</button>
             <button class="chip" data-filter="fx" aria-pressed="false">Döviz (2)</button>
+            <button class="chip" data-filter="fav" aria-pressed="false">★ Favoriler</button>
           </div>
         </div>
 
@@ -205,17 +207,22 @@
             </div>
           </div>
 
-          <!-- Interactive 1G / 1H / 1A Chart -->
+          <!-- Interactive 1G / 1H / 1A / 1Y / 5Y Chart -->
           <div class="card chart-panel" id="mainChartPanel">
             <div class="card-header">
-              <div>
-                <h2 class="card-title" id="chartSymbolTitle">Has Altın</h2>
-                <span class="inst-code" id="chartSymbolSub">Harem Altın • 999.9</span>
+              <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
+                <button type="button" class="mini-btn fav-star-btn" id="chartFavBtn" title="Favorilere Ekle/Çıkar" aria-label="Favorilere Ekle">☆</button>
+                <div style="min-width: 0">
+                  <h2 class="card-title" id="chartSymbolTitle">Has Altın</h2>
+                  <span class="inst-code" id="chartSymbolSub">Harem Altın • 999.9</span>
+                </div>
               </div>
               <div class="chip-group" id="chartRangeGroup">
                 <button class="chip active" data-range="1G" aria-pressed="true">1G</button>
                 <button class="chip" data-range="1H" aria-pressed="false">1H</button>
                 <button class="chip" data-range="1A" aria-pressed="false">1A</button>
+                <button class="chip" data-range="1Y" aria-pressed="false">1Y</button>
+                <button class="chip" data-range="5Y" aria-pressed="false">5Y</button>
               </div>
             </div>
 
@@ -249,8 +256,9 @@
             </div>
 
             <div class="chart-cta-row">
-              <button class="btn btn-primary" id="chartToConvertBtn">Çeviricide Aç</button>
-              <button class="btn" id="chartToAlertBtn">Alarm Kur</button>
+              <button class="btn btn-primary" id="chartToAdvisorBtn">Ali Cahit'e Sor</button>
+              <button class="btn" id="chartToConvertBtn">Çevir</button>
+              <button class="btn" id="chartToAlertBtn">Alarm</button>
             </div>
           </div>
         </div>
@@ -625,6 +633,8 @@
                 <button class="chip active" data-bist-range="1G" aria-pressed="true">1G</button>
                 <button class="chip" data-bist-range="1H" aria-pressed="false">1H</button>
                 <button class="chip" data-bist-range="1A" aria-pressed="false">1A</button>
+                <button class="chip" data-bist-range="1Y" aria-pressed="false">1Y</button>
+                <button class="chip" data-bist-range="5Y" aria-pressed="false">5Y</button>
               </div>
             </div>
             <div class="chart-price-hero">
@@ -771,8 +781,73 @@
         </div>
       </section>
 
+      <!-- ===================== 8. ALİ CAHİT YZ DANIŞMAN ===================== -->
+      <section class="view-section" id="view-advisor">
+        <div class="advisor-hero card">
+          <div class="advisor-hero-head">
+            <div class="advisor-avatar" aria-hidden="true">AC</div>
+            <div style="min-width: 0; flex: 1">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+                <h2 class="section-title" style="margin: 0">Ali Cahit — Kıdemli Yatırım Danışmanı</h2>
+                <span class="tag gold">YZ • 5Y Veri + Haber</span>
+              </div>
+              <p class="section-subtitle" style="margin-top: 4px">
+                Son 5 yıl fiyat verisi, teknik göstergeler ve canlı Türkiye + Dünya ekonomi & siyaset haberleriyle alım, satış ve bekleme analizi.
+              </p>
+            </div>
+          </div>
+
+          <form id="advisorForm" class="advisor-form">
+            <div class="advisor-controls-row">
+              <div class="field">
+                <label for="advisorSymbol">İncelenecek Enstrüman</label>
+                <select class="select-control" id="advisorSymbol" aria-label="Enstrüman seçin"></select>
+              </div>
+              <div class="field">
+                <label>Analiz Amacı</label>
+                <div class="chip-group" id="advisorIntentGroup">
+                  <button type="button" class="chip active" data-intent="buy" aria-pressed="true">Alınır mı?</button>
+                  <button type="button" class="chip" data-intent="sell" aria-pressed="false">Sat / 2 Gün Bekle?</button>
+                  <button type="button" class="chip" data-intent="overview" aria-pressed="false">5Y Makro Rapor</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="advisor-question-row">
+              <input
+                type="text"
+                id="advisorQuestion"
+                class="input-control"
+                maxlength="240"
+                placeholder="Ali Cahit'e sor: Örn. Gram altın almak istiyorum düşer mi, ne seviyede alınır?"
+                aria-label="Ali Cahit'e sorunuz"
+              />
+              <button type="submit" class="btn btn-primary" id="advisorSubmitBtn">Analiz Et</button>
+            </div>
+
+            <div class="advisor-quick-prompts" id="advisorQuickPrompts">
+              <button type="button" class="mini-btn" data-prompt-intent="buy" data-prompt="Gram altın yatırımı düşünüyorum, 5 yıllık verilere göre alınır mı ne seviyede alınır?">
+                Gram altın alınır mı?
+              </button>
+              <button type="button" class="mini-btn" data-prompt-intent="sell" data-prompt="Satmak istiyorum, yükseliş eğilimi varsa 2 gün daha bekleyeyim mi?">
+                Satayım mı, 2 gün bekleyeyim mi?
+              </button>
+              <button type="button" class="mini-btn" data-prompt-intent="overview" data-prompt="Türkiye ve Dünya siyaseti ile ekonomi haberleri altını nasıl etkiliyor?">
+                Siyaset & Ekonomi Etkisi
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div id="advisorResult" class="advisor-result">
+          <div class="card">
+            <div class="empty-state">Ali Cahit 5 yıllık verileri ve güncel haberleri tarıyor...</div>
+          </div>
+        </div>
+      </section>
+
       <footer class="footer-note">
-        <span>Piyasa Radar PWA • Canlı Harem Altın WebSocket & BIST Terminali</span>
+        <span>Piyasa Radar PWA • Canlı Harem Altın WebSocket, BIST & Ali Cahit YZ</span>
         <span id="appVersionFooter" class="mono">v1.0.0</span>
       </footer>
     </main>
@@ -784,6 +859,13 @@
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
         </svg>
         <span>Piyasalar</span>
+      </button>
+      <button class="bottom-nav-btn" data-view="advisor">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4z" />
+          <path d="M6 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+        </svg>
+        <span>Ali Cahit</span>
       </button>
       <button class="bottom-nav-btn" data-view="converter">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -819,12 +901,6 @@
           <rect x="17" y="3" width="4" height="18" />
         </svg>
         <span>BIST</span>
-      </button>
-      <button class="bottom-nav-btn" data-view="vip">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-        </svg>
-        <span>VIP</span>
       </button>
     </nav>
 

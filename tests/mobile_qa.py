@@ -63,7 +63,7 @@ from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-ALL_VIEWS = ["markets", "converter", "portfolio", "banks", "bist", "alerts", "vip"]
+ALL_VIEWS = ["markets", "advisor", "converter", "portfolio", "banks", "bist", "alerts", "vip"]
 
 IOS_UA = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) "

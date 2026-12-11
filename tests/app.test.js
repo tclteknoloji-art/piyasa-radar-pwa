@@ -389,3 +389,66 @@ test('getTurkeyMarketHours cached DateTimeFormat benchmark (< 30ms for 1000 call
   }
 });
 
+
+test('Ali Cahit YZ Advisor computes 5Y technicals, news sentiment, and buy/sell/wait analysis endpoints', async () => {
+  const { classifyHeadline, computeTechnicalProfile } = await import('../server/aliCahitAdvisor.js');
+
+  const posNews = classifyHeadline('Jeopolitik gerilim ve merkez bankası altın alımı rekor getirdi', 'Dünya & Jeopolitik');
+  assert.equal(posNews.sentiment, 'positive');
+
+  const negNews = classifyHeadline('Fed rate hike fears and strong dollar cause gold drop', 'Dünya & Jeopolitik');
+  assert.equal(negNews.sentiment, 'negative');
+
+  const fake5Y = Array.from({ length: 120 }, (_, i) => ({ t: Date.now() - (120 - i) * 86400000 * 15, v: 2000 + i * 35 }));
+  const fake1M = Array.from({ length: 30 }, (_, i) => ({ t: Date.now() - (30 - i) * 86400000, v: 5800 + i * 14 }));
+  const tech = computeTechnicalProfile(fake5Y, fake1M, 6220, 2);
+  assert.ok(tech.return5YPct > 100);
+  assert.ok(tech.levels.support1 < 6220);
+  assert.ok(tech.levels.resistance1 >= 6220);
+  assert.ok(['Güçlü Al', 'Al', 'Nötr', 'Sat', 'Güçlü Sat'].includes(tech.gauge.summary));
+
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 5Y chart range
+    const h5yRes = await fetch(`${baseUrl}/api/history/GRAM24?range=5Y`);
+    assert.equal(h5yRes.status, 200);
+    const h5y = await h5yRes.json();
+    assert.equal(h5y.range, '5Y');
+    assert.ok(h5y.points.length >= 20);
+
+    // Ali Cahit buy analysis
+    const buyRes = await fetch(`${baseUrl}/api/advisor/analyze?symbol=GRAM24&intent=buy`);
+    assert.equal(buyRes.status, 200);
+    const buyReport = await buyRes.json();
+    assert.equal(buyReport.advisor.name, 'Ali Cahit');
+    assert.equal(buyReport.intent, 'buy');
+    assert.equal(buyReport.macroPillars.length, 4);
+    assert.ok(buyReport.buyPlan.step1.price > 0);
+    assert.ok(buyReport.commentary.length >= 3);
+
+    // Ali Cahit free-text sell / wait 2 days intent detection
+    const sellRes = await fetch(
+      `${baseUrl}/api/advisor/analyze?symbol=GRAM24&q=${encodeURIComponent('Satmak istiyorum 2 gün daha bekleyeyim mi?')}`
+    );
+    assert.equal(sellRes.status, 200);
+    const sellReport = await sellRes.json();
+    assert.equal(sellReport.intent, 'sell');
+    assert.ok(sellReport.sellPlan.recommendation.length > 10);
+
+    // Invalid symbol returns 400
+    const badRes = await fetch(`${baseUrl}/api/advisor/analyze?symbol=INVALID_SYM`);
+    assert.equal(badRes.status, 400);
+
+    // News endpoint
+    const newsRes = await fetch(`${baseUrl}/api/advisor/news`);
+    assert.equal(newsRes.status, 200);
+    const newsData = await newsRes.json();
+    assert.ok(Array.isArray(newsData.items) && newsData.items.length >= 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -1878,3 +1878,244 @@ select,
     display: none;
   }
 }
+
+/* ==========================================================================
+   Ali Cahit — Kıdemli Yatırım Danışmanı (YZ) & Watchlist Styles
+   ========================================================================== */
+.fav-star-btn {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  font-size: 1rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.fav-star-btn.active {
+  color: var(--gold-bright);
+  border-color: var(--gold-border);
+  background: var(--gold-soft);
+}
+
+.advisor-hero {
+  border-color: var(--gold-border);
+  background: linear-gradient(135deg, var(--gold-soft), transparent 62%), var(--bg-surface);
+  margin-bottom: 16px;
+}
+
+.advisor-hero-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.advisor-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--gold);
+  color: #0b0e11;
+  font-weight: 800;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  letter-spacing: -0.02em;
+}
+
+.advisor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.advisor-controls-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 720px) {
+  .advisor-controls-row {
+    grid-template-columns: 1fr auto;
+    align-items: end;
+  }
+}
+
+.advisor-question-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .advisor-question-row {
+    flex-direction: row;
+  }
+  .advisor-question-row .input-control {
+    flex: 1;
+  }
+}
+
+.advisor-quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.advisor-result {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.advisor-verdict-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.advisor-verdict-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.advisor-verdict-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.gauge-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--bg-input);
+  gap: 2px;
+}
+
+.gauge-seg-buy {
+  background: var(--up);
+}
+
+.gauge-seg-neutral {
+  background: var(--gold);
+}
+
+.gauge-seg-sell {
+  background: var(--down);
+}
+
+.advisor-commentary p {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+  line-height: 1.62;
+  color: var(--text);
+}
+
+.advisor-commentary p:last-child {
+  margin-bottom: 0;
+}
+
+.advisor-plans-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+@media (min-width: 860px) {
+  .advisor-plans-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.advisor-pillars-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 720px) {
+  .advisor-pillars-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.pillar-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 13px;
+  min-width: 0;
+}
+
+.pillar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.pillar-detail {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.news-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  text-decoration: none;
+  color: var(--text);
+  transition: border-color 0.15s ease;
+}
+
+.news-item:hover {
+  border-color: var(--gold-border);
+}
+
+.news-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.news-item-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.advisor-disclaimer {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin: 0;
+  line-height: 1.5;
+}

@@ -212,12 +212,19 @@ export class BistAndHistoryFeed {
   }
 
   /**
-   * Returns 1G / 1H / 1A chart points for any Harem Altın, FX, or BIST symbol.
+   * Returns 1G / 1H / 1A / 1Y / 5Y chart points for any Harem Altın, FX, or BIST symbol.
    */
   async getHistory(symbol, range = '1G') {
-    const cleanRange = ['1G', '1H', '1A'].includes(range) ? range : '1G';
+    const cleanRange = ['1G', '1H', '1A', '1Y', '5Y'].includes(range) ? range : '1G';
     const cacheKey = `${symbol}:${cleanRange}`;
-    const ttl = cleanRange === '1G' ? 30000 : 120000;
+    const ttl =
+      cleanRange === '1G'
+        ? 30000
+        : cleanRange === '1H' || cleanRange === '1A'
+          ? 120000
+          : cleanRange === '1Y'
+            ? 300000
+            : 900000;
     const cached = this.historyCache.get(cacheKey);
     if (cached) {
       if (Date.now() - cached.ts < ttl) {
@@ -302,7 +309,11 @@ export class BistAndHistoryFeed {
         ? { yRange: '5d', interval: '15m', sliceMs: 24 * 60 * 60 * 1000 }
         : range === '1H'
           ? { yRange: '5d', interval: '1h', sliceMs: 7 * 24 * 60 * 60 * 1000 }
-          : { yRange: '1mo', interval: '1d', sliceMs: 32 * 24 * 60 * 60 * 1000 };
+          : range === '1A'
+            ? { yRange: '1mo', interval: '1d', sliceMs: 32 * 24 * 60 * 60 * 1000 }
+            : range === '1Y'
+              ? { yRange: '1y', interval: '1d', sliceMs: 370 * 24 * 60 * 60 * 1000 }
+              : { yRange: '5y', interval: '1wk', sliceMs: 5 * 366 * 24 * 60 * 60 * 1000 };
 
     const extractPoints = (result) => {
       const timestamps = result.timestamp || [];
@@ -384,10 +395,29 @@ export class BistAndHistoryFeed {
   }
 
   _generateFallbackSeries(symbol, range, currentPrice) {
-    const count = range === '1G' ? 48 : range === '1H' ? 56 : 30;
+    const count =
+      range === '1G' ? 48 : range === '1H' ? 56 : range === '1A' ? 30 : range === '1Y' ? 52 : 120;
     const stepMs =
-      range === '1G' ? 30 * 60 * 1000 : range === '1H' ? 3 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
-    const vol = range === '1G' ? 0.0022 : range === '1H' ? 0.0055 : 0.011;
+      range === '1G'
+        ? 30 * 60 * 1000
+        : range === '1H'
+          ? 3 * 60 * 60 * 1000
+          : range === '1A'
+            ? 24 * 60 * 60 * 1000
+            : range === '1Y'
+              ? 7 * 24 * 60 * 60 * 1000
+              : 15 * 24 * 60 * 60 * 1000;
+    const vol =
+      range === '1G'
+        ? 0.0022
+        : range === '1H'
+          ? 0.0055
+          : range === '1A'
+            ? 0.011
+            : range === '1Y'
+              ? 0.018
+              : 0.022;
+    const drift = range === '5Y' ? 0.012 : range === '1Y' ? 0.006 : 0;
     const now = Date.now();
 
     let hash = 0;
@@ -398,7 +428,7 @@ export class BistAndHistoryFeed {
     vals[count - 1] = currentPrice;
     for (let i = count - 2; i >= 0; i--) {
       const noise = Math.sin((i + hash) * 0.7) * 0.55 + Math.cos((i * 1.9 + hash) * 0.4) * 0.45;
-      vals[i] = vals[i + 1] / (1 + noise * vol);
+      vals[i] = vals[i + 1] / (1 + drift + noise * vol);
     }
 
     return vals.map((v, idx) => ({

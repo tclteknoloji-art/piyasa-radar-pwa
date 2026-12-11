@@ -16,10 +16,11 @@ const STORAGE_KEYS = {
   portfolio: 'pr_portfolio_tx_v1',
   alerts: 'pr_price_alerts_v1',
   vip: 'pr_vip_demo_v1',
+  favorites: 'pr_favorites_v1',
   iosHintDismissed: 'pr_ios_hint_dismissed_v1'
 };
 
-const VALID_VIEWS = new Set(['markets', 'converter', 'portfolio', 'banks', 'bist', 'alerts', 'vip']);
+const VALID_VIEWS = new Set(['markets', 'advisor', 'converter', 'portfolio', 'banks', 'bist', 'alerts', 'vip']);
 const ALLOC_COLORS = ['#d4af37', '#16c784', '#3b82f6', '#f59e0b', '#ec4899', '#14b8a6', '#94a3b8'];
 
 const fmtClockHHMMSS = new Intl.DateTimeFormat('tr-TR', {
@@ -61,6 +62,11 @@ const state = {
   portfolioTx: loadJson(STORAGE_KEYS.portfolio, []),
   pfValuationMode: 'buy',
   alerts: loadJson(STORAGE_KEYS.alerts, []),
+  favorites: loadJson(STORAGE_KEYS.favorites, ['HAS', 'GRAM24', 'USDTRY']),
+  advisorSymbol: 'GRAM24',
+  advisorIntent: 'buy',
+  advisorData: null,
+  advisorLoading: false,
   vipDemo: loadJson(STORAGE_KEYS.vip, false),
   deferredPrompt: null,
   ws: null,
@@ -250,6 +256,10 @@ function switchView(viewName, { updateHash = true } = {}) {
     renderAlertsTable();
   } else if (targetView === 'vip') {
     renderVipView();
+  } else if (targetView === 'advisor') {
+    if (!state.advisorData && !state.advisorLoading) {
+      runAliCahitAnalysis();
+    }
   }
 
   window.scrollTo(0, 0);
@@ -794,9 +804,11 @@ function renderMarketsTable(changedIds = []) {
   const tbody = $('marketsTbody');
   if (!tbody || state.quotes.length === 0) return;
 
-  const filtered = state.quotes.filter(
-    (q) => state.marketFilter === 'all' || q.category === state.marketFilter
-  );
+  const filtered = state.quotes.filter((q) => {
+    if (state.marketFilter === 'all') return true;
+    if (state.marketFilter === 'fav') return state.favorites.includes(q.id);
+    return q.category === state.marketFilter;
+  });
 
   const tickTag = $('lastTickTag');
   if (tickTag) {
@@ -894,6 +906,13 @@ function updateChartHeaderLive() {
   $('chartSymbolSub').textContent = `Harem Altın • ${q.haremCode}`;
   $('chartLivePrice').textContent = formatCurrency(q.sell, q.currency, q.decimals);
   $('statSpread').textContent = `${formatCurrency(q.spread, q.currency, q.decimals)} (%${formatNumber(q.spreadPct, 2)})`;
+  const favBtn = $('chartFavBtn');
+  if (favBtn) {
+    const isFav = state.favorites.includes(q.id);
+    favBtn.textContent = isFav ? '★' : '☆';
+    favBtn.classList.toggle('active', isFav);
+    favBtn.setAttribute('aria-pressed', String(isFav));
+  }
   if (mainChart && state.chartRange === '1G') {
     mainChart.appendLiveTick(q.sell);
   }
@@ -955,6 +974,12 @@ function populateAssetSelectors() {
   ].join('');
   $('alertSymbol').innerHTML = alertOptions;
   prefillAlertPrice();
+
+  const advSel = $('advisorSymbol');
+  if (advSel) {
+    advSel.innerHTML = alertOptions;
+    advSel.value = state.advisorSymbol || 'GRAM24';
+  }
 
   $('pfDate').value = new Date().toISOString().slice(0, 10);
 }
@@ -1822,6 +1847,29 @@ function bindInteractions() {
     loadMainChart();
   });
 
+  $('chartFavBtn')?.addEventListener('click', () => {
+    const sym = state.selectedSymbol;
+    if (!sym) return;
+    if (state.favorites.includes(sym)) {
+      state.favorites = state.favorites.filter((x) => x !== sym);
+      showToast(`${getAssetLabel(sym)} favorilerden çıkarıldı.`);
+    } else {
+      state.favorites = [...state.favorites, sym];
+      showToast(`${getAssetLabel(sym)} favorilere eklendi.`, 'up');
+    }
+    saveJson(STORAGE_KEYS.favorites, state.favorites);
+    updateChartHeaderLive();
+    if (state.marketFilter === 'fav') renderMarketsTable([]);
+  });
+
+  $('chartToAdvisorBtn')?.addEventListener('click', () => {
+    state.advisorSymbol = state.selectedSymbol;
+    const advSel = $('advisorSymbol');
+    if (advSel) advSel.value = state.advisorSymbol;
+    switchView('advisor');
+    runAliCahitAnalysis();
+  });
+
   $('chartToConvertBtn').addEventListener('click', () => {
     state.conv.fromAsset = 'TRY';
     state.conv.toAsset = state.selectedSymbol;
@@ -1834,6 +1882,38 @@ function bindInteractions() {
   $('chartToAlertBtn').addEventListener('click', () => {
     prefillAlertFor(state.selectedSymbol);
     switchView('alerts');
+  });
+
+  // Ali Cahit YZ Senior Investment Advisor controls
+  $('advisorSymbol')?.addEventListener('change', (e) => {
+    state.advisorSymbol = e.target.value;
+    runAliCahitAnalysis();
+  });
+
+  $('advisorIntentGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-intent]');
+    if (!btn) return;
+    state.advisorIntent = btn.dataset.intent;
+    setActiveChip($('advisorIntentGroup'), btn);
+    runAliCahitAnalysis();
+  });
+
+  $('advisorForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    runAliCahitAnalysis();
+  });
+
+  $('advisorQuickPrompts')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-prompt]');
+    if (!btn) return;
+    const qInput = $('advisorQuestion');
+    if (qInput) qInput.value = btn.dataset.prompt || '';
+    if (btn.dataset.promptIntent) {
+      state.advisorIntent = btn.dataset.promptIntent;
+      const chip = $('advisorIntentGroup')?.querySelector(`[data-intent="${state.advisorIntent}"]`);
+      if (chip) setActiveChip($('advisorIntentGroup'), chip);
+    }
+    runAliCahitAnalysis();
   });
 
   // Converter bidirectional inputs
@@ -2138,6 +2218,203 @@ function registerAutoUpdatingServiceWorker() {
 // =========================================================================
 // Boot
 // =========================================================================
+// =========================================================================
+// Ali Cahit — Kıdemli Yatırım Danışmanı (YZ)
+// =========================================================================
+async function runAliCahitAnalysis() {
+  const resultEl = $('advisorResult');
+  const submitBtn = $('advisorSubmitBtn');
+  if (!resultEl) return;
+
+  const symbol = $('advisorSymbol')?.value || state.advisorSymbol || 'GRAM24';
+  const intent = state.advisorIntent || 'buy';
+  const question = ($('advisorQuestion')?.value || '').trim();
+  state.advisorSymbol = symbol;
+  state.advisorLoading = true;
+
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Taranıyor...';
+  }
+  resultEl.innerHTML = `<div class="card"><div class="empty-state">Ali Cahit, ${escapeHtml(
+    symbol
+  )} için 5 yıllık verileri, teknik göstergeleri ve Türkiye + Dünya gündemini inceliyor...</div></div>`;
+
+  try {
+    const params = new URLSearchParams({ symbol, intent });
+    if (question) params.set('q', question);
+    const res = await fetch(`/api/advisor/analyze?${params.toString()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const report = await res.json();
+    state.advisorData = report;
+    renderAliCahitReport(report);
+  } catch (err) {
+    resultEl.innerHTML = `<div class="card"><div class="empty-state">Ali Cahit analizi şu an alınamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin.</div></div>`;
+    console.warn('Ali Cahit error:', err);
+  } finally {
+    state.advisorLoading = false;
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Analiz Et';
+    }
+  }
+}
+
+function renderAliCahitReport(report) {
+  const resultEl = $('advisorResult');
+  if (!resultEl || !report) return;
+
+  const dec = report.decimals ?? 2;
+  const cur = report.currency || '';
+  const fmtVal = (v) => (cur ? formatCurrency(v, cur, dec) : `${formatNumber(v, dec)} puan`);
+  const g = report.technical?.gauge || { summary: 'Nötr', tone: 'gold', buyVotes: 0, neutralVotes: 1, sellVotes: 0 };
+  const totalV = Math.max(1, g.buyVotes + g.neutralVotes + g.sellVotes);
+  const buyPct = ((g.buyVotes / totalV) * 100).toFixed(1);
+  const neutPct = ((g.neutralVotes / totalV) * 100).toFixed(1);
+  const sellPct = ((g.sellVotes / totalV) * 100).toFixed(1);
+
+  const commentaryHtml = (report.commentary || [])
+    .map((p) => `<p>${escapeHtml(p)}</p>`)
+    .join('');
+
+  const pillarsHtml = (report.macroPillars || [])
+    .map(
+      (p) => `<div class="pillar-card">
+        <div class="pillar-head">
+          <strong style="font-size:0.86rem">${escapeHtml(p.title)}</strong>
+          <span class="tag ${escapeHtml(p.tone || 'gold')}">${escapeHtml(p.badge)}</span>
+        </div>
+        <p class="pillar-detail">${escapeHtml(p.detail)}</p>
+      </div>`
+    )
+    .join('');
+
+  const newsItems = report.news?.items || [];
+  const newsHtml = newsItems.length
+    ? newsItems
+        .slice(0, 8)
+        .map((n) => {
+          const tone = n.sentiment === 'positive' ? 'up' : n.sentiment === 'negative' ? 'down' : 'gold';
+          const safeHref = n.link && /^https?:\/\//i.test(n.link) ? escapeHtml(n.link) : '';
+          const tagOpen = safeHref
+            ? `<a class="news-item" href="${safeHref}" target="_blank" rel="noopener noreferrer">`
+            : `<div class="news-item">`;
+          const tagClose = safeHref ? `</a>` : `</div>`;
+          return `${tagOpen}
+            <div class="news-item-meta">
+              <span>${escapeHtml(n.region)} • ${escapeHtml(n.source)}</span>
+              <span class="tag ${tone}">${escapeHtml(n.impactLabel)}</span>
+            </div>
+            <div class="news-item-title">${escapeHtml(n.title)}</div>
+          ${tagClose}`;
+        })
+        .join('')
+    : `<div class="empty-state">Güncel haber akışı bekleniyor.</div>`;
+
+  resultEl.innerHTML = `
+    <div class="card advisor-verdict-card">
+      <div class="advisor-verdict-top">
+        <div>
+          <span class="inst-code">${escapeHtml(report.name)} • Canlı ${escapeHtml(fmtVal(report.live?.sell))}</span>
+          <h3 class="advisor-verdict-title">${escapeHtml(report.verdict)}</h3>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <span class="tag ${escapeHtml(report.verdictTone || 'gold')}">Güven: %${escapeHtml(report.confidence)}</span>
+          <span class="tag ${escapeHtml(g.tone)}">Teknik: ${escapeHtml(g.summary)}</span>
+        </div>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;font-size:0.74rem;color:var(--text-secondary);margin-bottom:5px">
+          <span>Teknik Özet Göstergesi (5Y + Günlük)</span>
+          <span class="mono">${g.buyVotes} Al • ${g.neutralVotes} Nötr • ${g.sellVotes} Sat</span>
+        </div>
+        <div class="gauge-bar">
+          <div class="gauge-seg-buy" style="width:${buyPct}%"></div>
+          <div class="gauge-seg-neutral" style="width:${neutPct}%"></div>
+          <div class="gauge-seg-sell" style="width:${sellPct}%"></div>
+        </div>
+      </div>
+
+      <div class="advisor-commentary">${commentaryHtml}</div>
+    </div>
+
+    <div class="advisor-plans-grid">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Kademeli Alım Planı (Alınır mı / Hangi Seviye?)</h3>
+          <span class="tag up">3 Kademe</span>
+        </div>
+        <div class="receipt-list">
+          <div class="receipt-row">
+            <span>${escapeHtml(report.buyPlan.step1.label)} (%${report.buyPlan.step1.pct})</span>
+            <strong class="mono">${escapeHtml(fmtVal(report.buyPlan.step1.price))}</strong>
+          </div>
+          <div class="receipt-row">
+            <span>${escapeHtml(report.buyPlan.step2.label)} (%${report.buyPlan.step2.pct})</span>
+            <strong class="mono">${escapeHtml(fmtVal(report.buyPlan.step2.price))}</strong>
+          </div>
+          <div class="receipt-row">
+            <span>${escapeHtml(report.buyPlan.step3.label)} (%${report.buyPlan.step3.pct})</span>
+            <strong class="mono">${escapeHtml(fmtVal(report.buyPlan.step3.price))}</strong>
+          </div>
+        </div>
+        ${
+          report.buyPlan.bankNote
+            ? `<p style="font-size:0.76rem;color:var(--text-secondary);margin:10px 0 0">${escapeHtml(
+                report.buyPlan.bankNote
+              )}</p>`
+            : ''
+        }
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Satış / 2-3 Gün Bekleme Stratejisi</h3>
+          <span class="tag gold">${escapeHtml(report.sellPlan.waitWindow)}</span>
+        </div>
+        <p style="margin:0 0 10px;font-size:0.85rem;line-height:1.5;color:var(--text)">${escapeHtml(
+          report.sellPlan.recommendation
+        )}</p>
+        <div class="receipt-list">
+          <div class="receipt-row">
+            <span>İlk Kâr Al / Direnç Hedefi</span>
+            <strong class="mono change-up">${escapeHtml(fmtVal(report.sellPlan.takeProfit))}</strong>
+          </div>
+          <div class="receipt-row">
+            <span>Ana Direnç / Zirve Bandı</span>
+            <strong class="mono">${escapeHtml(fmtVal(report.sellPlan.stretchTarget))}</strong>
+          </div>
+          <div class="receipt-row">
+            <span>Kâr Koruma (Stop) Eşiği</span>
+            <strong class="mono change-down">${escapeHtml(fmtVal(report.sellPlan.stopProtect))}</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">5 Yıllık Veri, Teknik & Siyaset/Makro Sütunları</h3>
+        <span class="tag gold">RSI ${escapeHtml(formatNumber(report.technical?.rsiDaily, 1))}</span>
+      </div>
+      <div class="advisor-pillars-grid">${pillarsHtml}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">Ali Cahit'in Taradığı Türkiye & Dünya Haberleri</h3>
+        <span class="tag">${escapeHtml(report.news?.macroTone || 'Canlı Akış')}</span>
+      </div>
+      <div class="news-list">${newsHtml}</div>
+    </div>
+
+    <div class="card">
+      <p class="advisor-disclaimer">${escapeHtml(report.disclaimer)}</p>
+    </div>
+  `;
+}
+
 function boot() {
   initTheme();
   bindNavigation();
