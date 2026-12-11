@@ -292,9 +292,430 @@ export function computeTechnicalProfile(points5Y, points1M, livePrice, decimals 
   };
 }
 
+export const DEPOSIT_DEFAULTS = {
+  welcomeRatePct: 44.0, // 2026 Aralık güncel Hoş Geldin (ilk 32 gün) ortalama üst bandı
+  followUpRatePct: 37.5, // Hoş geldin sonrası devam/standart mevduat oranı
+  welcomeDays: 32,
+  bsmvRate: 0.002,
+  bankPresets: [
+    { name: 'Ziraat Dinamik', welcomeRate: 45.0, followUpRate: 38.0, welcomeDays: 32 },
+    { name: 'Enpara.com', welcomeRate: 42.5, followUpRate: 38.5, welcomeDays: 32 },
+    { name: 'Garanti BBVA e-Vadeli', welcomeRate: 44.0, followUpRate: 37.0, welcomeDays: 32 },
+    { name: 'Akbank / İş Bankası', welcomeRate: 43.0, followUpRate: 36.5, welcomeDays: 32 },
+    { name: 'Fibabanka Kiraz', welcomeRate: 44.5, followUpRate: 38.0, welcomeDays: 32 }
+  ]
+};
+
+const TR_MONTHS = {
+  ocak: 0,
+  subat: 1,
+  şubat: 1,
+  mart: 2,
+  nisan: 3,
+  mayis: 4,
+  mayıs: 4,
+  haziran: 5,
+  temmuz: 6,
+  agustos: 7,
+  ağustos: 7,
+  eylul: 8,
+  eylül: 8,
+  ekim: 9,
+  kasim: 10,
+  kasım: 10,
+  aralik: 11,
+  aralık: 11
+};
+
+export function getDepositStopajRate(days) {
+  if (days <= 180) return 0.175; // 6 aya kadar %17,5
+  if (days <= 365) return 0.15; // 1 yıla kadar %15
+  return 0.10; // 1 yıl üzeri %10
+}
+
+/**
+ * Parses natural Turkish investor questions like:
+ * "300 bin tl var şubat ayının 14 üne kadar kalacak altın mı faizde mi kalsın"
+ */
+export function parseTurkishQuestionParams(question, now = new Date()) {
+  const q = String(question || '').toLowerCase();
+  const parsed = { amount: null, days: null, targetDateIso: null, isCompare: false };
+  if (!q) return parsed;
+
+  if (/(faiz|mevduat|vadeli|altın mı faiz|faizde mi|faiz mi)/.test(q)) {
+    parsed.isCompare = true;
+  }
+
+  // Amount parsing: "300 bin tl", "1,5 milyon tl", "300.000 tl", "250000₺"
+  const milyonMatch = q.match(/(\d+(?:[.,]\d+)?)\s*milyon/);
+  const binMatch = q.match(/(\d+(?:[.,]\d+)?)\s*bin/);
+  const rawTryMatch = q.match(/(\d{1,3}(?:\.\d{3})+|\d{4,9})\s*(?:tl|₺|lira)/);
+
+  if (milyonMatch) {
+    parsed.amount = Math.round(Number.parseFloat(milyonMatch[1].replace(',', '.')) * 1_000_000);
+  } else if (binMatch) {
+    parsed.amount = Math.round(Number.parseFloat(binMatch[1].replace(',', '.')) * 1_000);
+  } else if (rawTryMatch) {
+    parsed.amount = Math.round(Number.parseFloat(rawTryMatch[1].replace(/\./g, '')));
+  }
+
+  // Date parsing: "14 şubat" or "şubat ayının 14 üne kadar" or "65 gün" or "2 ay"
+  const monthNames = Object.keys(TR_MONTHS).join('|');
+  const dayFirst = q.match(new RegExp(`(\\d{1,2})\\s*(${monthNames})`, 'i'));
+  const monthFirst = q.match(new RegExp(`(${monthNames})(?:\\s+ay[ıi]n[ıi]n|\\s+at[ıi]n[ıi]n)?\\s*(\\d{1,2})`, 'i'));
+
+  let targetDay = null;
+  let targetMonth = null;
+  if (dayFirst) {
+    targetDay = Number.parseInt(dayFirst[1], 10);
+    targetMonth = TR_MONTHS[dayFirst[2].toLowerCase()];
+  } else if (monthFirst) {
+    targetMonth = TR_MONTHS[monthFirst[1].toLowerCase()];
+    targetDay = Number.parseInt(monthFirst[2], 10);
+  }
+
+  if (targetMonth !== null && Number.isFinite(targetDay) && targetDay >= 1 && targetDay <= 31) {
+    const startUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    let year = now.getUTCFullYear();
+    let cand = Date.UTC(year, targetMonth, targetDay);
+    if (cand <= startUtc) {
+      year += 1;
+      cand = Date.UTC(year, targetMonth, targetDay);
+    }
+    const diffDays = Math.max(1, Math.round((cand - startUtc) / 86400000));
+    parsed.days = Math.min(730, diffDays);
+    parsed.targetDateIso = new Date(cand).toISOString().slice(0, 10);
+  } else {
+    const daysMatch = q.match(/(\d{1,3})\s*gün/);
+    const monthsMatch = q.match(/(\d{1,2})\s*ay/);
+    if (daysMatch) {
+      parsed.days = Math.max(1, Math.min(730, Number.parseInt(daysMatch[1], 10)));
+    } else if (monthsMatch) {
+      parsed.days = Math.max(7, Math.min(730, Number.parseInt(monthsMatch[1], 10) * 30));
+    }
+  }
+
+  return parsed;
+}
+
+/**
+ * Computes exact Turkish stepped deposit return:
+ * - Period 1 (first welcomeDays, e.g. 32d): high welcome rate (Hoş Geldin Faizi)
+ * - Period 2+ (remaining days, rolled every 32d): lower follow-up rate (Devam Faizi)
+ * - Automatic 2026 TL stopaj deduction (17.5% <=180d, 15% <=365d, 10% >365d)
+ * Also computes bank-hopping (switching to another bank's welcome rate after Period 1).
+ */
+export function calculateSteppedDeposit({
+  principal = 300000,
+  days = 65,
+  welcomeRatePct = DEPOSIT_DEFAULTS.welcomeRatePct,
+  followUpRatePct = DEPOSIT_DEFAULTS.followUpRatePct,
+  welcomeDays = DEPOSIT_DEFAULTS.welcomeDays
+} = {}) {
+  const safePrincipal = Math.max(1000, Number(principal) || 300000);
+  const safeDays = Math.max(1, Math.min(730, Math.round(Number(days) || 65)));
+  const wRate = Math.max(1, Math.min(100, Number(welcomeRatePct) || DEPOSIT_DEFAULTS.welcomeRatePct));
+  const fRate = Math.max(1, Math.min(100, Number(followUpRatePct) || DEPOSIT_DEFAULTS.followUpRatePct));
+  const wDays = Math.max(1, Math.min(90, Math.round(Number(welcomeDays) || DEPOSIT_DEFAULTS.welcomeDays)));
+  const stopajRate = getDepositStopajRate(safeDays);
+
+  const periods = [];
+  let balance = safePrincipal;
+  let remaining = safeDays;
+  let totalGross = 0;
+  let totalStopaj = 0;
+  let totalNet = 0;
+  let periodIndex = 1;
+
+  while (remaining > 0) {
+    const isWelcome = periodIndex === 1;
+    const chunkDays = isWelcome ? Math.min(remaining, wDays) : Math.min(remaining, 32);
+    const rate = isWelcome ? wRate : fRate;
+    const gross = balance * (rate / 100) * (chunkDays / 365);
+    const stopaj = gross * stopajRate;
+    const net = gross - stopaj;
+    const endBalance = balance + net;
+
+    periods.push({
+      index: periodIndex,
+      label: isWelcome
+        ? `1. Dönem — Hoş Geldin (${chunkDays} gün)`
+        : `${periodIndex}. Dönem — Devam Faizi (${chunkDays} gün)`,
+      days: chunkDays,
+      ratePct: rate,
+      startBalance: Number(balance.toFixed(2)),
+      grossGain: Number(gross.toFixed(2)),
+      stopajTax: Number(stopaj.toFixed(2)),
+      netGain: Number(net.toFixed(2)),
+      endBalance: Number(endBalance.toFixed(2))
+    });
+
+    balance = endBalance;
+    totalGross += gross;
+    totalStopaj += stopaj;
+    totalNet += net;
+    remaining -= chunkDays;
+    periodIndex += 1;
+  }
+
+  // Bank-hopping comparison: keep welcomeRate across all 32-day rollovers
+  let hopBalance = safePrincipal;
+  let hopRem = safeDays;
+  while (hopRem > 0) {
+    const chunk = Math.min(hopRem, wDays);
+    const gross = hopBalance * (wRate / 100) * (chunk / 365);
+    hopBalance += gross * (1 - stopajRate);
+    hopRem -= chunk;
+  }
+  const bankHopNetGain = Number((hopBalance - safePrincipal).toFixed(2));
+  const bankHopBonus = Number(Math.max(0, bankHopNetGain - totalNet).toFixed(2));
+
+  const effectiveNetPct = Number(((totalNet / safePrincipal) * 100).toFixed(2));
+  const effectiveAnnualNetPct = Number(((totalNet / safePrincipal) * (365 / safeDays) * 100).toFixed(2));
+  const blendedGrossRatePct = Number(
+    (
+      periods.reduce((acc, p) => acc + p.ratePct * p.days, 0) /
+      Math.max(1, safeDays)
+    ).toFixed(2)
+  );
+
+  return {
+    principal: Number(safePrincipal.toFixed(2)),
+    days: safeDays,
+    welcomeRatePct: wRate,
+    followUpRatePct: fRate,
+    welcomeDays: wDays,
+    stopajRatePct: Number((stopajRate * 100).toFixed(1)),
+    blendedGrossRatePct,
+    totalGrossGain: Number(totalGross.toFixed(2)),
+    totalStopajTax: Number(totalStopaj.toFixed(2)),
+    totalNetGain: Number(totalNet.toFixed(2)),
+    finalBalance: Number(balance.toFixed(2)),
+    effectiveNetPct,
+    effectiveAnnualNetPct,
+    bankHopNetGain,
+    bankHopFinalBalance: Number(hopBalance.toFixed(2)),
+    bankHopBonus,
+    periods
+  };
+}
+
+/**
+ * Computes real 10 / 15 / 30 / 50 / 180-day market return windows from 1Y daily price history.
+ */
+export function computeMultiWindowReturns(points1Y, livePrice, decimals = 2) {
+  const pts = (points1Y || []).filter((p) => p && Number.isFinite(p.t) && Number.isFinite(p.v) && p.v > 0);
+  const current = livePrice > 0 ? livePrice : pts[pts.length - 1]?.v || 100;
+  const latestT = pts.length ? pts[pts.length - 1].t : Date.now();
+  const windows = [10, 15, 30, 50, 180];
+
+  return windows.map((days) => {
+    const targetT = latestT - days * 86400000;
+    let nearest = pts[0] || { t: targetT, v: current };
+    let bestDiff = Infinity;
+    for (const p of pts) {
+      const diff = Math.abs(p.t - targetT);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        nearest = p;
+      }
+    }
+    const startPrice = nearest.v > 0 ? nearest.v : current;
+    const returnPct = Number((((current - startPrice) / startPrice) * 100).toFixed(2));
+    const dailyRatePct = Number((returnPct / days).toFixed(3));
+    const trend = returnPct > 0.5 ? 'up' : returnPct < -0.5 ? 'down' : 'flat';
+
+    return {
+      days,
+      label: `${days} Gün`,
+      startPrice: Number(startPrice.toFixed(decimals)),
+      endPrice: Number(current.toFixed(decimals)),
+      returnPct,
+      dailyRatePct,
+      trend
+    };
+  });
+}
+
+/**
+ * Builds the complete Altın (or selected asset) vs Stepped TL Deposit decision dossier.
+ */
+export function buildGoldVsDepositComparison({
+  principal,
+  days,
+  targetDateIso,
+  welcomeRatePct,
+  followUpRatePct,
+  welcomeDays,
+  liveBuy,
+  liveSell,
+  decimals,
+  name,
+  windows,
+  tech,
+  news
+}) {
+  const deposit = calculateSteppedDeposit({
+    principal,
+    days,
+    welcomeRatePct,
+    followUpRatePct,
+    welcomeDays
+  });
+
+  // Realistic entry cost: BSMV %0,2 + live buy/sell spread
+  const bsmvRate = DEPOSIT_DEFAULTS.bsmvRate;
+  const entryUnitCost = liveSell * (1 + bsmvRate);
+  const unitsBought = entryUnitCost > 0 ? deposit.principal / entryUnitCost : 0;
+  const spreadRatio = liveSell > 0 ? Math.max(0.001, (liveSell - liveBuy) / liveSell) : 0.014;
+  const entryExitFrictionPct = Number(((bsmvRate + spreadRatio) * 100).toFixed(2));
+
+  // Exact breakeven price for Gold to match Deposit net final balance when sold at buy price
+  const breakevenBuyPrice = unitsBought > 0 ? deposit.finalBalance / unitsBought : liveBuy;
+  const requiredRisePct = liveBuy > 0 ? Number((((breakevenBuyPrice - liveBuy) / liveBuy) * 100).toFixed(2)) : 0;
+
+  // Weighted historical daily drift from 10 / 15 / 30 / 50 / 180-day windows
+  const weightMap = { 10: 0.14, 15: 0.16, 30: 0.24, 50: 0.24, 180: 0.22 };
+  let weightedDailyPct = 0;
+  for (const w of windows) {
+    weightedDailyPct += (w.dailyRatePct || 0) * (weightMap[w.days] || 0.2);
+  }
+  // Temper extreme outliers & incorporate macro news bias
+  const newsAdjDaily = (news?.sentimentScore || 0) * 0.008;
+  const basePeriodPct = Math.max(-12, Math.min(28, (weightedDailyPct + newsAdjDaily) * deposit.days));
+  const volScale = Math.max(2.5, Math.min(18, (tech.volatilityPct || 18) * Math.sqrt(deposit.days / 365) * 0.65));
+
+  const makeScenario = (id, label, projectedMovePct) => {
+    const cleanMove = Number(projectedMovePct.toFixed(2));
+    const exitBuyPrice = Number((liveBuy * (1 + cleanMove / 100)).toFixed(decimals));
+    const finalBalance = Number((unitsBought * exitBuyPrice).toFixed(2));
+    const netGain = Number((finalBalance - deposit.principal).toFixed(2));
+    const netPct = Number(((netGain / deposit.principal) * 100).toFixed(2));
+    const diffVsDeposit = Number((netGain - deposit.totalNetGain).toFixed(2));
+    return {
+      id,
+      label,
+      projectedMovePct: cleanMove,
+      exitBuyPrice,
+      finalBalance,
+      netGain,
+      netPct,
+      diffVsDeposit
+    };
+  };
+
+  const conservative = makeScenario('conservative', 'Temkinli / Yatay', basePeriodPct - volScale * 0.75);
+  const base = makeScenario('base', 'Baz / Gerçekçi Trend', basePeriodPct);
+  const optimistic = makeScenario('optimistic', 'İyimser / Güçlü Ralli', basePeriodPct + volScale * 0.85);
+
+  const w10 = windows.find((w) => w.days === 10);
+  const w30 = windows.find((w) => w.days === 30);
+  const w50 = windows.find((w) => w.days === 50);
+  const w180 = windows.find((w) => w.days === 180);
+
+  // Clear, honest winner determination
+  let winner = 'deposit';
+  let winnerTitle = 'Mevduat Faizinde Tut (Net & Garantili Avantaj)';
+  let winnerTone = 'gold';
+  let splitSuggestion = '%70 Vadeli Mevduat + %30 Altın';
+
+  const goldBeatsDepositBase = base.netGain > deposit.totalNetGain * 1.15;
+  const goldCloseToDeposit = base.netGain >= deposit.totalNetGain * 0.85;
+
+  if (deposit.days <= 45 && !goldBeatsDepositBase) {
+    winner = 'deposit';
+    winnerTitle = `Mevduat Faizinde Tut (${deposit.days} Günlük Kısa Vadede Net Avantaj)`;
+    winnerTone = 'gold';
+    splitSuggestion = '%80 Vadeli Mevduat + %20 Altın';
+  } else if (goldBeatsDepositBase && tech.gauge.score >= 20 && (w30?.returnPct || 0) > 0) {
+    winner = 'gold';
+    winnerTitle = `${name} Tarafında Tut (Trend Getirisi Faizi Geçiyor)`;
+    winnerTone = 'up';
+    splitSuggestion = '%65 Altın + %35 Vadeli Mevduat';
+  } else if (goldCloseToDeposit && tech.gauge.score >= 20) {
+    winner = 'split';
+    winnerTitle = 'Karma Strateji: %60 Mevduat + %40 Altın';
+    winnerTone = 'up';
+    splitSuggestion = '%60 Vadeli Mevduat + %40 Altın';
+  } else {
+    winner = 'deposit';
+    winnerTitle = `Mevduat Faizinde Tut (${deposit.days} Günde Risksiz Net Kazanç)`;
+    winnerTone = 'gold';
+    splitSuggestion = '%70 Vadeli Mevduat + %30 Altın';
+  }
+
+  const whyDeposit = [
+    `${fmtTR(deposit.principal, 0)} ₺ için ${deposit.days} günde %${fmtTR(
+      deposit.stopajRatePct,
+      1
+    )} stopaj sonrası KESİN net kazanç: +${fmtTR(deposit.totalNetGain, 2)} ₺ (vade sonu ${fmtTR(
+      deposit.finalBalance,
+      2
+    )} ₺).`,
+    `İlk ${Math.min(deposit.days, deposit.welcomeDays)} gün %${fmtTR(
+      deposit.welcomeRatePct,
+      1
+    )} Hoş Geldin, kalan günlerde %${fmtTR(
+      deposit.followUpRatePct,
+      1
+    )} devam faiziyle hesaplandı.${
+      deposit.bankHopBonus > 50
+        ? ` 32. günde başka bankanın Hoş Geldin faizine geçersen +${fmtTR(
+            deposit.bankHopBonus,
+            0
+          )} ₺ ekstra net getiri elde edebilirsin.`
+        : ''
+    }`,
+    `${name} alımında %0,2 BSMV + alış-satış makası toplam %${fmtTR(
+      entryExitFrictionPct,
+      2
+    )} maliyet yaratır; altının sadece faizi yakalaması için ${deposit.days} günde en az +%${fmtTR(
+      requiredRisePct,
+      2
+    )} yükselmesi gerekir.`,
+    `Belirli bir tarihte (${targetDateIso || `${deposit.days} gün sonra`}) paraya kesin ihtiyacın varsa anapara dalgalanma riski sıfırdır.`
+  ];
+
+  const whyGold = [
+    `Yakın dönem fiyat performansı: 10G %${fmtTR(w10?.returnPct || 0, 2)}, 30G %${fmtTR(
+      w30?.returnPct || 0,
+      2
+    )}, 50G %${fmtTR(w50?.returnPct || 0, 2)}, 180G %${fmtTR(w180?.returnPct || 0, 2)}.`,
+    `Baz trend senaryosunda ${deposit.days} gün sonunda tahmini net getiri ${
+      base.netGain >= 0 ? '+' : ''
+    }${fmtTR(base.netGain, 2)} ₺; iyimser ralli senaryosunda +${fmtTR(optimistic.netGain, 2)} ₺ potansiyel sunar.`,
+    `Kur artışı, enflasyon sürprizi veya küresel jeopolitik gerilim dönemlerinde TL mevduatın sabit tavanını aşan koruma sağlar.`,
+    `Altın kazancında mevduattaki gibi %${fmtTR(deposit.stopajRatePct, 1)} gelir stopajı yoktur (yalnızca girişte %0,2 BSMV ve makas bulunur).`
+  ];
+
+  return {
+    targetDateIso,
+    deposit,
+    gold: {
+      name,
+      unitsBought: Number(unitsBought.toFixed(4)),
+      entryUnitCost: Number(entryUnitCost.toFixed(decimals)),
+      entryExitFrictionPct,
+      breakevenBuyPrice: Number(breakevenBuyPrice.toFixed(decimals)),
+      requiredRisePct,
+      scenarios: { conservative, base, optimistic }
+    },
+    windows,
+    winner,
+    winnerTitle,
+    winnerTone,
+    splitSuggestion,
+    whyDeposit,
+    whyGold
+  };
+}
+
 function detectIntent(intentParam, question) {
   const q = String(question || '').toLowerCase();
   if (q) {
+    if (/(faiz|mevduat|vadeli|altın mı faiz|faizde mi|faiz mi)/.test(q)) {
+      return 'compare';
+    }
     if (/(sat|bozdur|çık|kar al|kâr al|bekleyeyim|beklesin|iki gün|2 gün|3 gün)/.test(q)) {
       return 'sell';
     }
@@ -302,7 +723,7 @@ function detectIntent(intentParam, question) {
       return 'buy';
     }
   }
-  if (intentParam === 'buy' || intentParam === 'sell' || intentParam === 'overview') {
+  if (['buy', 'sell', 'overview', 'compare'].includes(intentParam)) {
     return intentParam;
   }
   return 'buy';
@@ -411,7 +832,18 @@ export class AliCahitAdvisor {
     };
   }
 
-  async analyze({ symbol = 'GRAM24', intent = 'buy', question = '', allowNetwork = true } = {}) {
+  async analyze({
+    symbol = 'GRAM24',
+    intent = 'buy',
+    question = '',
+    amount = null,
+    days = null,
+    targetDate = null,
+    welcomeRate = DEPOSIT_DEFAULTS.welcomeRatePct,
+    followUpRate = DEPOSIT_DEFAULTS.followUpRatePct,
+    welcomeDays = DEPOSIT_DEFAULTS.welcomeDays,
+    allowNetwork = true
+  } = {}) {
     const cleanSymbol = String(symbol || 'GRAM24').trim().toUpperCase();
     const haremQuote = this.haremFeed.getQuote(cleanSymbol);
     const bistItem = BIST_SYMBOLS.find((b) => b.id === cleanSymbol);
@@ -427,15 +859,54 @@ export class AliCahitAdvisor {
     const liveBuy = haremQuote?.buy || livePrice;
     const spreadPct = haremQuote?.spreadPct ?? 0;
 
-    const [hist5Y, hist1M, news] = await Promise.all([
+    const [hist5Y, hist1Y, hist1M, news] = await Promise.all([
       this.bistFeed.getHistory(cleanSymbol, '5Y'),
+      this.bistFeed.getHistory(cleanSymbol, '1Y'),
       this.bistFeed.getHistory(cleanSymbol, '1A'),
       this.getLiveNews({ allowNetwork })
     ]);
 
     const tech = computeTechnicalProfile(hist5Y.points, hist1M.points, livePrice, decimals);
+    const windows = computeMultiWindowReturns(hist1Y.points, livePrice, decimals);
+    const parsedQ = parseTurkishQuestionParams(question);
     const resolvedIntent = detectIntent(intent, question);
     const unitSymbol = currency === 'USD' ? '$' : currency === 'TRY' ? '₺' : 'puan';
+
+    // Resolve principal & horizon days (explicit free-text NLP takes priority if typed in question)
+    let resolvedDays = parsedQ.days || (Number.isFinite(Number(days)) && Number(days) > 0 ? Math.round(Number(days)) : null);
+    let resolvedTargetDate = parsedQ.targetDateIso || targetDate || null;
+    if (!resolvedDays && targetDate) {
+      const targetTs = Date.parse(targetDate);
+      if (Number.isFinite(targetTs)) {
+        const nowDay = new Date();
+        const startUtc = Date.UTC(nowDay.getUTCFullYear(), nowDay.getUTCMonth(), nowDay.getUTCDate());
+        resolvedDays = Math.max(1, Math.min(730, Math.round((targetTs - startUtc) / 86400000)));
+      }
+    }
+    if (!resolvedDays) resolvedDays = 65;
+
+    const resolvedPrincipal =
+      parsedQ.amount && parsedQ.amount >= 1000
+        ? parsedQ.amount
+        : Number.isFinite(Number(amount)) && Number(amount) >= 1000
+          ? Number(amount)
+          : 300000;
+
+    const comparison = buildGoldVsDepositComparison({
+      principal: resolvedPrincipal,
+      days: resolvedDays,
+      targetDateIso: resolvedTargetDate,
+      welcomeRatePct: welcomeRate,
+      followUpRatePct: followUpRate,
+      welcomeDays,
+      liveBuy,
+      liveSell: livePrice,
+      decimals,
+      name,
+      windows,
+      tech,
+      news
+    });
 
     // Bank spread context for gold/FX
     let bankNote = '';
@@ -450,7 +921,7 @@ export class AliCahitAdvisor {
       }
     }
 
-    // Buy vs Sell / Wait Decision Synthesis
+    // Buy vs Sell vs Compare Decision Synthesis
     let verdict = 'Kademeli Alım Uygun';
     let verdictTone = 'up';
     let sellWaitDecision = 'Kademeli Satış / Kâr Koruması';
@@ -463,7 +934,11 @@ export class AliCahitAdvisor {
     const newsBullish = news.sentimentScore >= 2;
     const newsBearish = news.sentimentScore <= -2;
 
-    if (resolvedIntent === 'buy') {
+    if (resolvedIntent === 'compare') {
+      verdict = comparison.winnerTitle;
+      verdictTone = comparison.winnerTone;
+      confidence = comparison.deposit.days <= 45 ? 84 : 79;
+    } else if (resolvedIntent === 'buy') {
       if (isDipOpportunity && tech.gauge.score >= 0) {
         verdict = 'Güçlü Kademeli Alım Bölgesi';
         verdictTone = 'up';
@@ -519,51 +994,118 @@ export class AliCahitAdvisor {
 
     // Senior Advisor First-Person Commentary
     const paragraphs = [];
-    paragraphs.push(
-      `Merhaba, ben Ali Cahit. ${name} için son 5 yılın haftalık veri setini (${hist5Y.points.length} dönem), son 1 aylık günlük momentumu, güncel Harem/piyasa makasını ve Türkiye + Dünya ekonomi/siyaset başlıklarını birlikte taradım.`
-    );
-    paragraphs.push(
-      `5 yıllık tabloda ${name} toplam %${fmtTR(tech.return5YPct, 1)} (son 1 yılda %${fmtTR(
-        tech.return1YPct,
-        1
-      )}) performans gösterdi. Güncel ${fmtPrice(tech.current)} seviyesi, 5 yıllık zirveden (${fmtPrice(
-        tech.max5Y
-      )}) %${fmtTR(Math.abs(tech.distFromAthPct), 2)} ${
-        tech.distFromAthPct < 0 ? 'aşağıda' : 'zirve bandında'
-      } ve 5 yıllık fiyat aralığının %${fmtTR(tech.percentile5Y, 0)}. yüzdelik diliminde yer alıyor. Günlük RSI-14 değeri ${fmtTR(
-        tech.rsiDaily,
-        1
-      )}, son 5 günlük ivme %${fmtTR(tech.momentum5dPct, 2)}.`
-    );
+    if (resolvedIntent === 'compare') {
+      const dep = comparison.deposit;
+      const gBase = comparison.gold.scenarios.base;
+      const gOpt = comparison.gold.scenarios.optimistic;
+      const gCons = comparison.gold.scenarios.conservative;
+      const dateLabel = comparison.targetDateIso
+        ? `${comparison.targetDateIso} tarihine kadar (${dep.days} gün)`
+        : `${dep.days} gün boyunca`;
 
-    if (resolvedIntent === 'buy') {
       paragraphs.push(
-        isOverbought
-          ? `Alım tarafında aceleci olmamak gerekir: Fiyat kısa vadede ısınmış görünüyor. Tek seferde toplu alım yerine bütçeni 3 parçaya bölüp ilk %30'luk kısmı ${fmtPrice(
-              tech.levels.support1
-            )} desteği civarında, devamını ${fmtPrice(tech.levels.support2)} bandına olası geri çekilmelerde toplaman riskini ciddi biçimde azaltır.`
-          : `Alım için yapısal uzun vade trendi korunuyor. Tek fiyat riskine girmemek adına bütçenin %35'i ile mevcut ${fmtPrice(
-              tech.current
-            )} seviyesinden ilk kademeyi açıp, olası sarkmalarda ${fmtPrice(
-              tech.levels.support1
-            )} ve ${fmtPrice(tech.levels.support2)} desteklerinden maliyeti ortalama stratejisi en sağlıklı yaklaşımdır. ${bankNote}`
+        `Merhaba, ben Ali Cahit. ${fmtTR(dep.principal, 0)} ₺ tutarının ${dateLabel} ${name} tarafında mı yoksa TL Vadeli Mevduatta mı kalması gerektiğini net rakamlarla, bankaların ilk ay yüksek Hoş Geldin (%${fmtTR(
+          dep.welcomeRatePct,
+          1
+        )}) → sonraki ay düşük Devam Faizi (%${fmtTR(
+          dep.followUpRatePct,
+          1
+        )}) kademesini ve %${fmtTR(dep.stopajRatePct, 1)} stopajı birebir hesaba katarak karşılaştırdım.`
       );
-    } else if (resolvedIntent === 'sell') {
       paragraphs.push(
-        `Satış ve bekleme kararında: ${sellWaitDecision} Kısa vadede ${fmtPrice(
-          tech.levels.resistance1
-        )} seviyesi ilk kâr realizasyonu direnci; aşağıda ise ${fmtPrice(
-          tech.levels.support1
-        )} seviyesi kâr koruma (stop) eşiği olarak izlenmelidir.${
-          spreadPct > 1.2 ? ` Mevcut %${fmtTR(spreadPct, 2)} alış-satış makasını da hesaba katarak çok kısa vadeli al-sat yerine net kırılımları beklemek daha verimlidir.` : ''
+        `NET RAKAMLAR: Parayı TL Mevduatta tutarsan ${dep.days} gün sonunda stopaj sonrası KESİN net kazancın +${fmtTR(
+          dep.totalNetGain,
+          2
+        )} ₺ (toplam ${fmtTR(dep.finalBalance, 2)} ₺). Aynı tutarı bugün ${name} olarak alırsan (%0,2 BSMV + makas sonrası ${fmtTR(
+          comparison.gold.unitsBought,
+          2
+        )} birim); 10/15/30/50/180 günlük trend analizine göre baz senaryoda ${
+          gBase.netGain >= 0 ? '+' : ''
+        }${fmtTR(gBase.netGain, 2)} ₺, temkinli senaryoda ${
+          gCons.netGain >= 0 ? '+' : ''
+        }${fmtTR(gCons.netGain, 2)} ₺, güçlü ralli senaryosunda +${fmtTR(
+          gOpt.netGain,
+          2
+        )} ₺ net getiri oluşur. Altının sadece faizi yakalaması için alış kurunun ${fmtPrice(
+          comparison.gold.breakevenBuyPrice
+        )} seviyesine (+%${fmtTR(comparison.gold.requiredRisePct, 2)}) çıkması şarttır.`
+      );
+      paragraphs.push(
+        `NET YORUMUM (${comparison.winnerTitle}): ${
+          comparison.winner === 'deposit'
+            ? `${dep.days} gün gibi belirli tarihli kısa-orta vadede faizdeki +${fmtTR(
+                dep.totalNetGain,
+                2
+              )} ₺ risksiz net getiri çok güçlü bir çıpadır. Paraya ${dateLabel} kesin ihtiyacın varsa ağırlığı mevduatta tutman (ör. ${comparison.splitSuggestion}) daha mantıklıdır.${
+                dep.bankHopBonus > 50
+                  ? ` Dikkat: İlk ${dep.welcomeDays} gün bitince bankan faizi %${fmtTR(
+                      dep.followUpRatePct,
+                      1
+                    )}'e düşürecek; 32. günde başka bankanın Hoş Geldin faizine geçersen +${fmtTR(
+                      dep.bankHopBonus,
+                      0
+                    )} ₺ ekstra kazanırsın.`
+                  : ''
+              }`
+            : comparison.winner === 'gold'
+              ? `Son 10/15/30/50/180 günlük fiyat ivmesi ve makro gündem ${name} lehine güçlü çalışıyor. Baz senaryoda altın getirisi mevduatı +${fmtTR(
+                  Math.max(0, gBase.diffVsDeposit),
+                  0
+                )} ₺ geride bırakıyor. Yine de tek risk almamak için ${comparison.splitSuggestion} dağılımı en profesyonel stratejidir.`
+              : `Faizin garantili getirisi (+${fmtTR(dep.totalNetGain, 0)} ₺) ile altının baz trend getirisi (${
+                  gBase.netGain >= 0 ? '+' : ''
+                }${fmtTR(gBase.netGain, 0)} ₺) birbirine çok yakın. Tek ata oynamak yerine ${
+                  comparison.splitSuggestion
+                } karma stratejisiyle hem garantili faiz akışı hem kur/enflasyon koruması sağlayabilirsin.`
         }`
       );
     } else {
       paragraphs.push(
-        `Genel strateji olarak ${name} tarafında teknik özet "${tech.gauge.summary}" (${tech.gauge.buyVotes} Al / ${tech.gauge.neutralVotes} Nötr / ${tech.gauge.sellVotes} Sat) sinyali üretiyor. Kritik destek ${fmtPrice(
-          tech.levels.support1
-        )}, ilk direnç ise ${fmtPrice(tech.levels.resistance1)} seviyesinde.`
+        `Merhaba, ben Ali Cahit. ${name} için son 5 yılın haftalık veri setini (${hist5Y.points.length} dönem), 10/15/30/50/180 günlük yakın dönem performansını, güncel Harem/piyasa makasını ve Türkiye + Dünya ekonomi/siyaset başlıklarını birlikte taradım.`
       );
+      paragraphs.push(
+        `5 yıllık tabloda ${name} toplam %${fmtTR(tech.return5YPct, 1)} (son 1 yılda %${fmtTR(
+          tech.return1YPct,
+          1
+        )}) performans gösterdi. Güncel ${fmtPrice(tech.current)} seviyesi, 5 yıllık zirveden (${fmtPrice(
+          tech.max5Y
+        )}) %${fmtTR(Math.abs(tech.distFromAthPct), 2)} ${
+          tech.distFromAthPct < 0 ? 'aşağıda' : 'zirve bandında'
+        } ve 5 yıllık fiyat aralığının %${fmtTR(tech.percentile5Y, 0)}. yüzdelik diliminde yer alıyor. Günlük RSI-14 değeri ${fmtTR(
+          tech.rsiDaily,
+          1
+        )}, son 5 günlük ivme %${fmtTR(tech.momentum5dPct, 2)}.`
+      );
+
+      if (resolvedIntent === 'buy') {
+        paragraphs.push(
+          isOverbought
+            ? `Alım tarafında aceleci olmamak gerekir: Fiyat kısa vadede ısınmış görünüyor. Tek seferde toplu alım yerine bütçeni 3 parçaya bölüp ilk %30'luk kısmı ${fmtPrice(
+                tech.levels.support1
+              )} desteği civarında, devamını ${fmtPrice(tech.levels.support2)} bandına olası geri çekilmelerde toplaman riskini ciddi biçimde azaltır.`
+            : `Alım için yapısal uzun vade trendi korunuyor. Tek fiyat riskine girmemek adına bütçenin %35'i ile mevcut ${fmtPrice(
+                tech.current
+              )} seviyesinden ilk kademeyi açıp, olası sarkmalarda ${fmtPrice(
+                tech.levels.support1
+              )} ve ${fmtPrice(tech.levels.support2)} desteklerinden maliyeti ortalama stratejisi en sağlıklı yaklaşımdır. ${bankNote}`
+        );
+      } else if (resolvedIntent === 'sell') {
+        paragraphs.push(
+          `Satış ve bekleme kararında: ${sellWaitDecision} Kısa vadede ${fmtPrice(
+            tech.levels.resistance1
+          )} seviyesi ilk kâr realizasyonu direnci; aşağıda ise ${fmtPrice(
+            tech.levels.support1
+          )} seviyesi kâr koruma (stop) eşiği olarak izlenmelidir.${
+            spreadPct > 1.2 ? ` Mevcut %${fmtTR(spreadPct, 2)} alış-satış makasını da hesaba katarak çok kısa vadeli al-sat yerine net kırılımları beklemek daha verimlidir.` : ''
+          }`
+        );
+      } else {
+        paragraphs.push(
+          `Genel strateji olarak ${name} tarafında teknik özet "${tech.gauge.summary}" (${tech.gauge.buyVotes} Al / ${tech.gauge.neutralVotes} Nötr / ${tech.gauge.sellVotes} Sat) sinyali üretiyor. Kritik destek ${fmtPrice(
+            tech.levels.support1
+          )}, ilk direnç ise ${fmtPrice(tech.levels.resistance1)} seviyesinde.`
+        );
+      }
     }
 
     if (topHeadlineTR || topHeadlineWorld) {
@@ -598,6 +1140,9 @@ export class AliCahitAdvisor {
         spreadPct: Number(spreadPct.toFixed(2))
       },
       technical: tech,
+      windows,
+      comparison,
+      depositPresets: DEPOSIT_DEFAULTS.bankPresets,
       buyPlan: {
         step1: { pct: 35, price: Number(tech.current.toFixed(decimals)), label: '1. Kademe (Mevcut Seviye / İlk Giriş)' },
         step2: { pct: 35, price: tech.levels.support1, label: '2. Kademe (1. Destek Geri Çekilmesi)' },
@@ -649,7 +1194,7 @@ export class AliCahitAdvisor {
       commentary: paragraphs,
       news,
       disclaimer:
-        'Yasal Uyarı (SPK): Ali Cahit YZ analizleri; 5 yıllık tarihsel fiyat verileri, teknik göstergeler ve güncel haber akışının otomatik sentezidir. SPK mevzuatı kapsamında yatırım danışmanlığı veya kesin al/sat tavsiyesi niteliği taşımaz.'
+        'Yasal Uyarı (SPK): Ali Cahit YZ analizleri; 5 yıllık ve 10/15/30/50/180 günlük tarihsel fiyat verileri, kademeli mevduat faizi matematiği ve güncel haber akışının otomatik sentezidir. SPK mevzuatı kapsamında yatırım danışmanlığı veya kesin al/sat tavsiyesi niteliği taşımaz.'
     };
   }
 }

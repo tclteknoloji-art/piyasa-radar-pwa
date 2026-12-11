@@ -452,3 +452,58 @@ test('Ali Cahit YZ Advisor computes 5Y technicals, news sentiment, and buy/sell/
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Ali Cahit Altın vs Stepped TL Deposit (Hoş Geldin + Devam Faizi) and 10/15/30/50/180-day windows', async () => {
+  const {
+    parseTurkishQuestionParams,
+    calculateSteppedDeposit
+  } = await import('../server/aliCahitAdvisor.js');
+
+  const fixedNow = new Date('2026-12-11T12:00:00Z');
+  const parsed = parseTurkishQuestionParams(
+    '300 bin tl var şubat ayının 14 üne kadar kalacak altın mı faizde mi kalsın',
+    fixedNow
+  );
+  assert.equal(parsed.amount, 300000);
+  assert.equal(parsed.isCompare, true);
+  assert.equal(parsed.targetDateIso, '2027-02-14');
+  assert.equal(parsed.days, 65);
+
+  const dep = calculateSteppedDeposit({
+    principal: 300000,
+    days: 65,
+    welcomeRatePct: 44,
+    followUpRatePct: 37.5,
+    welcomeDays: 32
+  });
+  assert.equal(dep.stopajRatePct, 17.5);
+  assert.equal(dep.periods[0].days, 32);
+  assert.equal(dep.periods[0].ratePct, 44);
+  assert.equal(dep.periods[1].ratePct, 37.5);
+  assert.ok(dep.totalNetGain > 17000 && dep.totalNetGain < 20000);
+  assert.ok(dep.bankHopBonus > 500, 'Bank-hopping welcome rate must produce positive extra gain');
+
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const q = encodeURIComponent('300 bin tl var şubat ayının 14 üne kadar kalacak altın mı faizde mi kalsın');
+    const res = await fetch(`${baseUrl}/api/advisor/analyze?symbol=GRAM24&q=${q}`);
+    assert.equal(res.status, 200);
+    const rep = await res.json();
+    assert.equal(rep.intent, 'compare');
+    assert.deepEqual(
+      rep.windows.map((w) => w.days),
+      [10, 15, 30, 50, 180]
+    );
+    assert.equal(rep.comparison.deposit.principal, 300000);
+    assert.ok(rep.comparison.deposit.totalNetGain > 0);
+    assert.ok(rep.comparison.gold.breakevenBuyPrice > 0);
+    assert.ok(rep.comparison.whyDeposit.length >= 3);
+    assert.ok(rep.comparison.whyGold.length >= 3);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

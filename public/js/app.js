@@ -64,7 +64,7 @@ const state = {
   alerts: loadJson(STORAGE_KEYS.alerts, []),
   favorites: loadJson(STORAGE_KEYS.favorites, ['HAS', 'GRAM24', 'USDTRY']),
   advisorSymbol: 'GRAM24',
-  advisorIntent: 'buy',
+  advisorIntent: 'compare',
   advisorData: null,
   advisorLoading: false,
   vipDemo: loadJson(STORAGE_KEYS.vip, false),
@@ -2227,8 +2227,13 @@ async function runAliCahitAnalysis() {
   if (!resultEl) return;
 
   const symbol = $('advisorSymbol')?.value || state.advisorSymbol || 'GRAM24';
-  const intent = state.advisorIntent || 'buy';
+  const intent = state.advisorIntent || 'compare';
   const question = ($('advisorQuestion')?.value || '').trim();
+  const amount = $('advisorAmount')?.value || '300000';
+  const targetDate = $('advisorTargetDate')?.value || '';
+  const welcomeRate = $('advisorWelcomeRate')?.value || '44';
+  const followUpRate = $('advisorFollowUpRate')?.value || '37.5';
+
   state.advisorSymbol = symbol;
   state.advisorLoading = true;
 
@@ -2238,15 +2243,22 @@ async function runAliCahitAnalysis() {
   }
   resultEl.innerHTML = `<div class="card"><div class="empty-state">Ali Cahit, ${escapeHtml(
     symbol
-  )} için 5 yıllık verileri, teknik göstergeleri ve Türkiye + Dünya gündemini inceliyor...</div></div>`;
+  )} için 10/15/30/50/180 günlük ve 5 yıllık verileri, kademeli mevduat faizini ve Türkiye + Dünya gündemini hesaplıyor...</div></div>`;
 
   try {
-    const params = new URLSearchParams({ symbol, intent });
+    const params = new URLSearchParams({ symbol, intent, amount, welcomeRate, followUpRate });
+    if (targetDate) params.set('targetDate', targetDate);
     if (question) params.set('q', question);
     const res = await fetch(`/api/advisor/analyze?${params.toString()}`, { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const report = await res.json();
     state.advisorData = report;
+    // Sync parsed intent chip if user typed a free-text question
+    if (report.intent && report.intent !== state.advisorIntent) {
+      state.advisorIntent = report.intent;
+      const chip = $('advisorIntentGroup')?.querySelector(`[data-intent="${report.intent}"]`);
+      if (chip) setActiveChip($('advisorIntentGroup'), chip);
+    }
     renderAliCahitReport(report);
   } catch (err) {
     resultEl.innerHTML = `<div class="card"><div class="empty-state">Ali Cahit analizi şu an alınamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin.</div></div>`;
@@ -2276,6 +2288,138 @@ function renderAliCahitReport(report) {
   const commentaryHtml = (report.commentary || [])
     .map((p) => `<p>${escapeHtml(p)}</p>`)
     .join('');
+
+  // 10 / 15 / 30 / 50 / 180-day multi-window strip
+  const windowsHtml = (report.windows || [])
+    .map((w) => {
+      const cls = w.returnPct > 0.2 ? 'change-up' : w.returnPct < -0.2 ? 'change-down' : 'change-flat';
+      return `<div class="window-pill">
+        <div class="window-pill-label">${escapeHtml(w.label)}</div>
+        <div class="window-pill-pct ${cls}">${escapeHtml(formatPct(w.returnPct))}</div>
+        <div class="window-pill-sub">${escapeHtml(fmtVal(w.startPrice))} → ${escapeHtml(fmtVal(w.endPrice))}</div>
+      </div>`;
+    })
+    .join('');
+
+  // Altın vs Stepped Deposit comparison block
+  const cmp = report.comparison;
+  let comparisonSectionHtml = '';
+  if (cmp && cmp.deposit && cmp.gold) {
+    const dep = cmp.deposit;
+    const gold = cmp.gold;
+    const periodsHtml = (dep.periods || [])
+      .map(
+        (p) => `<div class="receipt-row">
+          <span>${escapeHtml(p.label)} (%${escapeHtml(formatNumber(p.ratePct, 1))})</span>
+          <strong class="mono change-up">+${escapeHtml(formatTRY(p.netGain, 2))}</strong>
+        </div>`
+      )
+      .join('');
+
+    const scenariosList = [gold.scenarios.conservative, gold.scenarios.base, gold.scenarios.optimistic];
+    const scenariosHtml = scenariosList
+      .map((s) => {
+        const cls = s.netGain >= 0 ? 'change-up' : 'change-down';
+        const diffCls = s.diffVsDeposit >= 0 ? 'up' : 'down';
+        return `<div class="scenario-row">
+          <div>
+            <strong style="font-size:0.84rem">${escapeHtml(s.label)}</strong>
+            <div class="inst-code">Tahmini hareket: ${escapeHtml(formatPct(s.projectedMovePct))} • Çıkış: ${escapeHtml(
+          fmtVal(s.exitBuyPrice)
+        )}</div>
+          </div>
+          <div style="text-align:right">
+            <div class="mono ${cls}" style="font-weight:700">${s.netGain >= 0 ? '+' : ''}${escapeHtml(
+          formatTRY(s.netGain, 0)
+        )}</div>
+            <span class="tag ${diffCls}" style="margin-top:2px">Faize fark: ${s.diffVsDeposit >= 0 ? '+' : ''}${escapeHtml(
+          formatTRY(s.diffVsDeposit, 0)
+        )}</span>
+          </div>
+        </div>`;
+      })
+      .join('');
+
+    const whyDepHtml = (cmp.whyDeposit || []).map((t) => `<li>${escapeHtml(t)}</li>`).join('');
+    const whyGoldHtml = (cmp.whyGold || []).map((t) => `<li>${escapeHtml(t)}</li>`).join('');
+
+    comparisonSectionHtml = `
+      <div class="advisor-plans-grid">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">TL Mevduat Faizi (Kademeli Net Getiri)</h3>
+              <span class="inst-code">${escapeHtml(formatTRY(dep.principal, 0))} • ${dep.days} gün • Stopaj %${escapeHtml(
+      formatNumber(dep.stopajRatePct, 1)
+    )}</span>
+            </div>
+            <span class="tag gold">Ort. %${escapeHtml(formatNumber(dep.blendedGrossRatePct, 1))}</span>
+          </div>
+          <div class="receipt-list">
+            ${periodsHtml}
+            <div class="receipt-row">
+              <span>Toplam Stopaj Kesintisi (%${escapeHtml(formatNumber(dep.stopajRatePct, 1))})</span>
+              <strong class="mono change-down">-${escapeHtml(formatTRY(dep.totalStopajTax, 2))}</strong>
+            </div>
+            <div class="receipt-row total">
+              <span>KESİN Net Faiz Kazancı</span>
+              <span class="mono">+${escapeHtml(formatTRY(dep.totalNetGain, 2))} (%${escapeHtml(
+      formatNumber(dep.effectiveNetPct, 2)
+    )})</span>
+            </div>
+            <div class="receipt-row">
+              <span>Vade Sonu Toplam Bakiye</span>
+              <strong class="mono">${escapeHtml(formatTRY(dep.finalBalance, 2))}</strong>
+            </div>
+          </div>
+          ${
+            dep.bankHopBonus > 50
+              ? `<p style="font-size:0.77rem;color:var(--gold-bright);margin:10px 0 0"><strong>Banka Değiştirme İpucu:</strong> İlk ${dep.welcomeDays} gün bitince devam faizine (%${escapeHtml(
+                  formatNumber(dep.followUpRatePct, 1)
+                )}) düşmek yerine başka bankanın Hoş Geldin faizine geçersen <strong>+${escapeHtml(
+                  formatTRY(dep.bankHopBonus, 0)
+                )}</strong> ekstra net kazanırsın (Toplam: +${escapeHtml(formatTRY(dep.bankHopNetGain, 0))}).</p>`
+              : ''
+          }
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">${escapeHtml(gold.name)} — ${dep.days} Günlük 3 Senaryo</h3>
+              <span class="inst-code">Giriş: ${escapeHtml(formatNumber(gold.unitsBought, 2))} birim • BSMV+Makas: %${escapeHtml(
+      formatNumber(gold.entryExitFrictionPct, 2)
+    )}</span>
+            </div>
+            <span class="tag up">Başabaş: +%${escapeHtml(formatNumber(gold.requiredRisePct, 2))}</span>
+          </div>
+          ${scenariosHtml}
+          <p style="font-size:0.76rem;color:var(--text-secondary);margin:10px 0 0">
+            Altının faiz getirisini (+${escapeHtml(formatTRY(dep.totalNetGain, 0))}) yakalaması için vade sonunda alış kurunun en az <strong class="mono">${escapeHtml(
+      fmtVal(gold.breakevenBuyPrice)
+    )}</strong> olması gerekir.
+          </p>
+        </div>
+      </div>
+
+      <div class="advisor-plans-grid">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Faizde Tut — Neden?</h3>
+            <span class="tag gold">Garantili Net</span>
+          </div>
+          <ul class="why-list">${whyDepHtml}</ul>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">${escapeHtml(gold.name)} Tarafında Tut — Neden?</h3>
+            <span class="tag up">${escapeHtml(cmp.splitSuggestion)}</span>
+          </div>
+          <ul class="why-list">${whyGoldHtml}</ul>
+        </div>
+      </div>
+    `;
+  }
 
   const pillarsHtml = (report.macroPillars || [])
     .map(
@@ -2337,6 +2481,16 @@ function renderAliCahitReport(report) {
       </div>
 
       <div class="advisor-commentary">${commentaryHtml}</div>
+    </div>
+
+    ${comparisonSectionHtml}
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">Yakın Dönem Fiyat Analizi (10 / 15 / 30 / 50 / 180 Gün)</h3>
+        <span class="tag gold">Gerçek Piyasa Serisi</span>
+      </div>
+      <div class="windows-strip">${windowsHtml}</div>
     </div>
 
     <div class="advisor-plans-grid">

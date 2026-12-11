@@ -806,10 +806,30 @@
               <div class="field">
                 <label>Analiz Amacı</label>
                 <div class="chip-group" id="advisorIntentGroup">
-                  <button type="button" class="chip active" data-intent="buy" aria-pressed="true">Alınır mı?</button>
-                  <button type="button" class="chip" data-intent="sell" aria-pressed="false">Sat / 2 Gün Bekle?</button>
-                  <button type="button" class="chip" data-intent="overview" aria-pressed="false">5Y Makro Rapor</button>
+                  <button type="button" class="chip active" data-intent="compare" aria-pressed="true">Altın mı Faiz mi?</button>
+                  <button type="button" class="chip" data-intent="buy" aria-pressed="false">Alınır mı?</button>
+                  <button type="button" class="chip" data-intent="sell" aria-pressed="false">Sat / 2G Bekle?</button>
+                  <button type="button" class="chip" data-intent="overview" aria-pressed="false">5Y Rapor</button>
                 </div>
+              </div>
+            </div>
+
+            <div class="advisor-compare-grid" id="advisorCompareFields">
+              <div class="field">
+                <label for="advisorAmount">Anapara (₺)</label>
+                <input type="number" id="advisorAmount" class="input-control mono" value="300000" min="1000" step="5000" />
+              </div>
+              <div class="field">
+                <label for="advisorTargetDate">Vade / Hedef Tarih</label>
+                <input type="date" id="advisorTargetDate" class="input-control" value="2027-02-14" />
+              </div>
+              <div class="field">
+                <label for="advisorWelcomeRate">İlk Ay Hoş Geldin (%)</label>
+                <input type="number" id="advisorWelcomeRate" class="input-control mono" value="44" min="5" max="90" step="0.5" />
+              </div>
+              <div class="field">
+                <label for="advisorFollowUpRate">2. Ay Devam Faizi (%)</label>
+                <input type="number" id="advisorFollowUpRate" class="input-control mono" value="37.5" min="5" max="90" step="0.5" />
               </div>
             </div>
 
@@ -819,21 +839,21 @@
                 id="advisorQuestion"
                 class="input-control"
                 maxlength="240"
-                placeholder="Ali Cahit'e sor: Örn. Gram altın almak istiyorum düşer mi, ne seviyede alınır?"
+                placeholder="Ali Cahit'e sor: Örn. 300 bin TL var 14 Şubat'a kadar altın mı faizde mi kalsın?"
                 aria-label="Ali Cahit'e sorunuz"
               />
               <button type="submit" class="btn btn-primary" id="advisorSubmitBtn">Analiz Et</button>
             </div>
 
             <div class="advisor-quick-prompts" id="advisorQuickPrompts">
+              <button type="button" class="mini-btn" data-prompt-intent="compare" data-prompt="300 bin TL var Şubat ayının 14 üne kadar kalacak, altın mı faizde mi kalsın?">
+                300 bin TL • 14 Şubat: Altın mı Faiz mi?
+              </button>
               <button type="button" class="mini-btn" data-prompt-intent="buy" data-prompt="Gram altın yatırımı düşünüyorum, 5 yıllık verilere göre alınır mı ne seviyede alınır?">
                 Gram altın alınır mı?
               </button>
               <button type="button" class="mini-btn" data-prompt-intent="sell" data-prompt="Satmak istiyorum, yükseliş eğilimi varsa 2 gün daha bekleyeyim mi?">
                 Satayım mı, 2 gün bekleyeyim mi?
-              </button>
-              <button type="button" class="mini-btn" data-prompt-intent="overview" data-prompt="Türkiye ve Dünya siyaseti ile ekonomi haberleri altını nasıl etkiliyor?">
-                Siyaset & Ekonomi Etkisi
               </button>
             </div>
           </form>

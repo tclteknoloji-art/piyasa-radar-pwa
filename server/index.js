@@ -173,11 +173,23 @@ export function createAppServer({ startFeeds = true } = {}) {
     }
     const intent = String(req.query.intent || 'buy').trim().toLowerCase();
     const question = String(req.query.q || '').trim().slice(0, 260);
+    const amount = req.query.amount ? Number(req.query.amount) : null;
+    const days = req.query.days ? Number(req.query.days) : null;
+    const targetDate = req.query.targetDate ? String(req.query.targetDate).trim().slice(0, 10) : null;
+    const welcomeRate = req.query.welcomeRate ? Number(req.query.welcomeRate) : undefined;
+    const followUpRate = req.query.followUpRate ? Number(req.query.followUpRate) : undefined;
+    const welcomeDays = req.query.welcomeDays ? Number(req.query.welcomeDays) : undefined;
     try {
       const report = await aliCahit.analyze({
         symbol,
         intent,
         question,
+        amount,
+        days,
+        targetDate,
+        welcomeRate,
+        followUpRate,
+        welcomeDays,
         allowNetwork: startFeeds
       });
       res.json(report);
