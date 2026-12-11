@@ -9,7 +9,7 @@ import { APP_VERSION, BSMV_RATE, BUILD_ID, HOST, PORT } from './config.js';
 import { computeBankSpreads, getBankMicroBucket, getTurkeyMarketHours } from './banksFeed.js';
 import { BistAndHistoryFeed, isValidHistorySymbol } from './bistFeed.js';
 import { HaremFeed } from './haremFeed.js';
-import { AliCahitAdvisor } from './aliCahitAdvisor.js';
+import { AliCahitAdvisor, computeBestExecution } from './aliCahitAdvisor.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, '..', 'public');
@@ -196,6 +196,24 @@ export function createAppServer({ startFeeds = true } = {}) {
     } catch (err) {
       res.status(500).json({ error: 'Ali Cahit analizi oluşturulamadı', detail: err.message });
     }
+  });
+
+  // Smart Execution Optimizer: Preferred Bank vs Best Bank vs Serbest Piyasa (Dövizci / Kapalıçarşı)
+  app.get('/api/advisor/best-execution', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const asset = String(req.query.asset || 'EURTRY').trim().toUpperCase();
+    const amount = Number(req.query.amount || (asset === 'GRAM24' ? 10 : 100));
+    const side = String(req.query.side || 'buy').trim().toLowerCase();
+    const bank = String(req.query.bank || 'yapikredi').trim().toLowerCase();
+    const result = computeBestExecution({
+      quotesMap: haremFeed.getQuotesMap(),
+      asset,
+      amount,
+      side,
+      preferredBankId: bank
+    });
+    if (!result) return res.status(400).json({ error: 'Karşılaştırma hesaplanamadı' });
+    res.json(result);
   });
 
   // Pre-stamped in-memory Service Worker for zero-I/O automatic updates on deploy

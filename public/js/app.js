@@ -17,6 +17,7 @@ const STORAGE_KEYS = {
   alerts: 'pr_price_alerts_v1',
   vip: 'pr_vip_demo_v1',
   favorites: 'pr_favorites_v1',
+  preferredBank: 'pr_preferred_bank_v1',
   iosHintDismissed: 'pr_ios_hint_dismissed_v1'
 };
 
@@ -37,6 +38,8 @@ const state = {
   view: 'markets',
   marketFilter: 'all',
   selectedSymbol: 'HAS',
+  radarAsset: 'GRAM24',
+  preferredBank: loadJson(STORAGE_KEYS.preferredBank, 'yapikredi'),
   chartRange: '1G',
   bistSelectedSymbol: 'XU100',
   bistRange: '1G',
@@ -237,6 +240,7 @@ function switchView(viewName, { updateHash = true } = {}) {
   // Render the activated view immediately (view-gated rendering)
   if (targetView === 'markets') {
     if (state.quotes.length > 0) {
+      renderOpportunityRadar();
       renderMarketsTable([]);
       updateChartHeaderLive();
     }
@@ -257,6 +261,7 @@ function switchView(viewName, { updateHash = true } = {}) {
   } else if (targetView === 'vip') {
     renderVipView();
   } else if (targetView === 'advisor') {
+    runBestExecution();
     if (!state.advisorData && !state.advisorLoading) {
       runAliCahitAnalysis();
     }
@@ -530,6 +535,7 @@ function flushUiRender() {
   // View-gated active view render only (zero work for hidden views)
   switch (state.view) {
     case 'markets':
+      renderOpportunityRadar();
       renderMarketsTable(changedIds);
       updateChartHeaderLive();
       break;
@@ -1884,6 +1890,66 @@ function bindInteractions() {
     switchView('alerts');
   });
 
+  // Karma A: Opportunity Radar asset switcher & 4 Tactile 3D Gold Quick Buttons
+  $('radarAssetGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-radar-asset]');
+    if (!btn) return;
+    state.radarAsset = btn.dataset.radarAsset;
+    setActiveChip($('radarAssetGroup'), btn);
+    renderOpportunityRadar();
+  });
+
+  $('quickAliCahitBtn')?.addEventListener('click', () => {
+    state.advisorIntent = 'overview';
+    const chip = $('advisorIntentGroup')?.querySelector('[data-intent="overview"]');
+    if (chip) setActiveChip($('advisorIntentGroup'), chip);
+    switchView('advisor');
+    runAliCahitAnalysis();
+  });
+
+  $('quickAltinFaizBtn')?.addEventListener('click', () => {
+    state.advisorIntent = 'compare';
+    const chip = $('advisorIntentGroup')?.querySelector('[data-intent="compare"]');
+    if (chip) setActiveChip($('advisorIntentGroup'), chip);
+    switchView('advisor');
+    runAliCahitAnalysis();
+  });
+
+  const openBankVsStreet = () => {
+    const targetAsset = state.radarAsset || 'EURTRY';
+    if ($('execAsset')) $('execAsset').value = targetAsset;
+    if ($('execAmount')) $('execAmount').value = targetAsset === 'GRAM24' ? '10' : '100';
+    if ($('execBank')) $('execBank').value = state.preferredBank || 'yapikredi';
+    switchView('advisor');
+    runBestExecution();
+    requestAnimationFrame(() => {
+      $('bestExecCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
+  $('quickBankaDovizBtn')?.addEventListener('click', openBankVsStreet);
+  $('karmaOpenBestExecBtn')?.addEventListener('click', openBankVsStreet);
+  $('quickConverterBtn')?.addEventListener('click', () => switchView('converter'));
+
+  // Smart Execution (Banka vs Serbest Piyasa / Dövizci) controls
+  if ($('execBank')) $('execBank').value = state.preferredBank || 'yapikredi';
+  ['execAsset', 'execSide', 'execAmount', 'execBank'].forEach((id) => {
+    $(id)?.addEventListener('change', () => {
+      if (id === 'execBank') {
+        state.preferredBank = $('execBank').value;
+        saveJson(STORAGE_KEYS.preferredBank, state.preferredBank);
+        renderOpportunityRadar();
+      }
+      if (id === 'execAsset' && $('execAmount')) {
+        const curAmt = Number($('execAmount').value);
+        if ($('execAsset').value === 'GRAM24' && curAmt === 100) $('execAmount').value = '10';
+        else if ($('execAsset').value !== 'GRAM24' && curAmt === 10) $('execAmount').value = '100';
+      }
+      runBestExecution();
+    });
+  });
+  $('execAmount')?.addEventListener('input', () => runBestExecution());
+
   // Ali Cahit YZ Senior Investment Advisor controls
   $('advisorSymbol')?.addEventListener('change', (e) => {
     state.advisorSymbol = e.target.value;
@@ -2218,6 +2284,159 @@ function registerAutoUpdatingServiceWorker() {
 // =========================================================================
 // Boot
 // =========================================================================
+// =========================================================================
+// Karma A: Live Opportunity Radar (Fırsat Radarı) & 3D Gauge (Surgical DOM)
+// =========================================================================
+function renderOpportunityRadar() {
+  const asset = state.radarAsset || 'GRAM24';
+  const quote = state.quotesMap[asset];
+  const bankSnapshot = state.banksByAsset[asset];
+  if (!quote) return;
+
+  const dec = asset === 'GRAM24' ? 2 : 4;
+  const unitLabel = asset === 'GRAM24' ? '10 gr' : asset === 'USDTRY' ? '100 $' : '100 €';
+  const sampleUnits = asset === 'GRAM24' ? 10 : 100;
+  const streetSell = quote.sell;
+
+  const banks = bankSnapshot?.banks || [];
+  const prefBank =
+    banks.find((b) => b.id === state.preferredBank) ||
+    banks.find((b) => b.id === 'yapikredi') ||
+    banks[0];
+  const bestBank = bankSnapshot?.summary?.bestSellBank || banks[0];
+
+  const prefSellWithBsmv = prefBank ? Number((prefBank.sell * (1 + BSMV_RATE)).toFixed(dec)) : streetSell * 1.015;
+  const bestSellWithBsmv = bestBank ? Number((bestBank.sell * (1 + BSMV_RATE)).toFixed(dec)) : streetSell * 1.008;
+
+  const streetWins = streetSell <= bestSellWithBsmv;
+  const bestPrice = streetWins ? streetSell : bestSellWithBsmv;
+  const bestSource = streetWins
+    ? asset === 'GRAM24'
+      ? 'Harem / Kapalıçarşı'
+      : 'Serbest Piyasa / Dövizci'
+    : bestBank?.name || 'En İyi Banka';
+
+  if ($('radarBestPrice')) $('radarBestPrice').textContent = formatTRY(bestPrice, dec);
+  if ($('radarBestSource')) $('radarBestSource').textContent = bestSource;
+  if ($('radarStreetVal')) $('radarStreetVal').textContent = formatTRY(streetSell, dec);
+  if ($('radarStreetSub')) $('radarStreetSub').textContent = asset === 'GRAM24' ? 'Harem Spot' : 'Dövizci Spot';
+
+  if ($('radarBestBankName')) $('radarBestBankName').textContent = bestBank?.name || 'En İyi Banka';
+  if ($('radarBestBankVal')) $('radarBestBankVal').textContent = formatTRY(bestSellWithBsmv, dec);
+  if ($('radarMyBankName')) $('radarMyBankName').textContent = prefBank?.name || 'Yapı Kredi';
+  if ($('radarMyBankVal')) $('radarMyBankVal').textContent = formatTRY(prefSellWithBsmv, dec);
+
+  $('radarPinStreet')?.classList.toggle('winner', streetWins);
+  $('radarPinBestBank')?.classList.toggle('winner', !streetWins);
+  $('radarPinMyBank')?.classList.toggle('winner', !streetWins && prefBank?.id === bestBank?.id);
+
+  // Live 3D Speedometer Gauge needle (-60 deg Strong Sell to +60 deg Strong Buy)
+  const chg = Number(quote.changePct || 0);
+  const span = Math.max(0.0001, (quote.high || quote.sell) - (quote.low || quote.sell));
+  const posRatio = Math.max(0, Math.min(1, (quote.sell - (quote.low || quote.sell)) / span));
+  const score = Math.max(-1, Math.min(1, chg / 2.2 + (posRatio - 0.5) * 0.9));
+  const angle = Math.round(score * 62);
+  const needle = $('karmaGaugeNeedle');
+  if (needle) needle.setAttribute('transform', `rotate(${angle} 90 92)`);
+
+  const gLabel = $('karmaGaugeLabel');
+  if (gLabel) {
+    let text = 'NÖTR';
+    let cls = 'karma-gauge-label';
+    if (score >= 0.45) {
+      text = 'GÜÇLÜ AL';
+      cls = 'karma-gauge-label change-up';
+    } else if (score >= 0.12) {
+      text = 'AL';
+      cls = 'karma-gauge-label change-up';
+    } else if (score <= -0.45) {
+      text = 'GÜÇLÜ SAT';
+      cls = 'karma-gauge-label change-down';
+    } else if (score <= -0.12) {
+      text = 'SAT';
+      cls = 'karma-gauge-label change-down';
+    }
+    gLabel.textContent = text;
+    gLabel.className = cls;
+  }
+  if ($('karmaGaugeSub')) {
+    $('karmaGaugeSub').textContent = `${quote.shortName} • ${formatPct(chg)}`;
+  }
+
+  // Ali Cahit live Banka vs Serbest Piyasa warning
+  const alertEl = $('karmaAliCahitAlert');
+  if (alertEl && prefBank) {
+    const prefTotal = prefSellWithBsmv * sampleUnits;
+    const winTotal = bestPrice * sampleUnits;
+    const diff = Math.max(0, prefTotal - winTotal);
+    const bestBankTotal = bestSellWithBsmv * sampleUnits;
+    const bankDiff = Math.max(0, prefTotal - bestBankTotal);
+
+    if (diff >= 1) {
+      alertEl.textContent = `${unitLabel} alımda ${prefBank.name} (${formatTRY(
+        prefTotal,
+        0
+      )}) yerine ${bestSource} (${formatTRY(winTotal, 0)}) ile anında +${formatTRY(diff, 0)} kârdasın.${
+        bestBank && bestBank.id !== prefBank.id && bankDiff >= 1
+          ? ` Bankada ise ${bestBank.name} +${formatTRY(bankDiff, 0)} daha ucuz.`
+          : ''
+      }`;
+    } else {
+      alertEl.textContent = `${unitLabel} için şu an ${prefBank.name} (${formatTRY(
+        prefTotal,
+        0
+      )}) en avantajlı kurda — doğrudan kendi bankandan alabilirsin.`;
+    }
+  }
+}
+
+async function runBestExecution() {
+  const out = $('bestExecResult');
+  if (!out) return;
+
+  const asset = $('execAsset')?.value || 'EURTRY';
+  const side = $('execSide')?.value || 'buy';
+  const amount = Number($('execAmount')?.value) || (asset === 'GRAM24' ? 10 : 100);
+  const bank = $('execBank')?.value || state.preferredBank || 'yapikredi';
+
+  try {
+    const params = new URLSearchParams({ asset, side, amount: String(amount), bank });
+    const res = await fetch(`/api/advisor/best-execution?${params.toString()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const dec = data.decimals || 2;
+
+    const cardsHtml = (data.ranked || [])
+      .map((ch, idx) => {
+        const isWin = idx === 0;
+        return `<div class="exec-channel-card ${isWin ? 'winner' : ''}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
+            <strong style="font-size:0.86rem">${escapeHtml(ch.name)}</strong>
+            <span class="tag ${isWin ? 'up' : 'gold'}">${isWin ? 'EN KARLI' : escapeHtml(ch.type)}</span>
+          </div>
+          <div class="mono" style="font-size:1.1rem;font-weight:800;margin:4px 0">${escapeHtml(
+            formatTRY(ch.totalTry, 2)
+          )}</div>
+          <div class="inst-code mono">Birim: ${escapeHtml(formatTRY(ch.unitPrice, dec))}${
+          ch.includesBsmv ? ' • %0,2 BSMV dahil' : ' • Serbest spot'
+        }</div>
+        </div>`;
+      })
+      .join('');
+
+    out.innerHTML = `
+      <div class="exec-warning-box">
+        <div class="exec-warning-title">${escapeHtml(data.headline)}</div>
+        <p class="exec-warning-body">${escapeHtml(data.aliCahitWarning)}</p>
+      </div>
+      <div class="exec-channels-grid">${cardsHtml}</div>
+    `;
+  } catch (err) {
+    out.innerHTML = `<div class="empty-state" style="padding:12px">Karşılaştırma şu an hesaplanamadı.</div>`;
+    console.warn('Best execution error:', err);
+  }
+}
+
 // =========================================================================
 // Ali Cahit — Kıdemli Yatırım Danışmanı (YZ)
 // =========================================================================

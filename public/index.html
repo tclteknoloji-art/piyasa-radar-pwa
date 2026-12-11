@@ -133,13 +133,125 @@
         <button type="button" class="mini-btn" id="dismissIosInstallBtn" aria-label="Bildirimi kapat">Kapat</button>
       </div>
 
-      <!-- ===================== 1. PİYASALAR ===================== -->
+      <!-- ===================== 1. PİYASALAR (KARMA A RADAR KOKPİTİ) ===================== -->
       <section class="view-section active" id="view-markets">
-        <div class="section-head">
+        <!-- Karma A: Animated Opportunity Radar + 3D Gold Action Keys + 3D Gauge / Ali Cahit Live Alert -->
+        <div class="karma-cockpit" id="radarHeroCockpit">
+          <div class="card radar-hero-card">
+            <div class="radar-hero-top">
+              <div>
+                <span class="radar-kicker"><span class="live-dot"></span> FIRSAT RADARI • CANLI</span>
+                <h1 class="section-title radar-title">En Uygun Altın & Döviz Radarı</h1>
+              </div>
+              <div class="chip-group" id="radarAssetGroup" aria-label="Radar varlığı">
+                <button type="button" class="chip active" data-radar-asset="GRAM24" aria-pressed="true">Altın</button>
+                <button type="button" class="chip" data-radar-asset="USDTRY" aria-pressed="false">USD</button>
+                <button type="button" class="chip" data-radar-asset="EURTRY" aria-pressed="false">EUR</button>
+              </div>
+            </div>
+
+            <div class="radar-stage">
+              <div class="radar-disc" aria-hidden="true">
+                <div class="radar-ring r1"></div>
+                <div class="radar-ring r2"></div>
+                <div class="radar-ring r3"></div>
+                <div class="radar-crosshair"></div>
+                <div class="radar-sweep"></div>
+                <div class="radar-blip b1"></div>
+                <div class="radar-blip b2"></div>
+                <div class="radar-blip b3"></div>
+                <div class="radar-center-readout">
+                  <span class="radar-center-label" id="radarCenterLabel">EN İYİ FİYAT</span>
+                  <strong class="radar-center-price mono" id="radarBestPrice">—</strong>
+                  <span class="radar-center-sub" id="radarBestSource">Taranıyor...</span>
+                </div>
+              </div>
+
+              <div class="radar-pins-grid">
+                <div class="radar-pin winner" id="radarPinStreet">
+                  <span class="radar-pin-tag">Serbest Piyasa</span>
+                  <strong class="mono" id="radarStreetVal">—</strong>
+                  <span class="radar-pin-sub" id="radarStreetSub">Harem / Dövizci</span>
+                </div>
+                <div class="radar-pin" id="radarPinBestBank">
+                  <span class="radar-pin-tag" id="radarBestBankName">En İyi Banka</span>
+                  <strong class="mono" id="radarBestBankVal">—</strong>
+                  <span class="radar-pin-sub" id="radarBestBankSub">BSMV Dahil</span>
+                </div>
+                <div class="radar-pin" id="radarPinMyBank">
+                  <span class="radar-pin-tag" id="radarMyBankName">Yapı Kredi</span>
+                  <strong class="mono" id="radarMyBankVal">—</strong>
+                  <span class="radar-pin-sub" id="radarMyBankSub">Senin Bankan</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="karma-side-stack">
+            <!-- 4 Tactile 3D Brushed Gold Quick Action Keys -->
+            <div class="btn-3d-gold-grid" aria-label="Hızlı 3D işlemler">
+              <button type="button" class="btn-3d-gold" id="quickAliCahitBtn">
+                <span class="btn-3d-icon" aria-hidden="true">AI</span>
+                <span>Ali Cahit YZ</span>
+              </button>
+              <button type="button" class="btn-3d-gold" id="quickAltinFaizBtn">
+                <span class="btn-3d-icon" aria-hidden="true">%</span>
+                <span>Altın vs Faiz</span>
+              </button>
+              <button type="button" class="btn-3d-gold" id="quickBankaDovizBtn">
+                <span class="btn-3d-icon" aria-hidden="true">€/$</span>
+                <span>Banka / Dövizci</span>
+              </button>
+              <button type="button" class="btn-3d-gold" id="quickConverterBtn">
+                <span class="btn-3d-icon" aria-hidden="true">⇄</span>
+                <span>Çevirici</span>
+              </button>
+            </div>
+
+            <!-- Karma A Split Pro Card: 3D Speedometer Gauge + Ali Cahit Live Banka vs Dövizci Alert -->
+            <div class="card karma-pro-split">
+              <div class="karma-gauge-col">
+                <span class="radar-kicker">TEKNİK ÖZET</span>
+                <svg class="gauge-3d-svg" viewBox="0 0 180 105" role="img" aria-label="Teknik özet kadranı">
+                  <defs>
+                    <linearGradient id="gaugeArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="#ea3943" />
+                      <stop offset="50%" stop-color="#d4af37" />
+                      <stop offset="100%" stop-color="#16c784" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M 20 92 A 70 70 0 0 1 160 92" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="14" stroke-linecap="round" />
+                  <path d="M 20 92 A 70 70 0 0 1 160 92" fill="none" stroke="url(#gaugeArcGrad)" stroke-width="10" stroke-linecap="round" />
+                  <g id="karmaGaugeNeedle" transform="rotate(35 90 92)">
+                    <line x1="90" y1="92" x2="90" y2="30" stroke="#f6df8c" stroke-width="3.2" stroke-linecap="round" />
+                    <circle cx="90" cy="92" r="6" fill="#d4af37" stroke="#0b0e11" stroke-width="2" />
+                  </g>
+                </svg>
+                <strong class="karma-gauge-label change-up" id="karmaGaugeLabel">GÜÇLÜ AL</strong>
+                <span class="inst-code" id="karmaGaugeSub">Canlı Trend Radarı</span>
+              </div>
+
+              <div class="karma-ai-col">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px">
+                  <span class="radar-kicker">ALİ CAHİT CANLI UYARI</span>
+                  <span class="tag gold">YZ</span>
+                </div>
+                <p class="karma-ai-text" id="karmaAliCahitAlert">
+                  Yapı Kredi, en iyi banka ve serbest piyasa kurları canlı karşılaştırılıyor...
+                </p>
+                <button type="button" class="mini-btn karma-ai-cta" id="karmaOpenBestExecBtn">
+                  Banka vs Dövizci Hesapla →
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-head" style="margin-top: 16px">
           <div>
-            <h1 class="section-title">Canlı Harem Altın & Döviz Piyasası</h1>
+            <h2 class="section-title">Canlı Harem Altın & Döviz Piyasası</h2>
             <p class="section-subtitle">
-              Gerçek zamanlı Harem Altın WebSocket akışı, anlık makas ve 1G / 1H / 1A fiyat grafikleri
+              Gerçek zamanlı Harem Altın WebSocket akışı, anlık makas ve 1G / 1H / 1A / 1Y / 5Y grafikleri
             </p>
           </div>
           <div class="chip-group" id="marketFilterGroup">
@@ -857,6 +969,60 @@
               </button>
             </div>
           </form>
+        </div>
+
+        <!-- Ali Cahit Smart Execution: Banka mı Serbest Piyasa / Dövizci mi? -->
+        <div class="card best-exec-card" id="bestExecCard" style="margin-bottom: 16px">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">En Karlı Nereden Alınır? (Banka vs Serbest Piyasa / Dövizci)</h3>
+              <span class="inst-code">Kendi bankanı seç — Ali Cahit diğer bankalar ve serbest piyasa (dövizci/kuyumcu) ile anlık kıyaslayıp uyarsın</span>
+            </div>
+            <span class="tag gold">Canlı Arbitraj</span>
+          </div>
+
+          <div class="advisor-compare-grid" id="bestExecForm">
+            <div class="field">
+              <label for="execAsset">Alınacak / Satılacak</label>
+              <select class="select-control" id="execAsset">
+                <option value="EURTRY" selected>Euro (EUR)</option>
+                <option value="USDTRY">Dolar (USD)</option>
+                <option value="GRAM24">Gram Altın 24K</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="execSide">İşlem Yönü</label>
+              <select class="select-control" id="execSide">
+                <option value="buy" selected>Alacağım (TL → Varlık)</option>
+                <option value="sell">Bozduracağım (Varlık → TL)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="execAmount">Miktar (EUR / USD / Gr)</label>
+              <input type="number" id="execAmount" class="input-control mono" value="100" min="1" step="any" />
+            </div>
+            <div class="field">
+              <label for="execBank">Senin Bankan</label>
+              <select class="select-control" id="execBank">
+                <option value="yapikredi" selected>Yapı Kredi</option>
+                <option value="garanti">Garanti BBVA</option>
+                <option value="isbank">Türkiye İş Bankası</option>
+                <option value="akbank">Akbank</option>
+                <option value="ziraat">Ziraat Bankası</option>
+                <option value="vakifbank">VakıfBank</option>
+                <option value="halkbank">Halkbank</option>
+                <option value="enpara">Enpara.com</option>
+                <option value="kuveytturk">Kuveyt Türk</option>
+                <option value="qnb">QNB Türkiye</option>
+                <option value="denizbank">DenizBank</option>
+                <option value="teb">TEB</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="bestExecResult" style="margin-top: 12px">
+            <div class="empty-state" style="padding: 14px">Kurlar karşılaştırılıyor...</div>
+          </div>
         </div>
 
         <div id="advisorResult" class="advisor-result">

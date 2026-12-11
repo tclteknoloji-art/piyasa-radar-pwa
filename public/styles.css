@@ -2204,3 +2204,468 @@ select,
 .scenario-row:last-child {
   margin-bottom: 0;
 }
+
+/* ==========================================================================
+   Karma A — Obsidian & Brushed Gold 3D Cockpit, Opportunity Radar & 3D Buttons
+   ========================================================================== */
+
+/* Tactile 3D Upgrade for Primary Buttons App-Wide */
+.btn-primary {
+  background: linear-gradient(180deg, #f3d778 0%, #d4af37 58%, #b68d1f 100%);
+  border: 1px solid #f5de8a;
+  color: #0b0e11;
+  font-weight: 800;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    0 3px 0 #7b5d0f,
+    0 6px 14px rgba(212, 175, 55, 0.24);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.05);
+}
+
+.btn-primary:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 1px 0 #7b5d0f,
+    0 2px 6px rgba(212, 175, 55, 0.2);
+}
+
+/* Karma A Hero Cockpit */
+.karma-cockpit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+@media (min-width: 1020px) {
+  .karma-cockpit {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+}
+
+.radar-hero-card {
+  position: relative;
+  overflow: hidden;
+  border-color: var(--gold-border);
+  background:
+    radial-gradient(circle at 50% 42%, rgba(212, 175, 55, 0.14), transparent 64%),
+    var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.radar-hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.radar-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--gold-bright);
+  text-transform: uppercase;
+}
+
+.radar-title {
+  margin: 2px 0 0;
+  font-size: 1.08rem;
+}
+
+.radar-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.radar-disc {
+  position: relative;
+  width: min(226px, 68vw);
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(212, 175, 55, 0.08) 0%, rgba(11, 14, 17, 0.88) 72%);
+  border: 2px solid rgba(212, 175, 55, 0.55);
+  box-shadow:
+    inset 0 0 26px rgba(212, 175, 55, 0.18),
+    0 0 28px rgba(212, 175, 55, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+[data-theme='light'] .radar-disc {
+  background: radial-gradient(circle, rgba(166, 124, 0, 0.09) 0%, rgba(248, 250, 252, 0.96) 72%);
+}
+
+.radar-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  pointer-events: none;
+}
+
+.radar-ring.r1 {
+  inset: 14%;
+}
+.radar-ring.r2 {
+  inset: 30%;
+}
+.radar-ring.r3 {
+  inset: 46%;
+}
+
+.radar-crosshair {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to right, transparent 49.6%, rgba(212, 175, 55, 0.18) 50%, transparent 50.4%),
+    linear-gradient(to bottom, transparent 49.6%, rgba(212, 175, 55, 0.18) 50%, transparent 50.4%);
+}
+
+.radar-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(212, 175, 55, 0.42) 0deg,
+    rgba(212, 175, 55, 0.12) 42deg,
+    transparent 78deg,
+    transparent 360deg
+  );
+  animation: radarSweep 4.8s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes radarSweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radar-sweep {
+    animation: none;
+  }
+}
+
+.radar-blip {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--up);
+  box-shadow: 0 0 0 4px rgba(22, 199, 132, 0.28);
+  pointer-events: none;
+}
+
+.radar-blip.b1 {
+  top: 22%;
+  right: 24%;
+}
+
+.radar-blip.b2 {
+  bottom: 24%;
+  left: 20%;
+  background: var(--gold-bright);
+  box-shadow: 0 0 0 4px rgba(212, 175, 55, 0.28);
+}
+
+.radar-blip.b3 {
+  bottom: 20%;
+  right: 22%;
+  background: #60a5fa;
+  box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.25);
+}
+
+.radar-center-readout {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  background: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid var(--gold-border);
+  border-radius: 12px;
+  padding: 7px 11px;
+  max-width: 84%;
+}
+
+.radar-center-label {
+  display: block;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--up);
+}
+
+.radar-center-price {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--gold-bright);
+  line-height: 1.2;
+}
+
+.radar-center-sub {
+  display: block;
+  font-size: 0.66rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radar-pins-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.radar-pin {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 9px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.radar-pin.winner {
+  border-color: rgba(22, 199, 132, 0.45);
+  background: linear-gradient(180deg, rgba(22, 199, 132, 0.11), var(--bg-input));
+}
+
+.radar-pin-tag {
+  font-size: 0.67rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radar-pin strong {
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.radar-pin-sub {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Karma A Side Stack: 4 Tactile 3D Brushed Gold Buttons + Split Pro Card */
+.karma-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.btn-3d-gold-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 520px) {
+  .btn-3d-gold-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.btn-3d-gold {
+  appearance: none;
+  min-height: 68px;
+  padding: 10px 8px;
+  border-radius: 13px;
+  border: 1px solid #f4dc85;
+  background: linear-gradient(180deg, #f6e095 0%, #dfc05a 46%, #be9628 100%);
+  color: #0b0e11;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(120, 88, 12, 0.35),
+    0 4px 0 #7a5c10,
+    0 8px 18px rgba(0, 0, 0, 0.35);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+}
+
+.btn-3d-gold:hover {
+  filter: brightness(1.06);
+}
+
+.btn-3d-gold:active {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 1px 0 #7a5c10,
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.btn-3d-icon {
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: rgba(11, 14, 17, 0.14);
+}
+
+/* Karma A Split Pro Card (3D Semi-Circular Gauge + Ali Cahit Live Warning) */
+.karma-pro-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  border-color: var(--gold-border);
+  flex: 1;
+}
+
+@media (min-width: 520px) {
+  .karma-pro-split {
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.25fr);
+    align-items: center;
+  }
+}
+
+.karma-gauge-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+@media (min-width: 520px) {
+  .karma-gauge-col {
+    padding-bottom: 0;
+    padding-right: 12px;
+    border-bottom: 0;
+    border-right: 1px solid var(--border);
+  }
+}
+
+.gauge-3d-svg {
+  width: 148px;
+  max-width: 100%;
+  height: auto;
+  margin: 4px 0 2px;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+}
+
+.karma-gauge-label {
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.karma-ai-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.karma-ai-text {
+  margin: 0 0 10px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.karma-ai-cta {
+  align-self: flex-start;
+  border-color: var(--gold-border);
+  color: var(--gold-bright);
+  background: var(--gold-soft);
+}
+
+/* Best Execution (Banka vs Serbest Piyasa / Dövizci) Card */
+.best-exec-card {
+  border-color: var(--gold-border);
+}
+
+.exec-warning-box {
+  background: linear-gradient(135deg, rgba(22, 199, 132, 0.14), rgba(212, 175, 55, 0.08));
+  border: 1px solid rgba(22, 199, 132, 0.35);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.exec-warning-title {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--up);
+  margin: 0 0 4px;
+}
+
+.exec-warning-body {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.exec-channels-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+@media (min-width: 640px) {
+  .exec-channels-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.exec-channel-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  min-width: 0;
+}
+
+.exec-channel-card.winner {
+  border-color: var(--up);
+  box-shadow: inset 0 1px 0 rgba(22, 199, 132, 0.3);
+}

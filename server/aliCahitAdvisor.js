@@ -710,6 +710,217 @@ export function buildGoldVsDepositComparison({
   };
 }
 
+/**
+ * Smart Execution Optimizer ("En Karlı Nereden Alınır / Bozdurulur?"):
+ * Compares User's Preferred Bank (e.g. Yapı Kredi) vs Best Bank vs Serbest Piyasa (Harem / Dövizci)
+ * for EURTRY, USDTRY, or GRAM24 with exact %0,2 BSMV and TL savings calculation.
+ */
+export function computeBestExecution({
+  quotesMap,
+  asset = 'EURTRY',
+  amount = 100,
+  side = 'buy', // 'buy' (user buys EUR/USD/Gold with TL) | 'sell' (user sells for TL)
+  preferredBankId = 'yapikredi'
+} = {}) {
+  const cleanAsset = ['GRAM24', 'USDTRY', 'EURTRY'].includes(asset) ? asset : 'EURTRY';
+  const cleanSide = side === 'sell' ? 'sell' : 'buy';
+  const safeAmount = Math.max(0.1, Number(amount) || (cleanAsset === 'GRAM24' ? 10 : 100));
+
+  // On BUY side, bank purchases include %0,2 BSMV; on SELL side, BSMV is 0
+  const bankData = computeBankSpreads(quotesMap, cleanAsset, cleanSide === 'buy');
+  if (!bankData || !bankData.banks?.length) {
+    return null;
+  }
+
+  const dec = bankData.decimals || 2;
+  const spot = bankData.haremSpot;
+  const unitLabel = cleanAsset === 'GRAM24' ? 'Gram 24K' : cleanAsset === 'USDTRY' ? 'USD' : 'EUR';
+  const streetLabel = cleanAsset === 'GRAM24' ? 'Kapalıçarşı / Harem Spot' : 'Serbest Piyasa / Dövizci';
+
+  // Street (Dövizci / Harem) price: slightly tighter than banks, no bank-style BSMV surcharge on physical/spot quote
+  const streetUnitPrice = cleanSide === 'buy' ? spot.sell : spot.buy;
+  const streetTotalTry = Number((safeAmount * streetUnitPrice).toFixed(2));
+
+  const preferredBank =
+    bankData.banks.find((b) => b.id === preferredBankId) ||
+    bankData.banks.find((b) => b.id === 'yapikredi') ||
+    bankData.banks[0];
+
+  const bestBank =
+    cleanSide === 'buy' ? bankData.summary.bestSellBank : bankData.summary.bestBuyBank;
+
+  const prefUnitPrice = cleanSide === 'buy' ? preferredBank.sell : preferredBank.buy;
+  const prefTotalTry = Number((safeAmount * prefUnitPrice).toFixed(2));
+
+  const bestBankUnitPrice = cleanSide === 'buy' ? bestBank.sell : bestBank.buy;
+  const bestBankTotalTry = Number((safeAmount * bestBankUnitPrice).toFixed(2));
+
+  const channels = [
+    {
+      id: 'street',
+      name: streetLabel,
+      type: 'Serbest Piyasa',
+      unitPrice: Number(streetUnitPrice.toFixed(dec)),
+      totalTry: streetTotalTry,
+      spreadPct: spot.spreadPct,
+      includesBsmv: false
+    },
+    {
+      id: bestBank.id,
+      name: bestBank.name,
+      type: 'En İyi Banka',
+      unitPrice: Number(bestBankUnitPrice.toFixed(dec)),
+      totalTry: bestBankTotalTry,
+      spreadPct: bestBank.spreadPct,
+      includesBsmv: cleanSide === 'buy'
+    },
+    {
+      id: preferredBank.id,
+      name: preferredBank.name,
+      type: 'Senin Bankan',
+      unitPrice: Number(prefUnitPrice.toFixed(dec)),
+      totalTry: prefTotalTry,
+      spreadPct: preferredBank.spreadPct,
+      includesBsmv: cleanSide === 'buy'
+    }
+  ];
+
+  // Deduplicate if user's preferred bank IS already the best bank
+  const uniqueChannels = [];
+  const seenIds = new Set();
+  for (const ch of channels) {
+    if (seenIds.has(ch.id)) continue;
+    seenIds.add(ch.id);
+    uniqueChannels.push(ch);
+  }
+
+  // Rank: lowest totalTry wins on BUY; highest totalTry wins on SELL
+  const ranked = [...uniqueChannels].sort((a, b) =>
+    cleanSide === 'buy' ? a.totalTry - b.totalTry : b.totalTry - a.totalTry
+  );
+  const winner = ranked[0];
+
+  const savingsVsPreferred = Number(
+    (cleanSide === 'buy' ? prefTotalTry - winner.totalTry : winner.totalTry - prefTotalTry).toFixed(2)
+  );
+  const bestBankSavingsVsPreferred = Number(
+    (cleanSide === 'buy' ? prefTotalTry - bestBankTotalTry : bestBankTotalTry - prefTotalTry).toFixed(2)
+  );
+  const streetVsBestBankDiff = Number(
+    (cleanSide === 'buy' ? bestBankTotalTry - streetTotalTry : streetTotalTry - bestBankTotalTry).toFixed(2)
+  );
+
+  // Generate Ali Cahit's direct, businessman-style executive warning
+  let headline = '';
+  let aliCahitWarning = '';
+  const amtText = `${fmtTR(safeAmount, safeAmount % 1 === 0 ? 0 : 2)} ${unitLabel}`;
+
+  if (cleanSide === 'buy') {
+    if (winner.id === 'street') {
+      headline = `${streetLabel}'nden Al — ${fmtTR(savingsVsPreferred, 0)} ₺ Tasarruf!`;
+      aliCahitWarning = `${preferredBank.name}'den alma! ${amtText} için ${preferredBank.name} (%0,2 BSMV dahil) ${fmtTR(
+        prefTotalTry,
+        2
+      )} ₺ istiyor. ${streetLabel} fiyatı ${fmtTR(streetTotalTry, 2)} ₺ — serbest piyasadan alarak anında ${fmtTR(
+        savingsVsPreferred,
+        2
+      )} ₺ kârdasın.${
+        bestBank.id !== preferredBank.id && bestBankSavingsVsPreferred > 1
+          ? ` Mutlaka bankadan alacaksan da ${preferredBank.name} yerine ${bestBank.name} (${fmtTR(
+              bestBankTotalTry,
+              2
+            )} ₺) ile ${fmtTR(bestBankSavingsVsPreferred, 2)} ₺ daha ucuza alırsın.`
+          : ''
+      }`;
+    } else if (winner.id === preferredBank.id) {
+      headline = `${preferredBank.name} Şu An En Uygun — Bankandan Al!`;
+      aliCahitWarning = `Harika denk geldi: ${amtText} için ${preferredBank.name} (${fmtTR(
+        prefTotalTry,
+        2
+      )} ₺) hem diğer bankalardan hem serbest piyasadan (${fmtTR(streetTotalTry, 2)} ₺) daha avantajlı. Doğrudan kendi bankandan alabilirsin.`;
+    } else {
+      headline = `Git ${bestBank.name}'den Al — ${fmtTR(savingsVsPreferred, 0)} ₺ Daha Ucuz!`;
+      aliCahitWarning = `${preferredBank.name} yerine ${bestBank.name}'den al! ${amtText} için ${preferredBank.name} ${fmtTR(
+        prefTotalTry,
+        2
+      )} ₺, ${streetLabel} ${fmtTR(streetTotalTry, 2)} ₺ isterken ${bestBank.name} (%0,2 BSMV dahil) ${fmtTR(
+        bestBankTotalTry,
+        2
+      )} ₺ ile en karlı seçeneği sunuyor (+${fmtTR(savingsVsPreferred, 2)} ₺ tasarruf).`;
+    }
+  } else {
+    if (winner.id === 'street') {
+      headline = `${streetLabel}'nde Bozdur — +${fmtTR(savingsVsPreferred, 0)} ₺ Fazla Al!`;
+      aliCahitWarning = `${preferredBank.name}'de bozdurma! ${amtText} satışında ${preferredBank.name} ${fmtTR(
+        prefTotalTry,
+        2
+      )} ₺ öderken ${streetLabel} ${fmtTR(streetTotalTry, 2)} ₺ veriyor — anında +${fmtTR(
+        savingsVsPreferred,
+        2
+      )} ₺ fazla nakit alırsın.${
+        bestBank.id !== preferredBank.id && bestBankSavingsVsPreferred > 1
+          ? ` Bankada bozduracaksan ${bestBank.name} (${fmtTR(bestBankTotalTry, 2)} ₺) ${preferredBank.name}'den +${fmtTR(
+              bestBankSavingsVsPreferred,
+              2
+            )} ₺ daha yüksek ödüyor.`
+          : ''
+      }`;
+    } else {
+      headline = `${winner.name} En Yüksek Ödemeyi Yapıyor (+${fmtTR(savingsVsPreferred, 0)} ₺)`;
+      aliCahitWarning = `${amtText} bozdurmak için en kârlı kanal ${winner.name} (${fmtTR(
+        winner.totalTry,
+        2
+      )} ₺). ${preferredBank.name} (${fmtTR(prefTotalTry, 2)} ₺) ile aradaki fark +${fmtTR(
+        savingsVsPreferred,
+        2
+      )} ₺.`;
+    }
+  }
+
+  return {
+    asset: cleanAsset,
+    unitLabel,
+    amount: safeAmount,
+    side: cleanSide,
+    decimals: dec,
+    session: bankData.session,
+    preferredBank: {
+      id: preferredBank.id,
+      name: preferredBank.name,
+      unitPrice: Number(prefUnitPrice.toFixed(dec)),
+      totalTry: prefTotalTry,
+      spreadPct: preferredBank.spreadPct
+    },
+    bestBank: {
+      id: bestBank.id,
+      name: bestBank.name,
+      unitPrice: Number(bestBankUnitPrice.toFixed(dec)),
+      totalTry: bestBankTotalTry,
+      spreadPct: bestBank.spreadPct
+    },
+    street: {
+      name: streetLabel,
+      unitPrice: Number(streetUnitPrice.toFixed(dec)),
+      totalTry: streetTotalTry,
+      spreadPct: spot.spreadPct
+    },
+    winner,
+    ranked,
+    savingsVsPreferred,
+    bestBankSavingsVsPreferred,
+    streetVsBestBankDiff,
+    headline,
+    aliCahitWarning,
+    allBanks: bankData.banks.map((b) => ({
+      id: b.id,
+      name: b.name,
+      unitPrice: cleanSide === 'buy' ? b.sell : b.buy,
+      totalTry: Number((safeAmount * (cleanSide === 'buy' ? b.sell : b.buy)).toFixed(2)),
+      spreadPct: b.spreadPct
+    }))
+  };
+}
+
 function detectIntent(intentParam, question) {
   const q = String(question || '').toLowerCase();
   if (q) {
