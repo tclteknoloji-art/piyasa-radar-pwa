@@ -881,7 +881,7 @@
               </div>
               <div class="field">
                 <label for="dcaMonthly">Aylık Tutar (₺)</label>
-                <input type="number" id="dcaMonthly" class="input-control mono" value="15000" min="500" step="500" />
+                <input type="number" id="dcaMonthly" class="input-control mono" value="15000" min="1" step="any" />
               </div>
               <div class="field">
                 <label for="dcaMonths">Süre (Ay)</label>
@@ -929,7 +929,7 @@
             <div class="advisor-compare-grid" id="advisorCompareFields">
               <div class="field">
                 <label for="advisorAmount">Anapara (₺)</label>
-                <input type="number" id="advisorAmount" class="input-control mono" value="300000" min="1000" step="5000" />
+                <input type="number" id="advisorAmount" class="input-control mono" value="300000" min="1" step="any" inputmode="decimal" />
               </div>
               <div class="field">
                 <label for="advisorTargetDate">Vade / Hedef Tarih</label>
@@ -937,11 +937,11 @@
               </div>
               <div class="field">
                 <label for="advisorWelcomeRate">İlk Ay Hoş Geldin (%)</label>
-                <input type="number" id="advisorWelcomeRate" class="input-control mono" value="44" min="5" max="90" step="0.5" />
+                <input type="number" id="advisorWelcomeRate" class="input-control mono" value="44" min="0" max="150" step="any" inputmode="decimal" />
               </div>
               <div class="field">
                 <label for="advisorFollowUpRate">2. Ay Devam Faizi (%)</label>
-                <input type="number" id="advisorFollowUpRate" class="input-control mono" value="37.5" min="5" max="90" step="0.5" />
+                <input type="number" id="advisorFollowUpRate" class="input-control mono" value="37.5" min="0" max="150" step="any" inputmode="decimal" />
               </div>
             </div>
 

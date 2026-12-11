@@ -346,15 +346,17 @@ export function parseTurkishQuestionParams(question, now = new Date()) {
     parsed.isCompare = true;
   }
 
-  // Amount parsing: "300 bin tl", "1,5 milyon tl", "300.000 tl", "250000₺"
+  // Amount parsing: "300 bin tl", "1,5 milyon tl", "300.000 tl", "100000 binliram"
   const milyonMatch = q.match(/(\d+(?:[.,]\d+)?)\s*milyon/);
   const binMatch = q.match(/(\d+(?:[.,]\d+)?)\s*bin/);
-  const rawTryMatch = q.match(/(\d{1,3}(?:\.\d{3})+|\d{4,9})\s*(?:tl|₺|lira)/);
+  const rawTryMatch = q.match(/(\d{1,3}(?:\.\d{3})+|\d{4,9})\s*(?:tl|₺|lira|liram)/);
 
   if (milyonMatch) {
     parsed.amount = Math.round(Number.parseFloat(milyonMatch[1].replace(',', '.')) * 1_000_000);
   } else if (binMatch) {
-    parsed.amount = Math.round(Number.parseFloat(binMatch[1].replace(',', '.')) * 1_000);
+    const n = Number.parseFloat(binMatch[1].replace(',', '.'));
+    // Guard against user writing "100000 binliram" (already written in full TL)
+    parsed.amount = Math.round(n >= 10000 ? n : n * 1_000);
   } else if (rawTryMatch) {
     parsed.amount = Math.round(Number.parseFloat(rawTryMatch[1].replace(/\./g, '')));
   }

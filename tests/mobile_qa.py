@@ -1543,6 +1543,30 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="literal note text rendered, 0 injected HTML tags, window.__xss falsy",
         )
 
+        # 6b. Ali Cahit form accepts 100000 TL & decimal interest rates with zero HTML5 step validation error
+        navigate_to_view(page, "advisor")
+        page.fill("#advisorAmount", "100000")
+        page.fill("#advisorWelcomeRate", "43.25")
+        page.fill("#advisorFollowUpRate", "37.75")
+        page.fill("#advisorQuestion", "100000 binliram var faiz hesapla")
+        form_valid = page.evaluate("() => document.getElementById('advisorForm')?.checkValidity() === true")
+        page.locator("#advisorSubmitBtn").click()
+        page.wait_for_function(
+            "() => (document.getElementById('advisorResult')?.innerText || '').includes('100.000')",
+            timeout=5000,
+        )
+        adv_text = page.locator("#advisorResult").inner_text()
+        state.record(
+            "e2e",
+            "advisor_form_100000_no_step_validation_error",
+            form_valid and "100.000" in adv_text and "Net Faiz" in adv_text,
+            viewport="390x844",
+            view="advisor",
+            selector="#advisorForm, #advisorResult",
+            actual=f"formValid={form_valid}, has100k={'100.000' in adv_text}, hasNetFaiz={'Net Faiz' in adv_text}",
+            expected="formValid=True and #advisorResult shows 100.000 ₺ net deposit calculation",
+        )
+
         # 7. Chart touch interaction (touchstart on #mainChartCanvas) shows tooltip
         navigate_to_view(page, "markets")
         page.wait_for_timeout(300)
