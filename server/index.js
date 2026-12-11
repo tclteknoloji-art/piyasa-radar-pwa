@@ -10,6 +10,7 @@ import { computeBankSpreads, getBankMicroBucket, getTurkeyMarketHours } from './
 import { BistAndHistoryFeed, isValidHistorySymbol } from './bistFeed.js';
 import { HaremFeed } from './haremFeed.js';
 import { AliCahitAdvisor, computeBestExecution } from './aliCahitAdvisor.js';
+import { DepositRatesFeed } from './depositRatesFeed.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, '..', 'public');
@@ -214,6 +215,19 @@ export function createAppServer({ startFeeds = true } = {}) {
     });
     if (!result) return res.status(400).json({ error: 'Karşılaştırma hesaplanamadı' });
     res.json(result);
+  });
+
+  // Live Turkish Bank Deposit Rates (Hoş Geldin + Devam / Yenileme)
+  const depositRatesFeed = new DepositRatesFeed();
+
+  app.get('/api/deposit-rates', async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    try {
+      const data = await depositRatesFeed.getRates({ allowNetwork: startFeeds });
+      res.json(data);
+    } catch (err) {
+      res.status(500).json({ error: 'Mevduat faiz oranları alınamadı', detail: err.message });
+    }
   });
 
   // Pre-stamped in-memory Service Worker for zero-I/O automatic updates on deploy

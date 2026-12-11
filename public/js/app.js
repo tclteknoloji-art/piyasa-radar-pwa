@@ -261,6 +261,7 @@ function switchView(viewName, { updateHash = true } = {}) {
   } else if (targetView === 'vip') {
     renderVipView();
   } else if (targetView === 'advisor') {
+    loadDepositRates();
     runBestExecution();
     if (!state.advisorData && !state.advisorLoading) {
       runAliCahitAnalysis();
@@ -1950,6 +1951,22 @@ function bindInteractions() {
   });
   $('execAmount')?.addEventListener('input', () => runBestExecution());
 
+  // Live Deposit Bank Selector (auto-fills Hoş Geldin + Yenileme/Devam rates)
+  $('advisorDepositBank')?.addEventListener('change', () => {
+    applySelectedDepositBank(true);
+  });
+  ['advisorWelcomeRate', 'advisorFollowUpRate'].forEach((id) => {
+    $(id)?.addEventListener('input', () => {
+      const sel = $('advisorDepositBank');
+      if (sel && sel.value !== 'custom') {
+        sel.value = 'custom';
+        if ($('advisorDepositBankNote')) {
+          $('advisorDepositBankNote').textContent = 'Özel manuel faiz oranı kullanılıyor';
+        }
+      }
+    });
+  });
+
   // Ali Cahit YZ Senior Investment Advisor controls
   $('advisorSymbol')?.addEventListener('change', (e) => {
     state.advisorSymbol = e.target.value;
@@ -2434,6 +2451,73 @@ async function runBestExecution() {
   } catch (err) {
     out.innerHTML = `<div class="empty-state" style="padding:12px">Karşılaştırma şu an hesaplanamadı.</div>`;
     console.warn('Best execution error:', err);
+  }
+}
+
+let depositRatesLoaded = false;
+let depositRatesMap = new Map();
+
+async function loadDepositRates() {
+  const sel = $('advisorDepositBank');
+  if (!sel || depositRatesLoaded) return;
+
+  try {
+    const res = await fetch('/api/deposit-rates', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const banks = data.banks || [];
+    if (!banks.length) return;
+
+    depositRatesMap = new Map(banks.map((b) => [b.id, b]));
+    depositRatesLoaded = true;
+
+    const srcLabel = data.source === 'live-hesapkurdu' ? 'Canlı' : 'Güncel';
+    sel.innerHTML = [
+      ...banks.map(
+        (b) =>
+          `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name)} (%${escapeHtml(
+            formatNumber(b.welcomeRate, 2)
+          )} → %${escapeHtml(formatNumber(b.followUpRate, 2))})</option>`
+      ),
+      `<option value="custom">Özel Oran Gir (Manuel)</option>`
+    ].join('');
+
+    // Match user's preferred bank if present, otherwise top live bank
+    const preferredMatch =
+      banks.find((b) => b.id === state.preferredBank) ||
+      banks.find((b) => b.id.includes(state.preferredBank || 'yapikredi')) ||
+      banks[0];
+
+    if (preferredMatch) {
+      sel.value = preferredMatch.id;
+      applySelectedDepositBank(false, srcLabel);
+    }
+  } catch (err) {
+    console.warn('Deposit rates load error:', err);
+  }
+}
+
+function applySelectedDepositBank(triggerAnalyze = true, srcLabel = 'Canlı') {
+  const sel = $('advisorDepositBank');
+  const noteEl = $('advisorDepositBankNote');
+  if (!sel) return;
+  const bank = depositRatesMap.get(sel.value);
+  if (!bank) {
+    if (noteEl) noteEl.textContent = 'Özel manuel faiz oranı kullanılıyor';
+    return;
+  }
+
+  if ($('advisorWelcomeRate')) $('advisorWelcomeRate').value = String(bank.welcomeRate);
+  if ($('advisorFollowUpRate')) $('advisorFollowUpRate').value = String(bank.followUpRate);
+  if (noteEl) {
+    noteEl.textContent = `${srcLabel}: ${bank.name} • İlk ${bank.welcomeDays}g %${formatNumber(
+      bank.welcomeRate,
+      2
+    )} → Devam %${formatNumber(bank.followUpRate, 2)}`;
+  }
+
+  if (triggerAnalyze) {
+    runAliCahitAnalysis();
   }
 }
 

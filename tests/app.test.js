@@ -543,3 +543,43 @@ test('Ali Cahit Best Execution compares Preferred Bank (Yapı Kredi) vs Best Ban
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Live Turkish Bank Deposit Rates parser & /api/deposit-rates endpoint return dual Hoş Geldin + Devam rates', async () => {
+  const { parseHesapkurduDepositHtml } = await import('../server/depositRatesFeed.js');
+
+  const sampleHtml = `
+    <tr class="Table_tr__1"><td title="Odeabank">% 43,00</td></tr>
+    <tr class="Table_tr__2"><td title="Odeabank">% 38,50</td></tr>
+    <tr class="Table_tr__3"><td title="Ziraat Dinamik">% 45,00</td></tr>
+    <tr class="Table_tr__4"><td title="Ziraat Bankası">% 30,00</td></tr>
+    <tr class="Table_tr__5"><td title="Yapı Kredi">% 40,50</td></tr>
+    <tr class="Table_tr__6"><td title="Enpara BANK">% 29,00</td></tr>
+  `;
+  const parsed = parseHesapkurduDepositHtml(sampleHtml);
+  assert.ok(parsed.length >= 5);
+  const odeo = parsed.find((b) => b.id === 'odeabank');
+  assert.equal(odeo.welcomeRate, 43);
+  assert.equal(odeo.followUpRate, 38.5);
+  assert.equal(odeo.followUpSource, 'live-dual');
+
+  const ziraatDyn = parsed.find((b) => b.id === 'ziraat_dinamik');
+  assert.equal(ziraatDyn.welcomeRate, 45);
+  assert.equal(ziraatDyn.followUpRate, 30);
+
+  const enpara = parsed.find((b) => b.id === 'enpara_bank');
+  assert.equal(enpara.welcomeRate, 29);
+  assert.equal(enpara.followUpRate, 29);
+
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/deposit-rates`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.ok(data.banks.length >= 10);
+    assert.ok(data.banks[0].welcomeRate >= data.banks[0].followUpRate);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
