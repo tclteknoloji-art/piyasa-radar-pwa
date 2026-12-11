@@ -761,10 +761,9 @@ function exportPortfolioCsv() {
 // =========================================================================
 async function refreshBankSpreads() {
   try {
-    const res = await fetch(
-      `/api/banks?asset=${encodeURIComponent(state.bankAsset)}&bsmv=${state.bankIncludeBsmv ? '1' : '0'}`,
-      { cache: 'no-store' }
-    );
+    const res = await fetch(`/api/banks?asset=${encodeURIComponent(state.bankAsset)}&bsmv=0`, {
+      cache: 'no-store'
+    });
     if (!res.ok) return;
     const data = await res.json();
     state.banksByAsset[state.bankAsset] = data;
@@ -779,6 +778,21 @@ function renderBanksView() {
   if (!data || !data.banks?.length) return;
 
   const dec = data.decimals || 2;
+  const applyBsmv = Boolean(state.bankIncludeBsmv && !data.includeBsmv);
+  const adjustedBanks = data.banks.map((b) => {
+    if (!applyBsmv) return b;
+    const sell = Number((b.sell * (1 + BSMV_RATE)).toFixed(dec));
+    const spread = Number(Math.max(0, sell - b.buy).toFixed(dec));
+    const spreadPct = b.buy > 0 ? Number(((spread / b.buy) * 100).toFixed(2)) : 0;
+    const haremSellDiff = Number((sell - data.haremSpot.sell).toFixed(dec));
+    return { ...b, sell, spread, spreadPct, haremSellDiff, includeBsmv: true };
+  });
+
+  const sortedBySpread = [...adjustedBanks].sort((a, b) => a.spreadPct - b.spreadPct);
+  const bestSellBank = [...adjustedBanks].sort((a, b) => a.sell - b.sell)[0];
+  const bestBuyBank = [...adjustedBanks].sort((a, b) => b.buy - a.buy)[0];
+  const tightestBank = sortedBySpread[0];
+
   $('bankSessionState').textContent = data.session?.sessionLabel || '—';
   $('bankSessionTime').textContent = `İstanbul: ${data.session?.istanbulTime || '—'} TRT`;
   $('bankHaremSpotTag').textContent = `Harem Spot: ${formatTRY(data.haremSpot.buy, dec)} / ${formatTRY(
@@ -786,19 +800,21 @@ function renderBanksView() {
     dec
   )} (%${formatNumber(data.haremSpot.spreadPct, 2)})`;
 
-  if (data.summary) {
-    $('bankTightestName').textContent = data.summary.tightestBank.name;
-    $('bankTightestPct').textContent = `Makas: %${formatNumber(data.summary.tightestBank.spreadPct, 2)} (${formatTRY(
-      data.summary.tightestBank.spread,
+  if (tightestBank && bestSellBank && bestBuyBank) {
+    $('bankTightestName').textContent = tightestBank.name;
+    $('bankTightestPct').textContent = `Makas: %${formatNumber(tightestBank.spreadPct, 2)} (${formatTRY(
+      tightestBank.spread,
       dec
     )})`;
-    $('bankBestSellName').textContent = data.summary.bestSellBank.name;
-    $('bankBestSellVal').textContent = `Satış: ${formatTRY(data.summary.bestSellBank.sell, dec)}`;
-    $('bankBestBuyName').textContent = data.summary.bestBuyBank.name;
-    $('bankBestBuyVal').textContent = `Alış: ${formatTRY(data.summary.bestBuyBank.buy, dec)}`;
+    $('bankBestSellName').textContent = bestSellBank.name;
+    $('bankBestSellVal').textContent = `Satış: ${formatTRY(bestSellBank.sell, dec)}${
+      state.bankIncludeBsmv ? ' (+BSMV)' : ''
+    }`;
+    $('bankBestBuyName').textContent = bestBuyBank.name;
+    $('bankBestBuyVal').textContent = `Alış: ${formatTRY(bestBuyBank.buy, dec)}`;
   }
 
-  const list = [...data.banks];
+  const list = [...adjustedBanks];
   if (state.bankSort === 'sell') list.sort((a, b) => a.sell - b.sell);
   else if (state.bankSort === 'buy') list.sort((a, b) => b.buy - a.buy);
   else list.sort((a, b) => a.spreadPct - b.spreadPct);
@@ -807,8 +823,8 @@ function renderBanksView() {
 
   $('banksTbody').innerHTML = list
     .map((b) => {
-      const isBestSell = data.summary?.bestSellBank?.id === b.id;
-      const isBestBuy = data.summary?.bestBuyBank?.id === b.id;
+      const isBestSell = bestSellBank?.id === b.id;
+      const isBestBuy = bestBuyBank?.id === b.id;
       const widthPct = Math.min(100, (b.spreadPct / maxSpreadPct) * 100);
       const diffCls = b.haremSellDiff > 0 ? 'change-down' : 'change-up';
 
@@ -1333,7 +1349,7 @@ function bindInteractions() {
   });
   $('bankBsmvToggle').addEventListener('change', (e) => {
     state.bankIncludeBsmv = e.target.checked;
-    refreshBankSpreads();
+    renderBanksView();
   });
   $('bankSortSelect').addEventListener('change', (e) => {
     state.bankSort = e.target.value;
