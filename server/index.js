@@ -11,6 +11,7 @@ import { BistAndHistoryFeed, isValidHistorySymbol } from './bistFeed.js';
 import { HaremFeed } from './haremFeed.js';
 import { AliCahitAdvisor, computeBestExecution } from './aliCahitAdvisor.js';
 import { DepositRatesFeed } from './depositRatesFeed.js';
+import { TefasFeed, calculateFundReturn, recommendBestLiquidFunds } from './tefasFeed.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, '..', 'public');
@@ -153,8 +154,11 @@ export function createAppServer({ startFeeds = true } = {}) {
     }
   });
 
-  // Ali Cahit — Senior Investment Advisor (5Y data + technicals + TR & World news)
-  const aliCahit = new AliCahitAdvisor(haremFeed, bistFeed);
+  // TEFAS Yatırım Fonları Feed (T+0 / T+1 Liquid Funds & Stopaj Calculator)
+  const tefasFeed = new TefasFeed();
+
+  // Ali Cahit — Senior Investment Advisor (5Y data + technicals + TR & World news + TEFAS)
+  const aliCahit = new AliCahitAdvisor(haremFeed, bistFeed, tefasFeed);
 
   app.get('/api/advisor/news', async (_req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=120');
@@ -230,6 +234,64 @@ export function createAppServer({ startFeeds = true } = {}) {
       res.json(data);
     } catch (err) {
       res.status(500).json({ error: 'Mevduat faiz oranları alınamadı', detail: err.message });
+    }
+  });
+
+  // TEFAS Yatırım Fonları list & filter (T+0/T+1 liquid, PPF, Katılım, etc.)
+  app.get('/api/tefas/funds', async (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=180');
+    try {
+      const category = String(req.query.category || 'all').trim().toLowerCase();
+      const maxValor = req.query.maxValor !== undefined ? req.query.maxValor : null;
+      const data = await tefasFeed.getFunds({ allowNetwork: startFeeds, category, maxValor });
+      res.json(data);
+    } catch (err) {
+      res.status(500).json({ error: 'TEFAS fon verileri alınamadı', detail: err.message });
+    }
+  });
+
+  // TEFAS Fund Calculator: TL principal + days + fund code (or AUTO for best T+0/T+1 liquid fund)
+  app.get('/api/tefas/calculate', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const code = String(req.query.code || 'AUTO').trim().toUpperCase();
+      const amount = Number(req.query.amount || 40000);
+      const days = Number(req.query.days || 11);
+      const onlyKatilim = req.query.katilim === '1' || req.query.katilim === 'true';
+      const maxValor = req.query.maxValor !== undefined ? Number(req.query.maxValor) : 1;
+
+      const data = await tefasFeed.getFunds({ allowNetwork: startFeeds });
+      const rec = recommendBestLiquidFunds({
+        funds: data.funds,
+        principal: amount,
+        days,
+        maxValorDays: Number.isFinite(maxValor) ? maxValor : 1,
+        onlyKatilim,
+        limit: 5
+      });
+
+      let selected = null;
+      if (code === 'AUTO' || !code) {
+        selected = rec.bestSameDay || rec.topFund;
+      } else {
+        const found = data.funds.find((f) => f.code === code);
+        if (!found) {
+          return res.status(404).json({ error: 'Fon kodu bulunamadı', code });
+        }
+        selected = calculateFundReturn({ fund: found, principal: amount, days });
+      }
+
+      res.json({
+        source: data.source,
+        sourceLabel: data.sourceLabel,
+        stopajNote: data.stopajNote,
+        selected,
+        bestSameDay: rec.bestSameDay,
+        topFund: rec.topFund,
+        alternatives: rec.alternatives
+      });
+    } catch (err) {
+      res.status(500).json({ error: 'Fon getirisi hesaplanamadı', detail: err.message });
     }
   });
 

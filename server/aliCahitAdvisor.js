@@ -1,5 +1,6 @@
 import { BIST_SYMBOLS, INSTRUMENT_BY_ID } from './config.js';
 import { computeBankSpreads } from './banksFeed.js';
+import { TefasFeed, recommendBestLiquidFunds } from './tefasFeed.js';
 
 const NEWS_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min
 
@@ -339,10 +340,16 @@ export function getDepositStopajRate(days) {
  */
 export function parseTurkishQuestionParams(question, now = new Date()) {
   const q = String(question || '').toLowerCase();
-  const parsed = { amount: null, days: null, targetDateIso: null, isCompare: false };
+  const parsed = { amount: null, days: null, targetDateIso: null, isCompare: false, isFund: false, onlyKatilim: false };
   if (!q) return parsed;
 
-  if (/(faiz|mevduat|vadeli|altın mı faiz|faizde mi|faiz mi)/.test(q)) {
+  if (/(fon|fonda|fondan|fonu|tefas|para piyasas|ppf|kredi kart|t\+1|t\+0|\bt1\b|\bt0\b|likit)/.test(q)) {
+    parsed.isFund = true;
+  }
+  if (/(katılım|katilim|faizsiz|helal)/.test(q)) {
+    parsed.onlyKatilim = true;
+  }
+  if (!parsed.isFund && /(faiz|mevduat|vadeli|altın mı faiz|faizde mi|faiz mi)/.test(q)) {
     parsed.isCompare = true;
   }
 
@@ -986,6 +993,9 @@ export function computeBestExecution({
 function detectIntent(intentParam, question) {
   const q = String(question || '').toLowerCase();
   if (q) {
+    if (/(fon|fonda|fondan|fonu|tefas|para piyasas|ppf|kredi kart|t\+1|t\+0|\bt1\b|\bt0\b|likit)/.test(q)) {
+      return 'fund';
+    }
     if (/(faiz|mevduat|vadeli|altın mı faiz|faizde mi|faiz mi)/.test(q)) {
       return 'compare';
     }
@@ -996,7 +1006,7 @@ function detectIntent(intentParam, question) {
       return 'buy';
     }
   }
-  if (['buy', 'sell', 'overview', 'compare'].includes(intentParam)) {
+  if (['buy', 'sell', 'overview', 'compare', 'fund'].includes(intentParam)) {
     return intentParam;
   }
   return 'buy';
@@ -1010,9 +1020,10 @@ function fmtTR(val, dec = 2) {
 }
 
 export class AliCahitAdvisor {
-  constructor(haremFeed, bistFeed) {
+  constructor(haremFeed, bistFeed, tefasFeed = null) {
     this.haremFeed = haremFeed;
     this.bistFeed = bistFeed;
+    this.tefasFeed = tefasFeed || new TefasFeed();
     this.newsCache = null;
     this.newsCacheTs = 0;
     this.newsInFlight = null;
@@ -1156,14 +1167,36 @@ export class AliCahitAdvisor {
         resolvedDays = Math.max(1, Math.min(730, Math.round((targetTs - startUtc) / 86400000)));
       }
     }
-    if (!resolvedDays) resolvedDays = 65;
+    if (!resolvedDays) resolvedDays = resolvedIntent === 'fund' ? 11 : 65;
 
     const resolvedPrincipal =
-      parsedQ.amount && parsedQ.amount >= 1000
+      parsedQ.amount && parsedQ.amount >= 100
         ? parsedQ.amount
-        : Number.isFinite(Number(amount)) && Number(amount) >= 1000
+        : Number.isFinite(Number(amount)) && Number(amount) >= 100
           ? Number(amount)
-          : 300000;
+          : resolvedIntent === 'fund'
+            ? 40000
+            : 300000;
+
+    // TEFAS T+0 / T+1 Liquid Fund Recommendation (always computed for fund intent or short <= 25d horizons)
+    let fundRecommendation = null;
+    if (resolvedIntent === 'fund' || resolvedDays <= 25) {
+      const tefasData = await this.tefasFeed.getFunds({ allowNetwork });
+      const rec = recommendBestLiquidFunds({
+        funds: tefasData.funds,
+        principal: resolvedPrincipal,
+        days: resolvedDays,
+        maxValorDays: 1,
+        onlyKatilim: parsedQ.onlyKatilim,
+        limit: 5
+      });
+      fundRecommendation = {
+        ...rec,
+        source: tefasData.source,
+        sourceLabel: tefasData.sourceLabel,
+        stopajNote: tefasData.stopajNote
+      };
+    }
 
     const comparison = buildGoldVsDepositComparison({
       principal: resolvedPrincipal,
@@ -1194,7 +1227,7 @@ export class AliCahitAdvisor {
       }
     }
 
-    // Buy vs Sell vs Compare Decision Synthesis
+    // Buy vs Sell vs Compare vs Fund Decision Synthesis
     let verdict = 'Kademeli Alım Uygun';
     let verdictTone = 'up';
     let sellWaitDecision = 'Kademeli Satış / Kâr Koruması';
@@ -1207,7 +1240,12 @@ export class AliCahitAdvisor {
     const newsBullish = news.sentimentScore >= 2;
     const newsBearish = news.sentimentScore <= -2;
 
-    if (resolvedIntent === 'compare') {
+    if (resolvedIntent === 'fund' && fundRecommendation?.topFund) {
+      const top = fundRecommendation.topFund;
+      verdict = `En İyi T+0/T+1 Fon: ${top.fund.code} (+${fmtTR(top.netGain, 2)} ₺ Net)`;
+      verdictTone = 'up';
+      confidence = 89;
+    } else if (resolvedIntent === 'compare') {
       verdict = comparison.winnerTitle;
       verdictTone = comparison.winnerTone;
       confidence = comparison.deposit.days <= 45 ? 84 : 79;
@@ -1267,7 +1305,40 @@ export class AliCahitAdvisor {
 
     // Senior Advisor First-Person Commentary
     const paragraphs = [];
-    if (resolvedIntent === 'compare') {
+    if (resolvedIntent === 'fund' && fundRecommendation?.topFund) {
+      const top = fundRecommendation.topFund;
+      const sameDay = fundRecommendation.bestSameDay;
+      paragraphs.push(
+        `Merhaba, ben Ali Cahit. ${fmtTR(resolvedPrincipal, 0)} ₺ tutarını ${resolvedDays} gün boyunca vadeli mevduata bağlamadan, ödeme gününde anında nakde dönebileceğin T+0 / T+1 TEFAS fonlarında değerlendirmek için en yüksek getirili likit fonları taradım.`
+      );
+      paragraphs.push(
+        `EN İYİ T+0/T+1 FON ÖNERİSİ — ${top.fund.code} (${top.fund.name}): Güncel birim fiyatı ${fmtTR(
+          top.unitPrice,
+          5
+        )} ₺ (${fmtTR(top.unitsBought, 0)} pay). Son 30 günlük %${fmtTR(
+          top.fund.return1m,
+          2
+        )} performansıyla ${resolvedDays} günde brüt +${fmtTR(top.grossGain, 2)} ₺ getiri sağlar. %${fmtTR(
+          top.stopajPct,
+          1
+        )} bireysel stopaj (-${fmtTR(top.stopajTax, 2)} ₺) düşüldükten sonra cebine KALACAK NET KAZANÇ +${fmtTR(
+          top.netGain,
+          2
+        )} ₺ (toplam ${fmtTR(top.finalBalance, 2)} ₺, günde ort. +${fmtTR(top.dailyNetTl, 2)} ₺ net).`
+      );
+      if (sameDay && sameDay.fund.code !== top.fund.code) {
+        paragraphs.push(
+          `VALÖR VE ÖDEME GÜNÜ UYARISI: ${top.fund.code} fonu T+${top.fund.sellValor} valörlüdür (ödeme gününden 1 iş günü önce satmalısın). Eğer ödeme günü sabahı 13:30'a kadar bozup AYNI GÜN hesaba geçmesini istiyorsan en iyi T+0 alternatifin ${sameDay.fund.code} (${sameDay.fund.name}) fonudur: Birim fiyat ${fmtTR(
+            sameDay.unitPrice,
+            5
+          )} ₺, ${resolvedDays} günde stopaj sonrası +${fmtTR(sameDay.netGain, 2)} ₺ net kazanç verir.`
+        );
+      } else {
+        paragraphs.push(
+          `VALÖR AVANTAJI: ${top.fund.code} fonu T+0 aynı gün valörlüdür. Kredi kartı veya fatura ödeme gününde saat 13:30'dan önce satış emri verdiğinde para aynı gün hesabına geçer. ${resolvedDays} gün gibi kısa sürede altın/döviz al-sat makası (%0,2 BSMV + banka makası) ve 32 günlük mevduat kilidi yerine Para Piyasası Fonu (Risk 1/7) en rasyonel ve güvenli nakit yönetimidir.`
+        );
+      }
+    } else if (resolvedIntent === 'compare') {
       const dep = comparison.deposit;
       const gBase = comparison.gold.scenarios.base;
       const gOpt = comparison.gold.scenarios.optimistic;
@@ -1415,6 +1486,7 @@ export class AliCahitAdvisor {
       technical: tech,
       windows,
       comparison,
+      fundRecommendation,
       depositPresets: DEPOSIT_DEFAULTS.bankPresets,
       buyPlan: {
         step1: { pct: 35, price: Number(tech.current.toFixed(decimals)), label: '1. Kademe (Mevcut Seviye / İlk Giriş)' },

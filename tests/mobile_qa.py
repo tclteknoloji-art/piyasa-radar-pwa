@@ -63,7 +63,7 @@ from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-ALL_VIEWS = ["markets", "advisor", "converter", "portfolio", "banks", "bist", "alerts", "vip"]
+ALL_VIEWS = ["markets", "advisor", "funds", "converter", "portfolio", "banks", "bist", "alerts", "vip"]
 
 IOS_UA = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) "
@@ -1602,6 +1602,46 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             selector="#bestExecCard, #bestExecResult",
             actual=json.dumps(exec_check),
             expected="shows exact gr Altın for 5.000 ₺, proper Turkish suffix, and subtitle fits inside card",
+        )
+
+        # 6c. TEFAS Fonlar calculator (40.000 TL / 11 gün) + Ali Cahit fund advice
+        navigate_to_view(page, "funds")
+        page.wait_for_selector("#fundCalcResult .fund-calc-summary", timeout=10000)
+        page.wait_for_selector("#fundsTbody tr", timeout=10000)
+        fund_check = page.evaluate(
+            """() => {
+                const resText = document.querySelector('#fundCalcResult')?.innerText || '';
+                const rowCount = document.querySelectorAll('#fundsTbody tr').length;
+                return {
+                    has40k: resText.includes('40.000'),
+                    has11g: resText.includes('11 gün'),
+                    hasNet: resText.includes('Net Kazanç'),
+                    hasT0: resText.includes('T+0'),
+                    rowCount
+                };
+            }"""
+        )
+        page.click("#fundAskAliCahitBtn")
+        page.wait_for_selector("#advisorFundCard", timeout=10000)
+        adv_fund_text = page.locator("#advisorFundCard").inner_text()
+        tefas_e2e_ok = (
+            fund_check["has40k"]
+            and fund_check["has11g"]
+            and fund_check["hasNet"]
+            and fund_check["hasT0"]
+            and fund_check["rowCount"] >= 10
+            and ("40.000" in adv_fund_text)
+            and ("11 Gün" in adv_fund_text)
+        )
+        state.record(
+            "e2e",
+            "tefas_40000tl_11days_calculator_and_ali_cahit_fund_advice",
+            tefas_e2e_ok,
+            viewport="390x844",
+            view="funds",
+            selector="#fundCalcResult, #fundsTbody, #advisorFundCard",
+            actual=f"fund={json.dumps(fund_check)}, advCardLen={len(adv_fund_text)}",
+            expected="40.000 TL / 11 gün TEFAS T+0 net gain calculated and Ali Cahit fund card rendered",
         )
 
         # 7. Chart touch interaction (touchstart on #mainChartCanvas) shows tooltip

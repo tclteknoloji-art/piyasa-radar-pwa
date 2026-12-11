@@ -21,7 +21,7 @@ const STORAGE_KEYS = {
   iosHintDismissed: 'pr_ios_hint_dismissed_v1'
 };
 
-const VALID_VIEWS = new Set(['markets', 'advisor', 'converter', 'portfolio', 'banks', 'bist', 'alerts', 'vip']);
+const VALID_VIEWS = new Set(['markets', 'advisor', 'funds', 'converter', 'portfolio', 'banks', 'bist', 'alerts', 'vip']);
 const ALLOC_COLORS = ['#d4af37', '#16c784', '#3b82f6', '#f59e0b', '#ec4899', '#14b8a6', '#94a3b8'];
 
 const fmtClockHHMMSS = new Intl.DateTimeFormat('tr-TR', {
@@ -71,6 +71,10 @@ const state = {
   advisorIntent: 'compare',
   advisorData: null,
   advisorLoading: false,
+  tefasFunds: [],
+  tefasFilter: 'liquid',
+  tefasLoaded: false,
+  tefasSourceLabel: '',
   vipDemo: loadJson(STORAGE_KEYS.vip, false),
   deferredPrompt: null,
   ws: null,
@@ -267,6 +271,8 @@ function switchView(viewName, { updateHash = true } = {}) {
     if (!state.advisorData && !state.advisorLoading) {
       runAliCahitAnalysis();
     }
+  } else if (targetView === 'funds') {
+    loadTefasFunds();
   }
 
   window.scrollTo(0, 0);
@@ -1931,7 +1937,76 @@ function bindInteractions() {
 
   $('quickBankaDovizBtn')?.addEventListener('click', openBankVsStreet);
   $('karmaOpenBestExecBtn')?.addEventListener('click', openBankVsStreet);
-  $('quickConverterBtn')?.addEventListener('click', () => switchView('converter'));
+  $('quickFundsBtn')?.addEventListener('click', () => switchView('funds'));
+
+  // TEFAS Yatırım Fonları calculator & table interactions
+  let fundCalcTimer = null;
+  const scheduleFundCalc = () => {
+    clearTimeout(fundCalcTimer);
+    fundCalcTimer = setTimeout(() => {
+      recalculateFundCalculator();
+      renderFundsTable();
+    }, 120);
+  };
+  $('fundCalcAmount')?.addEventListener('input', scheduleFundCalc);
+  $('fundCalcDays')?.addEventListener('input', scheduleFundCalc);
+  $('fundCalcSelect')?.addEventListener('change', () => {
+    recalculateFundCalculator();
+  });
+  $('fundCalcKatilim')?.addEventListener('change', () => {
+    if ($('fundCalcKatilim').value === 'katilim' && $('fundCalcSelect')) {
+      $('fundCalcSelect').value = 'AUTO';
+    }
+    recalculateFundCalculator();
+    renderFundsTable();
+  });
+  $('fundCalcPresets')?.addEventListener('click', (e) => {
+    const amtBtn = e.target.closest('[data-fund-amount]');
+    if (amtBtn && $('fundCalcAmount')) {
+      $('fundCalcAmount').value = amtBtn.dataset.fundAmount;
+      recalculateFundCalculator();
+      renderFundsTable();
+      return;
+    }
+    const dayBtn = e.target.closest('[data-fund-days]');
+    if (dayBtn && $('fundCalcDays')) {
+      $('fundCalcDays').value = dayBtn.dataset.fundDays;
+      recalculateFundCalculator();
+      renderFundsTable();
+    }
+  });
+  $('fundFilterGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-fund-filter]');
+    if (!btn) return;
+    state.tefasFilter = btn.dataset.fundFilter;
+    setActiveChip($('fundFilterGroup'), btn);
+    renderFundsTable();
+  });
+  $('fundsTbody')?.addEventListener('click', (e) => {
+    const selectBtn = e.target.closest('[data-select-fund]');
+    if (selectBtn) {
+      const code = selectBtn.dataset.selectFund;
+      if ($('fundCalcSelect')) $('fundCalcSelect').value = code;
+      recalculateFundCalculator();
+      $('fundCalcForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+  $('fundAskAliCahitBtn')?.addEventListener('click', () => {
+    const amt = Math.max(100, Number($('fundCalcAmount')?.value) || 40000);
+    const days = Math.max(1, Math.round(Number($('fundCalcDays')?.value) || 11));
+    const isKatilim = $('fundCalcKatilim')?.value === 'katilim';
+    state.advisorIntent = 'fund';
+    const chip = $('advisorIntentGroup')?.querySelector('[data-intent="fund"]');
+    if (chip) setActiveChip($('advisorIntentGroup'), chip);
+    if ($('advisorAmount')) $('advisorAmount').value = String(amt);
+    if ($('advisorQuestion')) {
+      $('advisorQuestion').value = `${formatNumber(amt, 0)} TL tutarım var, ${days} gün ${
+        isKatilim ? 'katılım (faizsiz) ' : ''
+      }hangi T+0/T+1 fonda tutarsam stopaj sonrası ne kadar net kazancım olur?`;
+    }
+    switchView('advisor');
+    runAliCahitAnalysis();
+  });
 
   // Smart Execution (Banka vs Serbest Piyasa / Dövizci) controls
   const syncExecModeUi = () => {
@@ -2813,6 +2888,74 @@ function renderAliCahitReport(report) {
         .join('')
     : `<div class="empty-state">Güncel haber akışı bekleniyor.</div>`;
 
+  // TEFAS T+0 / T+1 Liquid Fund Recommendation card (shown when fund intent or short horizon)
+  const frec = report.fundRecommendation;
+  let fundRecHtml = '';
+  if (frec && frec.topFund) {
+    const top = frec.topFund;
+    const altRowsHtml = (frec.alternatives || [])
+      .map(
+        (item) => `<tr>
+          <td>
+            <div class="inst-name">${escapeHtml(item.fund.code)} <span class="tag ${item.fund.sellValor === 0 ? 'up' : 'gold'}">${escapeHtml(
+          item.fund.valorTag
+        )}</span></div>
+            <div class="inst-code">${escapeHtml(item.fund.name)}</div>
+          </td>
+          <td class="right mono">${escapeHtml(formatNumber(item.unitPrice, 4))} ₺</td>
+          <td class="right mono hide-sm">%${escapeHtml(formatNumber(item.fund.return1m, 2))}</td>
+          <td class="right mono change-up" style="font-weight:700">+${escapeHtml(formatTRY(item.netGain, 2))}</td>
+        </tr>`
+      )
+      .join('');
+
+    fundRecHtml = `
+      <div class="card" id="advisorFundCard" style="border-color: rgba(22, 199, 132, 0.35)">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">TEFAS T+0 / T+1 Likit Fon Önerisi (${escapeHtml(formatTRY(frec.principal, 0))} • ${frec.days} Gün)</h3>
+            <span class="inst-code">${escapeHtml(frec.stopajNote || '2026 Stopaj %17,5 düşülmüş net kazanç')}</span>
+          </div>
+          <button type="button" class="mini-btn" id="advisorOpenFundsBtn" data-open-fund-code="${escapeHtml(
+            top.fund.code
+          )}" data-open-fund-amt="${frec.principal}" data-open-fund-days="${frec.days}">Fon Hesaplayıcıda Aç →</button>
+        </div>
+        <div class="advisor-levels-grid" style="margin-bottom: 12px">
+          <div class="level-box">
+            <span>Önerilen Fon</span>
+            <strong class="mono">${escapeHtml(top.fund.code)} (${escapeHtml(top.fund.valorTag)})</strong>
+          </div>
+          <div class="level-box">
+            <span>Birim Fiyat / Pay</span>
+            <strong class="mono">${escapeHtml(formatNumber(top.unitPrice, 5))} ₺ • ${escapeHtml(formatNumber(top.unitsBought, 0))} pay</strong>
+          </div>
+          <div class="level-box">
+            <span>Brüt / Stopaj (%${escapeHtml(formatNumber(top.stopajPct, 1))})</span>
+            <strong class="mono">+${escapeHtml(formatTRY(top.grossGain, 2))} / -${escapeHtml(formatTRY(top.stopajTax, 2))}</strong>
+          </div>
+          <div class="level-box" style="border-color: rgba(22, 199, 132, 0.45)">
+            <span>Stopaj Sonrası NET Kazanç</span>
+            <strong class="mono change-up">+${escapeHtml(formatTRY(top.netGain, 2))}</strong>
+          </div>
+        </div>
+        <p class="inst-code" style="margin-bottom: 10px">${escapeHtml(top.settlementWarning)}</p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>En İyi T+0 / T+1 Alternatifler</th>
+                <th class="right">Fiyat</th>
+                <th class="right hide-sm">1 Ay</th>
+                <th class="right">Net (${frec.days}G)</th>
+              </tr>
+            </thead>
+            <tbody>${altRowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
   resultEl.innerHTML = `
     <div class="card advisor-verdict-card">
       <div class="advisor-verdict-top">
@@ -2840,6 +2983,8 @@ function renderAliCahitReport(report) {
 
       <div class="advisor-commentary">${commentaryHtml}</div>
     </div>
+
+    ${fundRecHtml}
 
     ${comparisonSectionHtml}
 
@@ -2925,6 +3070,208 @@ function renderAliCahitReport(report) {
       <p class="advisor-disclaimer">${escapeHtml(report.disclaimer)}</p>
     </div>
   `;
+
+  const openFundsBtn = $('advisorOpenFundsBtn');
+  if (openFundsBtn) {
+    openFundsBtn.addEventListener('click', () => {
+      if ($('fundCalcAmount')) $('fundCalcAmount').value = openFundsBtn.dataset.openFundAmt || '40000';
+      if ($('fundCalcDays')) $('fundCalcDays').value = openFundsBtn.dataset.openFundDays || '11';
+      switchView('funds');
+      setTimeout(() => {
+        if ($('fundCalcSelect') && openFundsBtn.dataset.openFundCode) {
+          $('fundCalcSelect').value = openFundsBtn.dataset.openFundCode;
+          recalculateFundCalculator();
+        }
+      }, 150);
+    });
+  }
+}
+
+// =========================================================================
+// TEFAS Yatırım Fonları (T+0 / T+1 Liquid Funds & Stopaj Calculator)
+// =========================================================================
+async function loadTefasFunds() {
+  if (!state.tefasLoaded) {
+    try {
+      const res = await fetch('/api/tefas/funds', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        state.tefasFunds = Array.isArray(data.funds) ? data.funds : [];
+        state.tefasSourceLabel = data.sourceLabel || 'TEFAS Fon Kataloğu';
+        state.tefasLoaded = true;
+        if ($('tefasSourceTag')) {
+          $('tefasSourceTag').textContent =
+            data.source === 'tefas-live' ? 'TEFAS Canlı • Stopaj %17,5' : 'TEFAS Katalog • 2026 Stopaj %17,5';
+        }
+        populateFundSelector();
+      }
+    } catch {
+      // ignore network error
+    }
+  }
+  await recalculateFundCalculator();
+  renderFundsTable();
+}
+
+function populateFundSelector() {
+  const sel = $('fundCalcSelect');
+  if (!sel || !state.tefasFunds.length) return;
+  const current = sel.value || 'AUTO';
+  sel.innerHTML =
+    `<option value="AUTO">Otomatik: En İyi T+0 Aynı Gün Fonu</option>` +
+    state.tefasFunds
+      .map(
+        (f) =>
+          `<option value="${escapeHtml(f.code)}">${escapeHtml(f.code)} — ${escapeHtml(f.name)} (${escapeHtml(
+            f.valorTag
+          )})</option>`
+      )
+      .join('');
+  if ([...sel.options].some((o) => o.value === current)) {
+    sel.value = current;
+  }
+}
+
+async function recalculateFundCalculator() {
+  const resultEl = $('fundCalcResult');
+  if (!resultEl) return;
+  const amount = Math.max(100, Number($('fundCalcAmount')?.value) || 40000);
+  const days = Math.max(1, Math.min(3650, Math.round(Number($('fundCalcDays')?.value) || 11)));
+  const code = $('fundCalcSelect')?.value || 'AUTO';
+  const katilim = $('fundCalcKatilim')?.value === 'katilim' ? '1' : '0';
+
+  try {
+    const qs = new URLSearchParams({
+      code,
+      amount: String(amount),
+      days: String(days),
+      katilim
+    });
+    const res = await fetch(`/api/tefas/calculate?${qs.toString()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const s = data.selected;
+    if (!s) {
+      resultEl.innerHTML = `<div class="empty-state">Seçilen kriterde fon bulunamadı.</div>`;
+      return;
+    }
+
+    const valorTone = s.fund.sellValor === 0 ? 'up' : s.fund.sellValor === 1 ? 'gold' : 'down';
+    resultEl.innerHTML = `
+      <div class="fund-calc-summary">
+        <div class="fund-calc-hero">
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong style="font-size:1.02rem">${escapeHtml(s.fund.code)} — ${escapeHtml(s.fund.name)}</strong>
+              <span class="tag ${valorTone}">${escapeHtml(s.fund.valorTag)}</span>
+              <span class="tag">Risk ${s.fund.risk}/7</span>
+            </div>
+            <div class="inst-code" style="margin-top:4px">
+              ${escapeHtml(formatTRY(s.principal, 0))} anapara • ${s.days} gün • Stopaj %${escapeHtml(
+      formatNumber(s.stopajPct, 1)
+    )} düşülmüş net hesap
+            </div>
+          </div>
+          <div class="fund-calc-net-box">
+            <span class="inst-code">Cebine Kalacak Net Kazanç</span>
+            <strong class="mono change-up" style="font-size:1.35rem">+${escapeHtml(formatTRY(s.netGain, 2))}</strong>
+            <span class="mono inst-code">Toplam: ${escapeHtml(formatTRY(s.finalBalance, 2))} (+%${escapeHtml(
+      formatNumber(s.netPct, 2)
+    )})</span>
+          </div>
+        </div>
+
+        <div class="advisor-levels-grid" style="margin-top:12px">
+          <div class="level-box">
+            <span>Güncel Birim Fiyat</span>
+            <strong class="mono">${escapeHtml(formatNumber(s.unitPrice, 5))} ₺</strong>
+          </div>
+          <div class="level-box">
+            <span>Alınan Pay Adedi</span>
+            <strong class="mono">${escapeHtml(formatNumber(s.unitsBought, 0))} pay</strong>
+          </div>
+          <div class="level-box">
+            <span>Brüt Kazanç</span>
+            <strong class="mono">+${escapeHtml(formatTRY(s.grossGain, 2))}</strong>
+          </div>
+          <div class="level-box">
+            <span>Stopaj Kesintisi (%${escapeHtml(formatNumber(s.stopajPct, 1))})</span>
+            <strong class="mono change-down">-${escapeHtml(formatTRY(s.stopajTax, 2))}</strong>
+          </div>
+          <div class="level-box">
+            <span>Günlük Ort. Net</span>
+            <strong class="mono change-up">+${escapeHtml(formatTRY(s.dailyNetTl, 2))} / gün</strong>
+          </div>
+          <div class="level-box">
+            <span>Son 1 Ay / 1 Yıl</span>
+            <strong class="mono">%${escapeHtml(formatNumber(s.fund.return1m, 2))} / %${escapeHtml(
+      formatNumber(s.fund.return1y, 1)
+    )}</strong>
+          </div>
+        </div>
+
+        <div class="fund-calc-footer">
+          <span class="inst-code">${escapeHtml(s.settlementWarning)}</span>
+          <a href="${escapeHtml(s.fund.tefasUrl)}" target="_blank" rel="noopener noreferrer" class="mini-btn">
+            TEFAS.gov.tr'de Doğrula ↗
+          </a>
+        </div>
+      </div>
+    `;
+  } catch {
+    resultEl.innerHTML = `<div class="empty-state">TEFAS fon hesaplaması şu an yapılamadı.</div>`;
+  }
+}
+
+function renderFundsTable() {
+  const tbody = $('fundsTbody');
+  if (!tbody || !state.tefasFunds.length) return;
+  const amount = Math.max(100, Number($('fundCalcAmount')?.value) || 40000);
+  const days = Math.max(1, Math.min(3650, Math.round(Number($('fundCalcDays')?.value) || 11)));
+  const filter = state.tefasFilter || 'liquid';
+  const onlyKatilim = $('fundCalcKatilim')?.value === 'katilim';
+
+  if ($('tefasTableSub')) {
+    $('tefasTableSub').textContent = `${formatTRY(amount, 0)} için ${days} günlük stopaj sonrası net kazanç sıralaması`;
+  }
+
+  const list = state.tefasFunds.filter((f) => {
+    if (onlyKatilim && !f.isKatilim) return false;
+    if (filter === 'liquid') return f.sellValor <= 1 && f.risk <= 2;
+    if (filter === 'ppf') return f.category === 'ppf';
+    if (filter === 'katilim_ppf') return f.category === 'katilim_ppf';
+    return true;
+  });
+
+  const rows = list
+    .map((f) => {
+      const dailyRate = Math.pow(1 + (Number(f.return1m) || 0) / 100, 1 / 30) - 1;
+      const gross = amount * (Math.pow(1 + dailyRate, days) - 1);
+      const net = gross * (1 - (Number(f.stopajPct) || 0) / 100);
+      return { f, net };
+    })
+    .sort((a, b) => b.net - a.net);
+
+  tbody.innerHTML = rows
+    .map(({ f, net }) => {
+      const valorTone = f.sellValor === 0 ? 'up' : f.sellValor === 1 ? 'gold' : 'down';
+      return `<tr>
+        <td>
+          <div class="inst-name">
+            ${escapeHtml(f.code)}
+            <span class="tag ${valorTone}" style="margin-left:4px">${escapeHtml(f.valorTag)}</span>
+          </div>
+          <div class="inst-code">${escapeHtml(f.name)}</div>
+        </td>
+        <td class="right mono price-cell">${escapeHtml(formatNumber(f.unitPrice, 4))} ₺</td>
+        <td class="right hide-sm mono change-up">%${escapeHtml(formatNumber(f.return1m, 2))}</td>
+        <td class="right mono change-up" style="font-weight:700">+${escapeHtml(formatTRY(net, 2))}</td>
+        <td class="right">
+          <button type="button" class="mini-btn" data-select-fund="${escapeHtml(f.code)}">Hesapla</button>
+        </td>
+      </tr>`;
+    })
+    .join('');
 }
 
 function boot() {

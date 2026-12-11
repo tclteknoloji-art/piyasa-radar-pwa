@@ -596,3 +596,53 @@ test('Live Turkish Bank Deposit Rates parser & /api/deposit-rates endpoint retur
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('TEFAS T+0/T+1 fund calculator, /api/tefas endpoints, and Ali Cahit 40 bin TL / 11 gün fund advice', async () => {
+  const { SEED_TEFAS_FUNDS, calculateFundReturn, recommendBestLiquidFunds } = await import('../server/tefasFeed.js');
+
+  const pry = SEED_TEFAS_FUNDS.find((f) => f.code === 'PRY');
+  const calc = calculateFundReturn({ fund: pry, principal: 40000, days: 11 });
+  assert.ok(calc.grossGain > 400, `Expected grossGain > 400 TL, got ${calc.grossGain}`);
+  assert.equal(calc.stopajPct, 17.5);
+  assert.ok(calc.stopajTax > 0);
+  assert.ok(calc.netGain > 350 && calc.netGain < calc.grossGain);
+  assert.equal(Number((calc.principal + calc.netGain).toFixed(2)), calc.finalBalance);
+  assert.ok(calc.unitsBought > 10000);
+
+  const rec = recommendBestLiquidFunds({ funds: SEED_TEFAS_FUNDS, principal: 40000, days: 11, maxValorDays: 1 });
+  assert.ok(rec.topFund);
+  assert.ok(rec.bestSameDay && rec.bestSameDay.fund.sellValor === 0);
+  assert.ok(rec.alternatives.every((a) => a.fund.sellValor <= 1 && a.fund.risk <= 2));
+
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const fundsRes = await fetch(`${baseUrl}/api/tefas/funds`);
+    assert.equal(fundsRes.status, 200);
+    const fundsData = await fundsRes.json();
+    assert.ok(fundsData.funds.length >= 15);
+
+    const calcRes = await fetch(`${baseUrl}/api/tefas/calculate?code=AUTO&amount=40000&days=11`);
+    assert.equal(calcRes.status, 200);
+    const calcData = await calcRes.json();
+    assert.equal(calcData.selected.principal, 40000);
+    assert.equal(calcData.selected.days, 11);
+    assert.equal(calcData.selected.fund.sellValor, 0);
+    assert.ok(calcData.selected.netGain > 300);
+
+    const q = encodeURIComponent('40 bin tl kredi kartı ödemesi var, 11 gün hangi fonda tutarsam ne kadar kazancım olur?');
+    const advRes = await fetch(`${baseUrl}/api/advisor/analyze?symbol=GRAM24&q=${q}`);
+    assert.equal(advRes.status, 200);
+    const adv = await advRes.json();
+    assert.equal(adv.intent, 'fund');
+    assert.ok(adv.fundRecommendation?.topFund);
+    assert.equal(adv.fundRecommendation.principal, 40000);
+    assert.equal(adv.fundRecommendation.days, 11);
+    assert.ok(adv.verdict.includes('Fon'));
+    assert.ok(adv.commentary.some((p) => p.includes('stopaj') || p.includes('NET KAZANÇ')));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -2682,3 +2682,51 @@ select,
   overflow-wrap: anywhere;
   line-height: 1.4;
 }
+
+/* =========================================================================
+   TEFAS Yatırım Fonları Calculator Styles (Mobile-Safe 320px+)
+   ========================================================================= */
+.fund-calc-summary {
+  background: var(--surface-2, rgba(255, 255, 255, 0.03));
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  border-radius: 14px;
+  padding: 14px;
+}
+
+.fund-calc-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fund-calc-net-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(22, 199, 132, 0.08);
+  border: 1px solid rgba(22, 199, 132, 0.32);
+  min-width: 0;
+}
+
+.fund-calc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 600px) {
+  .fund-calc-net-box {
+    width: 100%;
+    align-items: flex-start;
+  }
+}

@@ -78,6 +78,7 @@
         <nav class="desktop-nav" aria-label="Ana menü">
           <button class="nav-btn active" data-view="markets" id="navMarkets" aria-current="page">Piyasalar</button>
           <button class="nav-btn" data-view="advisor" id="navAdvisor">Ali Cahit YZ</button>
+          <button class="nav-btn" data-view="funds" id="navFunds">TEFAS Fonlar</button>
           <button class="nav-btn" data-view="converter" id="navConverter">Çevirici</button>
           <button class="nav-btn" data-view="portfolio" id="navPortfolio">Portföy</button>
           <button class="nav-btn" data-view="banks" id="navBanks">Banka Makasları</button>
@@ -202,9 +203,9 @@
                 <span class="btn-3d-icon" aria-hidden="true">€/$</span>
                 <span>Banka / Dövizci</span>
               </button>
-              <button type="button" class="btn-3d-gold" id="quickConverterBtn">
-                <span class="btn-3d-icon" aria-hidden="true">⇄</span>
-                <span>Çevirici</span>
+              <button type="button" class="btn-3d-gold" id="quickFundsBtn">
+                <span class="btn-3d-icon" aria-hidden="true">FON</span>
+                <span>TEFAS Fonlar</span>
               </button>
             </div>
 
@@ -919,6 +920,7 @@
                 <label>Analiz Amacı</label>
                 <div class="chip-group" id="advisorIntentGroup">
                   <button type="button" class="chip active" data-intent="compare" aria-pressed="true">Altın mı Faiz mi?</button>
+                  <button type="button" class="chip" data-intent="fund" aria-pressed="false">TEFAS Fon (T+0/T+1)</button>
                   <button type="button" class="chip" data-intent="buy" aria-pressed="false">Alınır mı?</button>
                   <button type="button" class="chip" data-intent="sell" aria-pressed="false">Sat / 2G Bekle?</button>
                   <button type="button" class="chip" data-intent="overview" aria-pressed="false">5Y Rapor</button>
@@ -970,13 +972,16 @@
                 id="advisorQuestion"
                 class="input-control"
                 maxlength="240"
-                placeholder="Ali Cahit'e sor: Örn. 300 bin TL var 14 Şubat'a kadar altın mı faizde mi kalsın?"
+                placeholder="Ali Cahit'e sor: Örn. 40 bin TL var 11 gün hangi fonda tutayım? veya 300 bin TL altın mı faiz mi?"
                 aria-label="Ali Cahit'e sorunuz"
               />
               <button type="submit" class="btn btn-primary" id="advisorSubmitBtn">Analiz Et</button>
             </div>
 
             <div class="advisor-quick-prompts" id="advisorQuickPrompts">
+              <button type="button" class="mini-btn" data-prompt-intent="fund" data-prompt="40 bin TL kredi kartı ödemesi var, 11 gün hangi fonda tutarsam ne kadar kazancım olur?">
+                40 bin TL • 11 Gün: Hangi T+0/T+1 Fon?
+              </button>
               <button type="button" class="mini-btn" data-prompt-intent="compare" data-prompt="300 bin TL var Şubat ayının 14 üne kadar kalacak, altın mı faizde mi kalsın?">
                 300 bin TL • 14 Şubat: Altın mı Faiz mi?
               </button>
@@ -1057,6 +1062,107 @@
         <div id="advisorResult" class="advisor-result">
           <div class="card">
             <div class="empty-state">Ali Cahit 5 yıllık verileri ve güncel haberleri tarıyor...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 9. TEFAS YATIRIM FONLARI ===================== -->
+      <section class="view-section" id="view-funds">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">TEFAS Yatırım Fonları (T+0 / T+1 Nakit Yönetimi)</h2>
+            <p class="section-subtitle">
+              Paranı 32 gün faize bağlamadan kredi kartı veya kısa vadeli ödemen için T+0 aynı gün / T+1 likit fonlarda değerlendir, stopaj sonrası net kazancını hesapla.
+            </p>
+          </div>
+          <span class="tag gold" id="tefasSourceTag">TEFAS • 2026 Stopaj %17,5</span>
+        </div>
+
+        <!-- TEFAS Fund Return Calculator -->
+        <div class="card" style="margin-bottom: 16px">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">TEFAS Fon Getiri Hesaplayıcı (Stopaj Dahil Net Kazanç)</h3>
+              <span class="inst-code">TL tutarını yaz, fonu ve gün sayısını seç — birim fiyat, pay adedi, stopaj ve net kazancını anında gör.</span>
+            </div>
+            <button type="button" class="mini-btn" id="fundAskAliCahitBtn">Ali Cahit'e Sor →</button>
+          </div>
+
+          <div class="advisor-compare-grid" id="fundCalcForm">
+            <div class="field">
+              <label for="fundCalcAmount">Yatırılacak Tutar (₺)</label>
+              <input type="number" id="fundCalcAmount" class="input-control mono" value="40000" min="1" step="any" inputmode="decimal" />
+            </div>
+            <div class="field">
+              <label for="fundCalcDays">Kaç Gün Kalacak?</label>
+              <input type="number" id="fundCalcDays" class="input-control mono" value="11" min="1" max="3650" step="any" inputmode="numeric" />
+            </div>
+            <div class="field">
+              <label for="fundCalcSelect">TEFAS Fonu Seç</label>
+              <select class="select-control" id="fundCalcSelect" aria-label="TEFAS fonu seçin">
+                <option value="AUTO" selected>Otomatik: En İyi T+0 Aynı Gün Fonu</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="fundCalcKatilim">Tercih</label>
+              <select class="select-control" id="fundCalcKatilim" aria-label="Fon tercihi">
+                <option value="all" selected>Tüm Likit Fonlar (T+0 / T+1)</option>
+                <option value="katilim">Sadece Katılım (Faizsiz PPF)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="preset-row" id="fundCalcPresets" style="margin-top: 10px">
+            <button type="button" class="mini-btn" data-fund-amount="20000">20.000 ₺</button>
+            <button type="button" class="mini-btn" data-fund-amount="40000">40.000 ₺</button>
+            <button type="button" class="mini-btn" data-fund-amount="100000">100.000 ₺</button>
+            <button type="button" class="mini-btn" data-fund-amount="300000">300.000 ₺</button>
+            <button type="button" class="mini-btn" data-fund-days="7">7 Gün</button>
+            <button type="button" class="mini-btn" data-fund-days="11">11 Gün</button>
+            <button type="button" class="mini-btn" data-fund-days="15">15 Gün</button>
+            <button type="button" class="mini-btn" data-fund-days="30">30 Gün</button>
+          </div>
+
+          <div id="fundCalcResult" style="margin-top: 14px">
+            <div class="empty-state" style="padding: 16px">TEFAS fon getirisi hesaplanıyor...</div>
+          </div>
+        </div>
+
+        <!-- TEFAS Fund Comparison Table -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Güncel TEFAS Fonları & Valör Tablosu</h3>
+              <span class="inst-code" id="tefasTableSub">Seçtiğin tutar ve gün sayısına göre stopaj sonrası net kazanç sıralaması</span>
+            </div>
+            <div class="chip-group" id="fundFilterGroup">
+              <button type="button" class="chip active" data-fund-filter="liquid" aria-pressed="true">T+0 / T+1 Likit</button>
+              <button type="button" class="chip" data-fund-filter="ppf" aria-pressed="false">Para Piyasası</button>
+              <button type="button" class="chip" data-fund-filter="katilim_ppf" aria-pressed="false">Katılım</button>
+              <button type="button" class="chip" data-fund-filter="all" aria-pressed="false">Tümü</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="fundsTable">
+              <thead>
+                <tr>
+                  <th>Fon Kodu / Adı</th>
+                  <th class="right">Birim Fiyat</th>
+                  <th class="right hide-sm">1 Ay (%)</th>
+                  <th class="right">Net Kazanç</th>
+                  <th class="right">İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="fundsTbody">
+                <tr class="skeleton-row" aria-hidden="true">
+                  <td><span class="skeleton-bar w-lg"></span></td>
+                  <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                  <td class="right hide-sm"><span class="skeleton-bar w-xs"></span></td>
+                  <td class="right"><span class="skeleton-bar w-sm"></span></td>
+                  <td class="right"><span class="skeleton-bar w-xs"></span></td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </section>
