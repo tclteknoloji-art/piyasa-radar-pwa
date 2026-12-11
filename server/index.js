@@ -202,14 +202,17 @@ export function createAppServer({ startFeeds = true } = {}) {
   // Smart Execution Optimizer: Preferred Bank vs Best Bank vs Serbest Piyasa (Dövizci / Kapalıçarşı)
   app.get('/api/advisor/best-execution', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const asset = String(req.query.asset || 'EURTRY').trim().toUpperCase();
-    const amount = Number(req.query.amount || (asset === 'GRAM24' ? 10 : 100));
+    const asset = String(req.query.asset || 'GRAM24').trim().toUpperCase();
+    const mode = String(req.query.mode || 'try').trim().toLowerCase();
+    const defaultAmt = mode === 'unit' ? (asset === 'GRAM24' ? 10 : 100) : 5000;
+    const amount = Number(req.query.amount || defaultAmt);
     const side = String(req.query.side || 'buy').trim().toLowerCase();
     const bank = String(req.query.bank || 'yapikredi').trim().toLowerCase();
     const result = computeBestExecution({
       quotesMap: haremFeed.getQuotesMap(),
       asset,
       amount,
+      mode,
       side,
       preferredBankId: bank
     });

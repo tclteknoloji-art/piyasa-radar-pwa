@@ -1567,6 +1567,43 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="formValid=True and #advisorResult shows 100.000 ₺ net deposit calculation",
         )
 
+        # 6c. Best Execution TL Budget Mode (5000 TL -> exact grams) & zero subtitle clipping
+        page.select_option("#execAsset", "GRAM24")
+        page.fill("#execAmount", "5000")
+        page.dispatch_event("#execAmount", "input")
+        page.wait_for_function(
+            "() => (document.getElementById('bestExecResult')?.innerText || '').includes('gr Altın')",
+            timeout=5000,
+        )
+        exec_check = page.evaluate(
+            """() => {
+                const card = document.getElementById('bestExecCard');
+                const sub = card?.querySelector('.card-header .inst-code');
+                const cardRect = card?.getBoundingClientRect();
+                const subRect = sub?.getBoundingClientRect();
+                const resText = document.getElementById('bestExecResult')?.innerText || '';
+                return {
+                    hasGrams: resText.includes('gr Altın'),
+                    has5k: resText.includes('5.000'),
+                    noBadSuffix: !resText.includes("'nden"),
+                    subFitsCard: Boolean(cardRect && subRect && subRect.right <= cardRect.right + 1)
+                };
+            }"""
+        )
+        state.record(
+            "e2e",
+            "best_exec_5000tl_grams_and_no_subtitle_clip",
+            exec_check["hasGrams"]
+            and exec_check["has5k"]
+            and exec_check["noBadSuffix"]
+            and exec_check["subFitsCard"],
+            viewport="390x844",
+            view="advisor",
+            selector="#bestExecCard, #bestExecResult",
+            actual=json.dumps(exec_check),
+            expected="shows exact gr Altın for 5.000 ₺, proper Turkish suffix, and subtitle fits inside card",
+        )
+
         # 7. Chart touch interaction (touchstart on #mainChartCanvas) shows tooltip
         navigate_to_view(page, "markets")
         page.wait_for_timeout(300)

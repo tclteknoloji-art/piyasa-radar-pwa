@@ -39,6 +39,7 @@ const state = {
   marketFilter: 'all',
   selectedSymbol: 'HAS',
   radarAsset: 'GRAM24',
+  execMode: 'try',
   preferredBank: loadJson(STORAGE_KEYS.preferredBank, 'yapikredi'),
   chartRange: '1G',
   bistSelectedSymbol: 'XU100',
@@ -1917,10 +1918,10 @@ function bindInteractions() {
   });
 
   const openBankVsStreet = () => {
-    const targetAsset = state.radarAsset || 'EURTRY';
+    const targetAsset = state.radarAsset || 'GRAM24';
     if ($('execAsset')) $('execAsset').value = targetAsset;
-    if ($('execAmount')) $('execAmount').value = targetAsset === 'GRAM24' ? '10' : '100';
     if ($('execBank')) $('execBank').value = state.preferredBank || 'yapikredi';
+    syncExecModeUi();
     switchView('advisor');
     runBestExecution();
     requestAnimationFrame(() => {
@@ -1933,6 +1934,43 @@ function bindInteractions() {
   $('quickConverterBtn')?.addEventListener('click', () => switchView('converter'));
 
   // Smart Execution (Banka vs Serbest Piyasa / Dövizci) controls
+  const syncExecModeUi = () => {
+    const isSell = $('execSide')?.value === 'sell';
+    if (isSell && state.execMode === 'try') {
+      state.execMode = 'unit';
+      const unitChip = $('execModeGroup')?.querySelector('[data-exec-mode="unit"]');
+      if (unitChip) setActiveChip($('execModeGroup'), unitChip);
+    }
+    const isTry = state.execMode === 'try';
+    const labelEl = $('execAmountLabel');
+    if (labelEl) labelEl.textContent = isTry ? 'Bütçe (₺)' : 'Miktar (Gr / € / $)';
+    const presetsEl = $('execPresets');
+    if (presetsEl) presetsEl.style.display = isTry ? 'flex' : 'none';
+  };
+
+  $('execModeGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-exec-mode]');
+    if (!btn) return;
+    state.execMode = btn.dataset.execMode;
+    setActiveChip($('execModeGroup'), btn);
+    if (state.execMode === 'try' && $('execSide')?.value === 'sell') {
+      $('execSide').value = 'buy';
+    }
+    if ($('execAmount')) {
+      $('execAmount').value =
+        state.execMode === 'try' ? '5000' : $('execAsset')?.value === 'GRAM24' ? '10' : '100';
+    }
+    syncExecModeUi();
+    runBestExecution();
+  });
+
+  $('execPresets')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-exec-preset]');
+    if (!btn) return;
+    if ($('execAmount')) $('execAmount').value = btn.dataset.execPreset;
+    runBestExecution();
+  });
+
   if ($('execBank')) $('execBank').value = state.preferredBank || 'yapikredi';
   ['execAsset', 'execSide', 'execAmount', 'execBank'].forEach((id) => {
     $(id)?.addEventListener('change', () => {
@@ -1941,7 +1979,13 @@ function bindInteractions() {
         saveJson(STORAGE_KEYS.preferredBank, state.preferredBank);
         renderOpportunityRadar();
       }
-      if (id === 'execAsset' && $('execAmount')) {
+      if (id === 'execSide') {
+        syncExecModeUi();
+        if (state.execMode === 'unit' && $('execAmount') && Number($('execAmount').value) >= 1000) {
+          $('execAmount').value = $('execAsset')?.value === 'GRAM24' ? '10' : '100';
+        }
+      }
+      if (id === 'execAsset' && state.execMode === 'unit' && $('execAmount')) {
         const curAmt = Number($('execAmount').value);
         if ($('execAsset').value === 'GRAM24' && curAmt === 100) $('execAmount').value = '10';
         else if ($('execAsset').value !== 'GRAM24' && curAmt === 10) $('execAmount').value = '100';
@@ -2411,32 +2455,43 @@ async function runBestExecution() {
   const out = $('bestExecResult');
   if (!out) return;
 
-  const asset = $('execAsset')?.value || 'EURTRY';
+  const asset = $('execAsset')?.value || 'GRAM24';
   const side = $('execSide')?.value || 'buy';
-  const amount = Number($('execAmount')?.value) || (asset === 'GRAM24' ? 10 : 100);
+  const mode = side === 'sell' ? 'unit' : state.execMode || 'try';
+  const defaultAmt = mode === 'try' ? 5000 : asset === 'GRAM24' ? 10 : 100;
+  const amount = Number($('execAmount')?.value) || defaultAmt;
   const bank = $('execBank')?.value || state.preferredBank || 'yapikredi';
 
   try {
-    const params = new URLSearchParams({ asset, side, amount: String(amount), bank });
+    const params = new URLSearchParams({ asset, side, mode, amount: String(amount), bank });
     const res = await fetch(`/api/advisor/best-execution?${params.toString()}`, { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     const dec = data.decimals || 2;
+    const uDec = data.unitDecimals ?? 4;
 
     const cardsHtml = (data.ranked || [])
       .map((ch, idx) => {
         const isWin = idx === 0;
+        const heroValue =
+          data.mode === 'try'
+            ? `${formatNumber(ch.unitsReceived, uDec)} ${data.unitLabel}`
+            : formatTRY(ch.totalTry, 2);
+        const subLine =
+          data.mode === 'try'
+            ? `${formatTRY(ch.totalTry, 0)} bütçe • Birim: ${formatTRY(ch.unitPrice, dec)}${
+                ch.includesBsmv ? ' (%0,2 BSMV dahil)' : ' (Serbest spot)'
+              }`
+            : `Birim: ${formatTRY(ch.unitPrice, dec)}${
+                ch.includesBsmv ? ' • %0,2 BSMV dahil' : ' • Serbest spot'
+              }`;
         return `<div class="exec-channel-card ${isWin ? 'winner' : ''}">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px">
             <strong style="font-size:0.86rem">${escapeHtml(ch.name)}</strong>
             <span class="tag ${isWin ? 'up' : 'gold'}">${isWin ? 'EN KARLI' : escapeHtml(ch.type)}</span>
           </div>
-          <div class="mono" style="font-size:1.1rem;font-weight:800;margin:4px 0">${escapeHtml(
-            formatTRY(ch.totalTry, 2)
-          )}</div>
-          <div class="inst-code mono">Birim: ${escapeHtml(formatTRY(ch.unitPrice, dec))}${
-          ch.includesBsmv ? ' • %0,2 BSMV dahil' : ' • Serbest spot'
-        }</div>
+          <div class="mono" style="font-size:1.1rem;font-weight:800;margin:4px 0">${escapeHtml(heroValue)}</div>
+          <div class="inst-code mono">${escapeHtml(subLine)}</div>
         </div>`;
       })
       .join('');

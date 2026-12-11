@@ -2669,3 +2669,16 @@ select,
   border-color: var(--up);
   box-shadow: inset 0 1px 0 rgba(22, 199, 132, 0.3);
 }
+
+/* Fix mobile clipping on card-header subtitles using .inst-code */
+.card-header .inst-code,
+.advisor-verdict-card .inst-code,
+.exec-channel-card .inst-code {
+  display: block;
+  max-width: none;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}

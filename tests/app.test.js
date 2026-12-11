@@ -508,24 +508,37 @@ test('Ali Cahit Altın vs Stepped TL Deposit (Hoş Geldin + Devam Faizi) and 10/
   }
 });
 
-test('Ali Cahit Best Execution compares Preferred Bank (Yapı Kredi) vs Best Bank vs Serbest Piyasa (Dövizci)', async () => {
+test('Ali Cahit Best Execution compares Preferred Bank (Yapı Kredi) vs Best Bank vs Serbest Piyasa (Dövizci) in both unit and TL budget modes', async () => {
   const { computeBestExecution } = await import('../server/aliCahitAdvisor.js');
 
-  const exec = computeBestExecution({
+  const execUnit = computeBestExecution({
     quotesMap: MOCK_QUOTES,
     asset: 'EURTRY',
     amount: 100,
+    mode: 'unit',
     side: 'buy',
     preferredBankId: 'yapikredi'
   });
 
-  assert.equal(exec.asset, 'EURTRY');
-  assert.equal(exec.amount, 100);
-  assert.equal(exec.preferredBank.id, 'yapikredi');
-  assert.ok(exec.ranked.length >= 2);
-  assert.ok(exec.ranked[0].totalTry <= exec.preferredBank.totalTry);
-  assert.ok(exec.savingsVsPreferred >= 0);
-  assert.ok(exec.aliCahitWarning.includes('Yapı Kredi'));
+  assert.equal(execUnit.asset, 'EURTRY');
+  assert.equal(execUnit.mode, 'unit');
+  assert.equal(execUnit.preferredBank.id, 'yapikredi');
+  assert.ok(execUnit.ranked[0].totalTry <= execUnit.preferredBank.totalTry);
+  assert.ok(execUnit.aliCahitWarning.includes('Yapı Kredi'));
+  assert.ok(!execUnit.headline.includes("'nden"));
+
+  const execTry = computeBestExecution({
+    quotesMap: MOCK_QUOTES,
+    asset: 'GRAM24',
+    amount: 5000,
+    mode: 'try',
+    side: 'buy',
+    preferredBankId: 'yapikredi'
+  });
+  assert.equal(execTry.mode, 'try');
+  assert.ok(execTry.winner.unitsReceived > 0.5 && execTry.winner.unitsReceived < 2);
+  assert.ok(execTry.winner.unitsReceived >= execTry.preferredBank.unitsReceived);
+  assert.ok(!execTry.headline.includes("'nden"), 'Headline must use proper Turkish suffix');
 
   const { server } = createAppServer({ startFeeds: false });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -533,11 +546,11 @@ test('Ali Cahit Best Execution compares Preferred Bank (Yapı Kredi) vs Best Ban
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    const res = await fetch(`${baseUrl}/api/advisor/best-execution?asset=EURTRY&amount=100&side=buy&bank=yapikredi`);
+    const res = await fetch(`${baseUrl}/api/advisor/best-execution?asset=GRAM24&amount=5000&mode=try&side=buy&bank=yapikredi`);
     assert.equal(res.status, 200);
     const data = await res.json();
-    assert.equal(data.preferredBank.id, 'yapikredi');
-    assert.ok(data.winner.totalTry > 0);
+    assert.equal(data.mode, 'try');
+    assert.ok(data.winner.unitsReceived > 0);
     assert.ok(data.headline.length > 5);
   } finally {
     await new Promise((resolve) => server.close(resolve));
