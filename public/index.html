@@ -211,8 +211,8 @@
 
             <!-- Karma A Split Pro Card: 3D Speedometer Gauge + Ali Cahit Live Banka vs Dövizci Alert -->
             <div class="card karma-pro-split">
-              <div class="karma-gauge-col">
-                <span class="radar-kicker">TEKNİK ÖZET</span>
+              <div class="karma-gauge-col" id="karmaGaugeCol" role="button" tabindex="0" title="Seçili varlığın 5 yıllık Ali Cahit analizini aç">
+                <span class="radar-kicker" id="karmaGaugeKicker">GRAM ALTIN • ANLIK İVME</span>
                 <svg class="gauge-3d-svg" viewBox="0 0 180 105" role="img" aria-label="Teknik özet kadranı">
                   <defs>
                     <linearGradient id="gaugeArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
@@ -229,7 +229,7 @@
                   </g>
                 </svg>
                 <strong class="karma-gauge-label change-up" id="karmaGaugeLabel">GÜÇLÜ AL</strong>
-                <span class="inst-code" id="karmaGaugeSub">Canlı Trend Radarı</span>
+                <span class="inst-code" id="karmaGaugeSub">Gram 24K • Canlı İvme</span>
               </div>
 
               <div class="karma-ai-col">
@@ -474,13 +474,14 @@
       <section class="view-section" id="view-portfolio">
         <div class="section-head">
           <div>
-            <h2 class="section-title">Portföy Takibi (Ağırlıklı Ortalama Maliyet)</h2>
+            <h2 class="section-title">Portföyüm / Yatırım Sepeti (Altın • Döviz • BIST • TEFAS)</h2>
             <p class="section-subtitle">
-              Alış ve satış işlemlerinizi ekleyin; ağırlıklı ortalama maliyet, net K/Z ve dağılım canlı hesaplansın
+              Aldığın tarihi seç — o günkü fiyatı otomatik getirsin; aldığından bu yana her varlıkta net kâr/zararını canlı gör
             </p>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap">
-            <button class="btn" id="loadSamplePortfolioBtn">Örnek Portföy Yükle</button>
+            <button class="btn btn-primary" id="pfRunAiXrayBtn">Ali Cahit Portföy Röntgeni (YZ)</button>
+            <button class="btn" id="loadSamplePortfolioBtn">Örnek Sepet Yükle</button>
             <button class="btn" id="exportPortfolioCsvBtn">CSV Dışa Aktar</button>
           </div>
         </div>
@@ -489,7 +490,7 @@
           <div class="kpi-card">
             <div class="kpi-label">Toplam Portföy Değeri</div>
             <div class="kpi-value" id="pfTotalValue">0,00 ₺</div>
-            <div class="kpi-sub" id="pfValuationNote">Canlı Harem Alış kurundan</div>
+            <div class="kpi-sub" id="pfValuationNote">Canlı piyasa kurlarından</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Toplam Maliyet</div>
@@ -497,29 +498,38 @@
             <div class="kpi-sub">Ağırlıklı ortalama bazlı</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Açık Kar / Zarar</div>
+            <div class="kpi-label">Aldığımdan Bu Yana Kâr / Zarar</div>
             <div class="kpi-value" id="pfUnrealizedPnl">0,00 ₺</div>
             <div class="kpi-sub" id="pfUnrealizedPct">%0,00</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Realize Kar / Zarar</div>
+            <div class="kpi-label">Realize Kâr / Günlük Etki</div>
             <div class="kpi-value" id="pfRealizedPnl">0,00 ₺</div>
             <div class="kpi-sub" id="pfDayChange">Günlük etki: 0,00 ₺</div>
           </div>
         </div>
 
+        <!-- Ali Cahit AI Portfolio X-Ray Result (rendered on demand) -->
+        <div id="pfAiXrayBox" style="margin-bottom: 16px; display: none"></div>
+
+        <!-- Fintables-style Best / Worst Performer Highlights -->
+        <div id="pfHighlights" class="pf-highlights-grid" style="margin-bottom: 16px; display: none"></div>
+
         <!-- Add Transaction Form -->
         <div class="card" style="margin-bottom: 16px">
           <div class="card-header">
-            <h3 class="card-title">Yeni İşlem Ekle (Alış / Satış)</h3>
+            <div>
+              <h3 class="card-title">Sepete Varlık Ekle (Tarihteki Fiyatı Otomatik Getir)</h3>
+              <span class="inst-code" id="pfDatePriceHint">Tarih seçtiğinde o günün fiyatı otomatik olarak birim fiyat alanına dolar.</span>
+            </div>
             <label class="toggle-label">
               <input type="checkbox" id="pfTxBsmv" checked />
-              <span>Alış maliyetine %0,2 BSMV ekle</span>
+              <span>Altın/Döviz %0,2 BSMV</span>
             </label>
           </div>
           <form id="portfolioTxForm" class="form-grid">
             <div class="field">
-              <label for="pfAsset">Varlık</label>
+              <label for="pfAsset">Varlık (Altın / Döviz / BIST / TEFAS)</label>
               <select class="select-control" id="pfAsset" required></select>
             </div>
             <div class="field">
@@ -530,19 +540,20 @@
               </select>
             </div>
             <div class="field">
-              <label for="pfQty">Miktar (Gr / Adet / Döviz)</label>
+              <label for="pfQty">Miktar (Gr / Lot / Pay / Döviz)</label>
               <input type="number" step="any" min="0.0001" class="input-control mono" id="pfQty" placeholder="Örn: 5" required />
             </div>
             <div class="field">
-              <label for="pfUnitPrice">Birim Fiyat (₺)</label>
-              <input type="number" step="any" min="0.0001" class="input-control mono" id="pfUnitPrice" placeholder="Otomatik canlı kur" required />
-            </div>
-            <div class="field">
-              <label for="pfDate">Tarih</label>
+              <label for="pfDate">Alış / Satış Tarihi</label>
               <input type="date" class="input-control" id="pfDate" required />
             </div>
-            <div class="field field-submit">
-              <button type="submit" class="btn btn-primary">İşlemi Kaydet</button>
+            <div class="field">
+              <label for="pfUnitPrice">Tarihteki Birim Fiyat (₺)</label>
+              <input type="number" step="any" min="0.0001" class="input-control mono" id="pfUnitPrice" placeholder="Otomatik getirilir" required />
+            </div>
+            <div class="field field-submit" style="display: flex; gap: 6px; flex-wrap: wrap">
+              <button type="button" class="btn" id="pfFetchDatePriceBtn" title="Seçili tarihteki piyasa fiyatını otomatik getir">Tarihteki Fiyatı Getir</button>
+              <button type="submit" class="btn btn-primary">Sepete Ekle</button>
             </div>
           </form>
         </div>
@@ -550,7 +561,7 @@
         <!-- Holdings & Allocation -->
         <div class="card" style="margin-bottom: 16px">
           <div class="card-header">
-            <h3 class="card-title">Varlık Pozisyonları & Ağırlıklı Ortalama Maliyet</h3>
+            <h3 class="card-title">Sepetimdeki Varlıklar & Aldığımdan Bu Yana Kâr/Zarar</h3>
             <div class="chip-group" id="pfValuationModeGroup">
               <button class="chip active" data-val-mode="buy" aria-pressed="true">Bozdurma (Alış)</button>
               <button class="chip" data-val-mode="sell" aria-pressed="false">Satış Kuru</button>
@@ -562,10 +573,10 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Varlık</th>
+                  <th>Varlık / Alım Tarihi</th>
                   <th class="right">Miktar</th>
                   <th class="right hide-sm">Ağ. Ort. Maliyet</th>
-                  <th class="right hide-sm">Canlı Kur</th>
+                  <th class="right hide-sm">Canlı Fiyat</th>
                   <th class="right">Güncel Değer</th>
                   <th class="right">Kar / Zarar</th>
                 </tr>
@@ -717,18 +728,30 @@
         <div class="markets-layout">
           <div class="card">
             <div class="card-header">
-              <h3 class="card-title">Öne Çıkan BIST Hisseleri</h3>
-              <span class="tag" id="bistSourceTag">BIST Canlı</span>
+              <div>
+                <h3 class="card-title">Öne Çıkan BIST Hisseleri (Fintables Karneli)</h3>
+                <span class="inst-code">Hisseye tıkla: F/K, PD/DD, ROE, Temettü ve 5Y grafik açılsın</span>
+              </div>
+              <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap">
+                <select class="select-control" id="bistSortSelect" aria-label="BIST sıralama" style="width: auto; min-width: 130px">
+                  <option value="default">Varsayılan</option>
+                  <option value="change">En Çok Artan</option>
+                  <option value="fk">En Düşük F/K</option>
+                  <option value="temettu">En Yüksek Temettü</option>
+                  <option value="score">En Yüksek Temel Skor</option>
+                </select>
+                <span class="tag" id="bistSourceTag">BIST Canlı</span>
+              </div>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Hisse</th>
+                    <th>Hisse / Sektör</th>
                     <th class="right">Son Fiyat</th>
                     <th class="right">Değişim</th>
-                    <th class="right hide-sm">Gün İçi Aralık</th>
-                    <th class="right hide-sm">Hacim</th>
+                    <th class="right hide-sm">F/K • PD/DD</th>
+                    <th class="right hide-sm">Temel Skor</th>
                   </tr>
                 </thead>
                 <tbody id="bistStocksTbody"></tbody>
@@ -754,6 +777,7 @@
               <div class="chart-main-price" id="bistChartPrice">—</div>
               <span class="tag" id="bistChartChange">%0,00</span>
             </div>
+            <div id="bistScorecard" class="bist-scorecard" style="display: none"></div>
             <div class="chart-canvas-wrap">
               <canvas id="bistChartCanvas" aria-label="BIST grafiği"></canvas>
               <div class="chart-tooltip" id="bistChartTooltip"></div>

@@ -1543,3 +1543,138 @@ export class AliCahitAdvisor {
     };
   }
 }
+
+/**
+ * Ali Cahit AI Portfolio X-Ray Analyzer (Fintables-style Basket Checkup).
+ * Evaluates multi-asset diversification (Gold, FX, BIST, TEFAS), concentration risk,
+ * best/worst performers since purchase date, and concrete rebalancing steps.
+ */
+export function analyzePortfolioXray({ holdings = [], summary = {} } = {}) {
+  const cleanHoldings = Array.isArray(holdings) ? holdings.filter((h) => Number(h.currentValue) > 0) : [];
+  if (!cleanHoldings.length) {
+    return {
+      score: 0,
+      grade: 'Sepet Boş',
+      tone: 'gold',
+      headline: 'Portföyünde henüz açık pozisyon yok.',
+      bullets: ['Sepetine Altın, Döviz, BIST hissesi veya TEFAS fonu ekleyerek Ali Cahit röntgenini çalıştırabilirsin.'],
+      allocation: { gold: 0, fx: 0, bist: 0, fund: 0 },
+      disclaimer:
+        'Yasal Uyarı (SPK): Ali Cahit Portföy Röntgeni otomatik çeşitlendirme ve risk metriği özetidir; yatırım danışmanlığı kapsamında değildir.'
+    };
+  }
+
+  const totalValue = Number(summary.totalValue) || cleanHoldings.reduce((s, h) => s + Number(h.currentValue || 0), 0);
+  const totalPnl = Number(summary.totalUnrealizedPnl) || 0;
+  const totalPnlPct = Number(summary.totalUnrealizedPnlPct) || 0;
+
+  const allocTry = { gold: 0, fx: 0, bist: 0, fund: 0 };
+  for (const h of cleanHoldings) {
+    const cat = String(h.category || 'gold').toLowerCase();
+    if (cat === 'fx') allocTry.fx += Number(h.currentValue || 0);
+    else if (cat === 'bist') allocTry.bist += Number(h.currentValue || 0);
+    else if (cat === 'fund') allocTry.fund += Number(h.currentValue || 0);
+    else allocTry.gold += Number(h.currentValue || 0);
+  }
+  const allocation = {
+    gold: totalValue > 0 ? Number(((allocTry.gold / totalValue) * 100).toFixed(1)) : 0,
+    fx: totalValue > 0 ? Number(((allocTry.fx / totalValue) * 100).toFixed(1)) : 0,
+    bist: totalValue > 0 ? Number(((allocTry.bist / totalValue) * 100).toFixed(1)) : 0,
+    fund: totalValue > 0 ? Number(((allocTry.fund / totalValue) * 100).toFixed(1)) : 0
+  };
+
+  const activeClasses = Object.values(allocation).filter((v) => v >= 5).length;
+  const sortedByWeight = [...cleanHoldings].sort((a, b) => Number(b.weightPct || 0) - Number(a.weightPct || 0));
+  const topHolding = sortedByWeight[0];
+  const maxWeight = Number(topHolding?.weightPct || 0);
+
+  const sortedByPct = [...cleanHoldings].sort((a, b) => Number(b.unrealizedPnlPct || 0) - Number(a.unrealizedPnlPct || 0));
+  const best = sortedByPct[0];
+  const worst = sortedByPct[sortedByPct.length - 1];
+
+  // Health score (0-100): diversification + concentration + liquid buffer + return
+  let score = 55;
+  score += Math.min(24, activeClasses * 7);
+  if (cleanHoldings.length >= 3) score += 8;
+  if (maxWeight <= 45) score += 10;
+  else if (maxWeight >= 75) score -= 18;
+  if (allocation.fund >= 8) score += 6;
+  if (totalPnlPct > 0) score += 5;
+  score = Math.max(25, Math.min(96, Math.round(score)));
+
+  let grade = 'Dengeli Sepet';
+  let tone = 'up';
+  if (score >= 80) {
+    grade = 'Güçlü & Dengeli Sepet';
+    tone = 'up';
+  } else if (score >= 60) {
+    grade = 'Orta Dengeli — Geliştirilebilir';
+    tone = 'gold';
+  } else {
+    grade = 'Tek Varlık Yoğun — Risk Yüksek';
+    tone = 'down';
+  }
+
+  const bullets = [];
+  bullets.push(
+    `GENEL DURUM: ${cleanHoldings.length} varlıktan oluşan ${fmtTR(totalValue, 2)} ₺ büyüklüğündeki sepetin, alım tarihlerinden bugüne toplam ${
+      totalPnl >= 0 ? '+' : ''
+    }${fmtTR(totalPnl, 2)} ₺ (${totalPnlPct >= 0 ? '+' : ''}%${fmtTR(totalPnlPct, 2)}) net sonuç üretti.`
+  );
+  if (best) {
+    bullets.push(
+      `LİDER VARLIK: Sepeti sırtlayan en güçlü kalem ${best.name || best.asset} (${
+        best.unrealizedPnl >= 0 ? '+' : ''
+      }${fmtTR(best.unrealizedPnl, 2)} ₺ / ${best.unrealizedPnlPct >= 0 ? '+' : ''}%${fmtTR(
+        best.unrealizedPnlPct,
+        2
+      )}).${
+        worst && worst.asset !== best.asset
+          ? ` En zayıf halka ise ${worst.name || worst.asset} (${
+              worst.unrealizedPnl >= 0 ? '+' : ''
+            }${fmtTR(worst.unrealizedPnl, 2)} ₺ / ${worst.unrealizedPnlPct >= 0 ? '+' : ''}%${fmtTR(
+              worst.unrealizedPnlPct,
+              2
+            )}).`
+          : ''
+      }`
+    );
+  }
+  if (maxWeight >= 65) {
+    bullets.push(
+      `YOĞUNLAŞMA UYARISI: Portföyünün %${fmtTR(maxWeight, 1)}'i tek başına ${
+        topHolding.name || topHolding.asset
+      } içinde. Kıdemli risk yönetimi gereği tek varlık ağırlığını %45-%50 bandına çekip ${
+        allocation.fund < 10
+          ? 'en az %10-%15 T+0 Para Piyasası Fonu (PPF) likit tamponu'
+          : allocation.bist < 10
+            ? 'güçlü temettü/büyüme BIST hisseleri'
+            : 'altın/döviz dengesi'
+      } eklemen dalgalanmayı ciddi ölçüde azaltır.`
+    );
+  } else {
+    bullets.push(
+      `ÇEŞİTLENDİRME: Altın %${fmtTR(allocation.gold, 0)} • Döviz %${fmtTR(allocation.fx, 0)} • BIST %${fmtTR(
+        allocation.bist,
+        0
+      )} • TEFAS Fon %${fmtTR(allocation.fund, 0)} dağılımın sağlıklı bir denge sunuyor.${
+        allocation.fund < 8
+          ? ' Kısa vadeli fırsatlar ve acil nakit için %10 civarında T+0 Para Piyasası Fonu bulundurmak esneklik kazandırır.'
+          : ' Likit fon tamponun sayesinde düşüşlerde kademeli alım gücün hazır.'
+      }`
+    );
+  }
+
+  return {
+    score,
+    grade,
+    tone,
+    headline: `Ali Cahit Portföy Skoru: ${score}/100 — ${grade}`,
+    allocation,
+    bestPerformer: best ? { asset: best.asset, name: best.name || best.asset, pnl: best.unrealizedPnl, pct: best.unrealizedPnlPct } : null,
+    worstPerformer: worst && worst.asset !== best?.asset ? { asset: worst.asset, name: worst.name || worst.asset, pnl: worst.unrealizedPnl, pct: worst.unrealizedPnlPct } : null,
+    bullets,
+    disclaimer:
+      'Yasal Uyarı (SPK): Ali Cahit Portföy Röntgeni; sepet ağırlıkları, alım tarihinden bu yana kâr/zarar ve çeşitlendirme metriklerinin otomatik özetidir. Yatırım danışmanlığı kapsamında değildir.'
+  };
+}

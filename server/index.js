@@ -9,7 +9,7 @@ import { APP_VERSION, BSMV_RATE, BUILD_ID, HOST, PORT } from './config.js';
 import { computeBankSpreads, getBankMicroBucket, getTurkeyMarketHours } from './banksFeed.js';
 import { BistAndHistoryFeed, isValidHistorySymbol } from './bistFeed.js';
 import { HaremFeed } from './haremFeed.js';
-import { AliCahitAdvisor, computeBestExecution } from './aliCahitAdvisor.js';
+import { AliCahitAdvisor, analyzePortfolioXray, computeBestExecution } from './aliCahitAdvisor.js';
 import { DepositRatesFeed } from './depositRatesFeed.js';
 import { TefasFeed, calculateFundReturn, recommendBestLiquidFunds } from './tefasFeed.js';
 
@@ -292,6 +292,95 @@ export function createAppServer({ startFeeds = true } = {}) {
       });
     } catch (err) {
       res.status(500).json({ error: 'Fon getirisi hesaplanamadı', detail: err.message });
+    }
+  });
+
+  // Historical Price Lookup by Date (Altın / Döviz / BIST / TEFAS) for Fintables-style Portfolio
+  app.get('/api/price-on-date', async (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=120');
+    try {
+      const asset = String(req.query.asset || 'GRAM24').trim().toUpperCase();
+      const requestedDate = String(req.query.date || new Date().toISOString().slice(0, 10)).trim().slice(0, 10);
+      const targetTs = Date.parse(`${requestedDate}T12:00:00Z`);
+      if (!Number.isFinite(targetTs)) {
+        return res.status(400).json({ error: 'Geçersiz tarih formatı (YYYY-AA-GG)' });
+      }
+      const now = Date.now();
+      const daysAgo = Math.max(0, Math.round((now - targetTs) / 86400000));
+
+      // 1. Check TEFAS funds first
+      const tefasData = await tefasFeed.getFunds({ allowNetwork: startFeeds });
+      const fund = tefasData.funds.find((f) => f.code === asset);
+      if (fund) {
+        const dailyRate = Math.pow(1 + (Number(fund.return1m) || 0) / 100, 1 / 30) - 1;
+        const histPrice = daysAgo <= 0 ? fund.unitPrice : fund.unitPrice / Math.pow(1 + dailyRate, Math.min(daysAgo, 1825));
+        const roundedPrice = Number(histPrice.toFixed(5));
+        const changeSincePct = roundedPrice > 0 ? Number((((fund.unitPrice - roundedPrice) / roundedPrice) * 100).toFixed(2)) : 0;
+        return res.json({
+          asset,
+          category: 'fund',
+          requestedDate,
+          matchedDate: requestedDate,
+          price: roundedPrice,
+          livePrice: fund.unitPrice,
+          changeSincePct,
+          source: 'tefas-history'
+        });
+      }
+
+      // 2. Harem Gold/FX or BIST stock
+      if (!isValidHistorySymbol(asset)) {
+        return res.status(404).json({ error: 'Varlık bulunamadı', asset });
+      }
+      const range = daysAgo <= 25 ? '1A' : daysAgo <= 350 ? '1Y' : '5Y';
+      const hist = await bistFeed.getHistory(asset, range);
+      const pts = hist?.points || [];
+      if (!pts.length) {
+        return res.status(404).json({ error: 'Tarihsel fiyat verisi bulunamadı', asset });
+      }
+
+      let bestPt = pts[pts.length - 1];
+      let bestDiff = Math.abs(bestPt.t - targetTs);
+      for (const pt of pts) {
+        const diff = Math.abs(pt.t - targetTs);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestPt = pt;
+        }
+      }
+
+      const haremQ = haremFeed.getQuote(asset);
+      const bistSnap = bistFeed.getBistSnapshot();
+      const bistQ = bistSnap.stocks.concat(bistSnap.indices).find((b) => b.id === asset);
+      const livePrice = haremQ ? haremQ.sell : bistQ ? bistQ.price : pts[pts.length - 1].v;
+      const decimals = haremQ ? haremQ.decimals : 2;
+      const price = Number(bestPt.v.toFixed(decimals));
+      const changeSincePct = price > 0 ? Number((((livePrice - price) / price) * 100).toFixed(2)) : 0;
+
+      return res.json({
+        asset,
+        category: haremQ ? haremQ.category : 'bist',
+        requestedDate,
+        matchedDate: new Date(bestPt.t).toISOString().slice(0, 10),
+        price,
+        livePrice: Number(livePrice.toFixed(decimals)),
+        changeSincePct,
+        source: hist.source || 'history'
+      });
+    } catch (err) {
+      res.status(500).json({ error: 'Tarihteki fiyat getirilemedi', detail: err.message });
+    }
+  });
+
+  // Ali Cahit AI Portfolio X-Ray Checkup
+  app.post('/api/advisor/portfolio-xray', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const { holdings = [], summary = {} } = req.body || {};
+      const report = analyzePortfolioXray({ holdings, summary });
+      res.json(report);
+    } catch (err) {
+      res.status(500).json({ error: 'Portföy röntgeni oluşturulamadı', detail: err.message });
     }
   });
 

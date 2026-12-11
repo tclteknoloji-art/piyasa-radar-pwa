@@ -2730,3 +2730,57 @@ select,
     align-items: flex-start;
   }
 }
+
+/* =========================================================================
+   Fintables-Style BIST Scorecard & Portfolio Highlights (Mobile-Safe)
+   ========================================================================= */
+.karma-gauge-col {
+  cursor: pointer;
+  transition: transform 0.16s ease;
+}
+
+.karma-gauge-col:hover {
+  transform: translateY(-1px);
+}
+
+.bist-scorecard {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.03));
+  border: 1px solid rgba(212, 175, 55, 0.25);
+}
+
+.bist-scorecard-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bist-scorecard-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.pf-highlights-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pf-hl-card {
+  padding: 12px 14px;
+}
+
+@media (max-width: 640px) {
+  .bist-scorecard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pf-highlights-grid {
+    grid-template-columns: 1fr;
+  }
+}

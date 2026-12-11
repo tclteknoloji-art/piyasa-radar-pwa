@@ -1644,6 +1644,48 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="40.000 TL / 11 gün TEFAS T+0 net gain calculated and Ali Cahit fund card rendered",
         )
 
+        # 6d. Home Gauge explicit asset label + BIST Fintables scorecard + Portfolio date price & AI X-Ray
+        navigate_to_view(page, "markets")
+        kicker_gold = page.locator("#karmaGaugeKicker").inner_text()
+        page.click('#radarAssetGroup [data-radar-asset="USDTRY"]')
+        page.wait_for_timeout(150)
+        kicker_usd = page.locator("#karmaGaugeKicker").inner_text()
+
+        navigate_to_view(page, "bist")
+        page.wait_for_selector('#bistStocksTbody tr[data-bist-sym="THYAO"]', timeout=10000)
+        page.click('#bistStocksTbody tr[data-bist-sym="THYAO"]')
+        page.wait_for_selector("#bistScorecard .bist-scorecard-grid", timeout=8000)
+        sc_text = page.locator("#bistScorecard").inner_text()
+
+        navigate_to_view(page, "portfolio")
+        page.fill("#pfDate", "2026-06-15")
+        page.click("#pfFetchDatePriceBtn")
+        page.wait_for_timeout(350)
+        date_hint = page.locator("#pfDatePriceHint").inner_text()
+        page.click("#loadSamplePortfolioBtn")
+        page.wait_for_timeout(200)
+        page.click("#pfRunAiXrayBtn")
+        page.wait_for_selector("#pfAiXrayCard", timeout=8000)
+        xray_text = page.locator("#pfAiXrayCard").inner_text()
+
+        ux_pro_ok = (
+            ("GRAM ALTIN" in kicker_gold)
+            and ("USD/TL" in kicker_usd)
+            and ("F/K" in sc_text and "Temettü" in sc_text)
+            and ("fiyatı getirildi" in date_hint)
+            and ("Skoru:" in xray_text)
+        )
+        state.record(
+            "e2e",
+            "gauge_bist_scorecard_and_portfolio_xray",
+            ux_pro_ok,
+            viewport="390x844",
+            view="portfolio",
+            selector="#karmaGaugeKicker, #bistScorecard, #pfAiXrayCard",
+            actual=f"kickerGold={kicker_gold}, kickerUsd={kicker_usd}, dateHint={date_hint[:45]}, xrayLen={len(xray_text)}",
+            expected="explicit gauge asset label, BIST Fintables scorecard, historical date price fetch, and AI X-Ray card",
+        )
+
         # 7. Chart touch interaction (touchstart on #mainChartCanvas) shows tooltip
         navigate_to_view(page, "markets")
         page.wait_for_timeout(300)

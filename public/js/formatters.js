@@ -165,7 +165,8 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
       totalCost: 0,
       avgCost: 0,
       realizedPnl: 0,
-      txCount: 0
+      txCount: 0,
+      firstBuyDate: null
     };
 
     if (tx.side === 'buy') {
@@ -174,6 +175,7 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
       current.qty += qty;
       current.avgCost = current.qty > 0 ? current.totalCost / current.qty : 0;
       current.txCount += 1;
+      if (!current.firstBuyDate && tx.date) current.firstBuyDate = tx.date;
     } else if (tx.side === 'sell') {
       const sellQty = Math.min(qty, current.qty);
       if (sellQty > 0) {
@@ -188,6 +190,7 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
           current.qty = 0;
           current.totalCost = 0;
           current.avgCost = 0;
+          current.firstBuyDate = null;
         }
         current.txCount += 1;
       }
@@ -219,6 +222,7 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
       ...pos,
       name: q?.name || pos.asset,
       shortName: q?.shortName || pos.asset,
+      category: q?.category || 'gold',
       unit: q?.unit || 'adet',
       livePrice,
       currentValue,

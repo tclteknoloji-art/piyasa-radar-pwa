@@ -78,6 +78,7 @@ export class BistAndHistoryFeed {
         name: item.name,
         sector: item.sector,
         isIndex: Boolean(item.isIndex),
+        fundamentals: item.fundamentals || null,
         price,
         prevClose,
         low,

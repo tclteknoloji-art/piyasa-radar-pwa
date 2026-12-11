@@ -54,6 +54,7 @@ const state = {
   bist: { indices: [], stocks: [], source: 'seed' },
   bistMap: {},
   bistSearch: '',
+  bistSort: 'default',
   session: null,
   status: { connected: false, source: 'seed' },
   conv: {
@@ -253,6 +254,12 @@ function switchView(viewName, { updateHash = true } = {}) {
   } else if (targetView === 'converter') {
     recalculateConverter(true);
   } else if (targetView === 'portfolio') {
+    if (!state.tefasLoaded) {
+      loadTefasFunds().then(() => {
+        populatePortfolioAssetSelect();
+        renderPortfolio();
+      });
+    }
     renderPortfolio();
   } else if (targetView === 'banks') {
     renderBanksView();
@@ -974,10 +981,7 @@ function populateAssetSelectors() {
   $('convFromAsset').value = state.conv.fromAsset;
   $('convToAsset').value = state.conv.toAsset;
 
-  const nonTryOptions = state.quotes
-    .map((q) => `<option value="${q.id}">${q.name}</option>`)
-    .join('');
-  $('pfAsset').innerHTML = nonTryOptions;
+  populatePortfolioAssetSelect();
   $('pfAsset').value = 'GRAM24';
   syncPortfolioDefaultPrice();
 
@@ -998,9 +1002,62 @@ function populateAssetSelectors() {
   $('pfDate').value = new Date().toISOString().slice(0, 10);
 }
 
+function getAllPortfolioQuotesMap() {
+  const merged = { ...state.quotesMap };
+  for (const s of state.bist?.stocks || []) {
+    merged[s.id] = {
+      id: s.id,
+      name: `${s.id} — ${s.name}`,
+      shortName: s.id,
+      category: 'bist',
+      currency: 'TRY',
+      unit: 'lot',
+      buy: s.price,
+      sell: s.price,
+      changePct: s.changePct || 0
+    };
+  }
+  for (const f of state.tefasFunds || []) {
+    merged[f.code] = {
+      id: f.code,
+      name: `${f.code} — ${f.name}`,
+      shortName: f.code,
+      category: 'fund',
+      currency: 'TRY',
+      unit: 'pay',
+      buy: f.unitPrice,
+      sell: f.unitPrice,
+      changePct: f.dailyRatePct || 0
+    };
+  }
+  return merged;
+}
+
+function populatePortfolioAssetSelect() {
+  const sel = $('pfAsset');
+  if (!sel) return;
+  const prev = sel.value || 'GRAM24';
+  const goldFxOpts = state.quotes.map((q) => `<option value="${q.id}">${q.name}</option>`).join('');
+  const bistOpts = (state.bist?.stocks || [])
+    .map((s) => `<option value="${s.id}">${s.id} — ${s.name} (BIST)</option>`)
+    .join('');
+  const fundOpts = (state.tefasFunds || [])
+    .map((f) => `<option value="${f.code}">${f.code} — ${f.name} (TEFAS)</option>`)
+    .join('');
+  sel.innerHTML = `
+    <optgroup label="Altın & Döviz (Harem)">${goldFxOpts}</optgroup>
+    ${bistOpts ? `<optgroup label="Borsa İstanbul (BIST)">${bistOpts}</optgroup>` : ''}
+    ${fundOpts ? `<optgroup label="TEFAS Yatırım Fonları">${fundOpts}</optgroup>` : ''}
+  `;
+  if ([...sel.options].some((o) => o.value === prev)) {
+    sel.value = prev;
+  }
+}
+
 function getAssetLabel(id) {
   if (id === 'TRY') return 'TL';
-  return state.quotesMap[id]?.shortName || id;
+  const allMap = getAllPortfolioQuotesMap();
+  return allMap[id]?.shortName || id;
 }
 
 function recalculateConverter(updateOppositeInput = true) {
@@ -1096,25 +1153,100 @@ function recalculateConverter(updateOppositeInput = true) {
 // Weighted Average Cost Portfolio Tracker
 // =========================================================================
 function syncPortfolioDefaultPrice() {
-  const asset = $('pfAsset').value;
-  const side = $('pfSide').value;
-  const price = getUnitTryPrice(asset, state.quotesMap, side === 'sell' ? 'buy' : 'sell');
-  if (price > 0) {
-    $('pfUnitPrice').value = Number(price.toFixed(2));
+  const asset = $('pfAsset')?.value;
+  if (!asset) return;
+  const side = $('pfSide')?.value === 'sell' ? 'buy' : 'sell';
+  const allMap = getAllPortfolioQuotesMap();
+  const price = getUnitTryPrice(asset, allMap, side);
+  const q = allMap[asset];
+  const isGoldOrFx = q && (q.category === 'gold' || q.category === 'fx');
+  if ($('pfTxBsmv')) $('pfTxBsmv').checked = Boolean(isGoldOrFx);
+  if (price > 0 && $('pfUnitPrice')) {
+    const dec = q?.category === 'fund' ? 4 : 2;
+    $('pfUnitPrice').value = Number(price.toFixed(dec));
+  }
+}
+
+async function fetchPortfolioPriceOnDate() {
+  const asset = $('pfAsset')?.value;
+  const date = $('pfDate')?.value;
+  const hintEl = $('pfDatePriceHint');
+  if (!asset || !date) return;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  if (date >= todayIso) {
+    syncPortfolioDefaultPrice();
+    if (hintEl) hintEl.textContent = 'Bugünün güncel canlı piyasa fiyatı uygulandı.';
+    return;
+  }
+  if (hintEl) hintEl.textContent = `${date} tarihli piyasa fiyatı aranıyor...`;
+  try {
+    const res = await fetch(
+      `/api/price-on-date?asset=${encodeURIComponent(asset)}&date=${encodeURIComponent(date)}`,
+      { cache: 'no-store' }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.price > 0 && $('pfUnitPrice')) {
+      $('pfUnitPrice').value = data.price;
+      const pctCls = data.changeSincePct >= 0 ? '+' : '';
+      if (hintEl) {
+        hintEl.textContent = `${data.matchedDate} fiyatı getirildi: ${formatTRY(
+          data.price,
+          data.category === 'fund' ? 4 : 2
+        )} • O günden bugüne ${pctCls}%${formatNumber(data.changeSincePct, 2)}`;
+      }
+    }
+  } catch {
+    if (hintEl) hintEl.textContent = 'Seçilen tarih için fiyat bulunamadı, birim fiyatı elle girebilirsiniz.';
+  }
+}
+
+async function runPortfolioAiXray() {
+  const box = $('pfAiXrayBox');
+  if (!box) return;
+  const allMap = getAllPortfolioQuotesMap();
+  const { holdings, summary } = calculatePortfolio(state.portfolioTx, allMap, state.pfValuationMode);
+  box.style.display = 'block';
+  box.innerHTML = `<div class="card"><div class="empty-state" style="padding:14px">Ali Cahit sepetinin çeşitlendirme ve risk röntgenini çıkarıyor...</div></div>`;
+  try {
+    const res = await fetch('/api/advisor/portfolio-xray', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ holdings, summary })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const xray = await res.json();
+    const bulletsHtml = (xray.bullets || []).map((b) => `<p style="margin:0 0 8px;font-size:0.86rem;line-height:1.5">${escapeHtml(b)}</p>`).join('');
+    box.innerHTML = `
+      <div class="card" id="pfAiXrayCard" style="border-color: rgba(212, 175, 55, 0.45)">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">${escapeHtml(xray.headline)}</h3>
+            <span class="inst-code">Altın %${xray.allocation?.gold ?? 0} • Döviz %${xray.allocation?.fx ?? 0} • BIST %${xray.allocation?.bist ?? 0} • TEFAS %${xray.allocation?.fund ?? 0}</span>
+          </div>
+          <span class="tag ${escapeHtml(xray.tone || 'gold')}">Skor: ${xray.score}/100</span>
+        </div>
+        <div>${bulletsHtml}</div>
+        <p class="advisor-disclaimer" style="margin-top:8px">${escapeHtml(xray.disclaimer)}</p>
+      </div>
+    `;
+  } catch {
+    box.innerHTML = `<div class="card"><div class="empty-state">Portföy röntgeni şu an oluşturulamadı.</div></div>`;
   }
 }
 
 function renderPortfolio() {
+  const allMap = getAllPortfolioQuotesMap();
   const { holdings, summary } = calculatePortfolio(
     state.portfolioTx,
-    state.quotesMap,
+    allMap,
     state.pfValuationMode
   );
 
   $('pfTotalValue').textContent = formatTRY(summary.totalValue, 2);
   $('pfTotalCost').textContent = formatTRY(summary.totalCost, 2);
   $('pfValuationNote').textContent =
-    state.pfValuationMode === 'buy' ? 'Canlı Harem Alış (Bozdurma) kurundan' : 'Canlı Harem Satış kurundan';
+    state.pfValuationMode === 'buy' ? 'Canlı bozdurma / piyasa fiyatından' : 'Canlı satış / piyasa fiyatından';
 
   const pnlEl = $('pfUnrealizedPnl');
   pnlEl.textContent = `${summary.totalUnrealizedPnl >= 0 ? '+' : ''}${formatTRY(summary.totalUnrealizedPnl, 2)}`;
@@ -1132,6 +1264,42 @@ function renderPortfolio() {
     summary.totalDayChange,
     2
   )}`;
+
+  // Fintables-style Best & Worst Performers since purchase date
+  const hlEl = $('pfHighlights');
+  if (hlEl) {
+    if (holdings.length > 0) {
+      const byPct = [...holdings].sort((a, b) => b.unrealizedPnlPct - a.unrealizedPnlPct);
+      const best = byPct[0];
+      const worst = byPct[byPct.length - 1];
+      hlEl.style.display = 'grid';
+      hlEl.innerHTML = `
+        <div class="card pf-hl-card" style="border-color: rgba(22, 199, 132, 0.35)">
+          <div class="kpi-label">En Çok Kazandıran (Alımdan Bu Yana)</div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:4px;flex-wrap:wrap">
+            <strong>${escapeHtml(best.name)}</strong>
+            <span class="mono change-up" style="font-weight:700">${best.unrealizedPnl >= 0 ? '+' : ''}${escapeHtml(formatTRY(best.unrealizedPnl, 2))} (${escapeHtml(formatPct(best.unrealizedPnlPct))})</span>
+          </div>
+          <div class="inst-code">${best.firstBuyDate ? `İlk alım: ${escapeHtml(best.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(best.weightPct, 1)}</div>
+        </div>
+        ${
+          worst && worst.asset !== best.asset
+            ? `<div class="card pf-hl-card" style="border-color: rgba(234, 57, 67, 0.3)">
+                <div class="kpi-label">En Zayıf Performans (Alımdan Bu Yana)</div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:4px;flex-wrap:wrap">
+                  <strong>${escapeHtml(worst.name)}</strong>
+                  <span class="mono ${worst.unrealizedPnl >= 0 ? 'change-up' : 'change-down'}" style="font-weight:700">${worst.unrealizedPnl >= 0 ? '+' : ''}${escapeHtml(formatTRY(worst.unrealizedPnl, 2))} (${escapeHtml(formatPct(worst.unrealizedPnlPct))})</span>
+                </div>
+                <div class="inst-code">${worst.firstBuyDate ? `İlk alım: ${escapeHtml(worst.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(worst.weightPct, 1)}</div>
+              </div>`
+            : ''
+        }
+      `;
+    } else {
+      hlEl.style.display = 'none';
+      hlEl.innerHTML = '';
+    }
+  }
 
   // Allocation bar
   const allocBar = $('pfAllocBar');
@@ -1161,20 +1329,21 @@ function renderPortfolio() {
   // Holdings table (4 crisp columns on mobile, 6 on >=640px)
   const hBody = $('pfHoldingsTbody');
   if (holdings.length === 0) {
-    hBody.innerHTML = `<tr><td colspan="6" class="empty-state">Portföyünüzde henüz varlık yok. Yukarıdan işlem ekleyin veya "Örnek Portföy Yükle" butonunu deneyin.</td></tr>`;
+    hBody.innerHTML = `<tr><td colspan="6" class="empty-state">Sepetinizde henüz varlık yok. Yukarıdan tarih seçerek Altın, Döviz, BIST veya TEFAS fonu ekleyin ya da "Örnek Sepet Yükle" butonunu deneyin.</td></tr>`;
   } else {
     hBody.innerHTML = holdings
       .map((h) => {
         const cls = h.unrealizedPnl >= 0 ? 'change-up' : 'change-down';
+        const priceDec = h.category === 'fund' ? 4 : 2;
         return `<tr>
           <td>
-            <div class="inst-name">${h.name}</div>
-            <div class="inst-code">Ağırlık: %${formatNumber(h.weightPct, 1)} • ${h.txCount} işlem</div>
-            <div class="inst-code show-sm-only mono">Ort: ${formatTRY(h.avgCost, 2)}</div>
+            <div class="inst-name">${escapeHtml(h.name)}</div>
+            <div class="inst-code">${h.firstBuyDate ? `Alım: ${escapeHtml(h.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(h.weightPct, 1)}</div>
+            <div class="inst-code show-sm-only mono">Ort: ${formatTRY(h.avgCost, priceDec)}</div>
           </td>
-          <td class="right mono">${formatNumber(h.qty, h.qty % 1 === 0 ? 0 : 3)} ${h.unit}</td>
-          <td class="right hide-sm mono">${formatTRY(h.avgCost, 2)}</td>
-          <td class="right hide-sm mono">${formatTRY(h.livePrice, 2)}</td>
+          <td class="right mono">${formatNumber(h.qty, h.qty % 1 === 0 ? 0 : 3)} ${escapeHtml(h.unit)}</td>
+          <td class="right hide-sm mono">${formatTRY(h.avgCost, priceDec)}</td>
+          <td class="right hide-sm mono">${formatTRY(h.livePrice, priceDec)}</td>
           <td class="right mono" style="font-weight:700">${formatTRY(h.currentValue, 2)}</td>
           <td class="right mono ${cls}" style="font-weight:700">
             ${h.unrealizedPnl >= 0 ? '+' : ''}${formatTRY(h.unrealizedPnl, 2)}
@@ -1407,12 +1576,22 @@ function renderBistView() {
     (s) => !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.sector.toLowerCase().includes(q)
   );
 
+  if (state.bistSort === 'change') {
+    filtered.sort((a, b) => (b.changePct || 0) - (a.changePct || 0));
+  } else if (state.bistSort === 'fk') {
+    filtered.sort((a, b) => (a.fundamentals?.fk ?? 999) - (b.fundamentals?.fk ?? 999));
+  } else if (state.bistSort === 'temettu') {
+    filtered.sort((a, b) => (b.fundamentals?.temettu ?? 0) - (a.fundamentals?.temettu ?? 0));
+  } else if (state.bistSort === 'score') {
+    filtered.sort((a, b) => (b.fundamentals?.score ?? 0) - (a.fundamentals?.score ?? 0));
+  }
+
   $('bistStocksTbody').innerHTML = filtered
     .map((s) => {
       const cls = s.changePct >= 0 ? 'change-up' : 'change-down';
       const sel = s.id === state.bistSelectedSymbol ? 'selected' : '';
-      const span = Math.max(0.0001, s.high - s.low);
-      const posPct = Math.max(4, Math.min(96, ((s.price - s.low) / span) * 100));
+      const f = s.fundamentals;
+      const scoreTone = f && f.score >= 4.5 ? 'up' : f && f.score >= 4.0 ? 'gold' : '';
 
       return `<tr class="clickable ${sel}" data-bist-sym="${s.id}">
         <td>
@@ -1421,14 +1600,12 @@ function renderBistView() {
         </td>
         <td class="right price-cell">${formatTRY(s.price, 2)}</td>
         <td class="right mono ${cls}" style="font-weight:700">${formatPct(s.changePct)}</td>
-        <td class="right hide-sm">
-          <div style="display:inline-flex;align-items:center;gap:6px;font-size:0.72rem" class="mono">
-            <span>${formatNumber(s.low, 1)}</span>
-            <span class="range-bar"><span class="range-dot" style="left:${posPct.toFixed(0)}%"></span></span>
-            <span>${formatNumber(s.high, 1)}</span>
-          </div>
+        <td class="right hide-sm mono" style="font-size:0.78rem">
+          ${f ? `${formatNumber(f.fk, 1)} • ${formatNumber(f.pddd, 2)}` : '—'}
         </td>
-        <td class="right hide-sm mono" style="color:var(--text-secondary)">${formatCompactVolume(s.volume)}</td>
+        <td class="right hide-sm">
+          ${f ? `<span class="tag ${scoreTone} mono">${formatNumber(f.score, 1)} / 5</span>` : '—'}
+        </td>
       </tr>`;
     })
     .join('');
@@ -1446,6 +1623,51 @@ async function loadBistChart() {
   $('bistChartTitle').textContent = item.name;
   $('bistChartSub').textContent = `${item.id} • ${item.sector}`;
   $('bistChartPrice').textContent = item.isIndex ? formatNumber(item.price, 2) : formatTRY(item.price, 2);
+
+  // Render Fintables-style Fundamental Scorecard for stocks
+  const scEl = $('bistScorecard');
+  if (scEl) {
+    const f = item.fundamentals;
+    if (f && !item.isIndex) {
+      scEl.style.display = 'block';
+      scEl.innerHTML = `
+        <div class="bist-scorecard-grid">
+          <div class="level-box"><span>F/K Oranı</span><strong class="mono">${formatNumber(f.fk, 1)}x</strong></div>
+          <div class="level-box"><span>PD / DD</span><strong class="mono">${formatNumber(f.pddd, 2)}x</strong></div>
+          <div class="level-box"><span>Özsermaye (ROE)</span><strong class="mono change-up">%${formatNumber(f.roe, 1)}</strong></div>
+          <div class="level-box"><span>Temettü Verimi</span><strong class="mono">%${formatNumber(f.temettu, 1)}</strong></div>
+        </div>
+        <div class="bist-scorecard-actions">
+          <span class="tag ${f.score >= 4.5 ? 'up' : 'gold'} mono">Fintables Temel Skor: ${formatNumber(f.score, 1)} / 5</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="mini-btn" id="bistAddToPortfolioBtn" data-bist-add="${escapeHtml(item.id)}">+ Sepete Ekle</button>
+            <button type="button" class="mini-btn" id="bistAskAdvisorBtn" data-bist-ask="${escapeHtml(item.id)}">Ali Cahit'e Sor →</button>
+          </div>
+        </div>
+      `;
+      $('bistAddToPortfolioBtn')?.addEventListener('click', () => {
+        switchView('portfolio');
+        setTimeout(() => {
+          populatePortfolioAssetSelect();
+          if ($('pfAsset')) $('pfAsset').value = item.id;
+          syncPortfolioDefaultPrice();
+          $('pfQty')?.focus();
+        }, 80);
+      });
+      $('bistAskAdvisorBtn')?.addEventListener('click', () => {
+        state.advisorSymbol = item.id;
+        state.advisorIntent = 'buy';
+        if ($('advisorSymbol')) $('advisorSymbol').value = item.id;
+        const chip = $('advisorIntentGroup')?.querySelector('[data-intent="buy"]');
+        if (chip) setActiveChip($('advisorIntentGroup'), chip);
+        switchView('advisor');
+        runAliCahitAnalysis();
+      });
+    } else {
+      scEl.style.display = 'none';
+      scEl.innerHTML = '';
+    }
+  }
 
   try {
     const res = await fetch(
@@ -2157,8 +2379,39 @@ function bindInteractions() {
   });
 
   // Portfolio form
-  $('pfAsset').addEventListener('change', syncPortfolioDefaultPrice);
+  $('pfAsset').addEventListener('change', () => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if ($('pfDate')?.value && $('pfDate').value < todayIso) {
+      fetchPortfolioPriceOnDate();
+    } else {
+      syncPortfolioDefaultPrice();
+    }
+  });
   $('pfSide').addEventListener('change', syncPortfolioDefaultPrice);
+  $('pfDate')?.addEventListener('change', fetchPortfolioPriceOnDate);
+  $('pfFetchDatePriceBtn')?.addEventListener('click', fetchPortfolioPriceOnDate);
+  $('pfRunAiXrayBtn')?.addEventListener('click', runPortfolioAiXray);
+  $('bistSortSelect')?.addEventListener('change', (e) => {
+    state.bistSort = e.target.value;
+    renderBistView();
+  });
+  const openGaugeInAliCahit = () => {
+    const sym = state.radarAsset || 'GRAM24';
+    state.advisorSymbol = sym;
+    state.advisorIntent = 'overview';
+    if ($('advisorSymbol')) $('advisorSymbol').value = sym;
+    const chip = $('advisorIntentGroup')?.querySelector('[data-intent="overview"]');
+    if (chip) setActiveChip($('advisorIntentGroup'), chip);
+    switchView('advisor');
+    runAliCahitAnalysis();
+  };
+  $('karmaGaugeCol')?.addEventListener('click', openGaugeInAliCahit);
+  $('karmaGaugeCol')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openGaugeInAliCahit();
+    }
+  });
 
   $('portfolioTxForm').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -2495,8 +2748,17 @@ function renderOpportunityRadar() {
     gLabel.textContent = text;
     gLabel.className = cls;
   }
+  const kickerEl = $('karmaGaugeKicker');
+  if (kickerEl) {
+    kickerEl.textContent =
+      asset === 'USDTRY'
+        ? 'USD/TL • ANLIK İVME'
+        : asset === 'EURTRY'
+          ? 'EUR/TL • ANLIK İVME'
+          : 'GRAM ALTIN • ANLIK İVME';
+  }
   if ($('karmaGaugeSub')) {
-    $('karmaGaugeSub').textContent = `${quote.shortName} • ${formatPct(chg)}`;
+    $('karmaGaugeSub').textContent = `${quote.shortName} • ${formatPct(chg)} (Detay →)`;
   }
 
   // Ali Cahit live Banka vs Serbest Piyasa warning

@@ -252,16 +252,16 @@ export const TURKISH_BANKS = [
 export const BIST_SYMBOLS = [
   { id: 'XU100', yahoo: 'XU100.IS', name: 'BIST 100 Endeksi', sector: 'Endeks', isIndex: true, seed: { price: 10775.95, prevClose: 10692.40, low: 10661.89, high: 10852.10, volume: 0 } },
   { id: 'XU030', yahoo: 'XU030.IS', name: 'BIST 30 Endeksi', sector: 'Endeks', isIndex: true, seed: { price: 11920.40, prevClose: 11815.20, low: 11780.00, high: 12005.60, volume: 0 } },
-  { id: 'THYAO', yahoo: 'THYAO.IS', name: 'Türk Hava Yolları', sector: 'Ulaştırma', seed: { price: 324.50, prevClose: 319.75, low: 318.25, high: 327.00, volume: 28450000 } },
-  { id: 'ASELS', yahoo: 'ASELS.IS', name: 'Aselsan Elektronik', sector: 'Savunma', seed: { price: 94.80, prevClose: 92.60, low: 92.10, high: 95.40, volume: 41200000 } },
-  { id: 'GARAN', yahoo: 'GARAN.IS', name: 'Garanti BBVA', sector: 'Bankacılık', seed: { price: 142.30, prevClose: 140.10, low: 139.50, high: 143.90, volume: 19800000 } },
-  { id: 'AKBNK', yahoo: 'AKBNK.IS', name: 'Akbank', sector: 'Bankacılık', seed: { price: 68.45, prevClose: 67.80, low: 67.20, high: 69.10, volume: 53600000 } },
-  { id: 'KCHOL', yahoo: 'KCHOL.IS', name: 'Koç Holding', sector: 'Holding', seed: { price: 196.20, prevClose: 194.50, low: 193.10, high: 198.40, volume: 16400000 } },
-  { id: 'TUPRS', yahoo: 'TUPRS.IS', name: 'Tüpraş', sector: 'Enerji', seed: { price: 162.80, prevClose: 164.10, low: 161.50, high: 165.20, volume: 14200000 } },
-  { id: 'BIMAS', yahoo: 'BIMAS.IS', name: 'BİM Birleşik Mağazalar', sector: 'Perakende', seed: { price: 548.00, prevClose: 542.50, low: 540.00, high: 553.50, volume: 3900000 } },
-  { id: 'SISE', yahoo: 'SISE.IS', name: 'Şişecam', sector: 'Sanayi', seed: { price: 46.18, prevClose: 46.50, low: 45.84, high: 46.90, volume: 22100000 } },
-  { id: 'EREGL', yahoo: 'EREGL.IS', name: 'Ereğli Demir Çelik', sector: 'Metal', seed: { price: 27.64, prevClose: 27.40, low: 27.18, high: 28.02, volume: 64300000 } },
-  { id: 'SAHOL', yahoo: 'SAHOL.IS', name: 'Sabancı Holding', sector: 'Holding', seed: { price: 101.40, prevClose: 99.85, low: 99.30, high: 102.20, volume: 18500000 } },
-  { id: 'YKBNK', yahoo: 'YKBNK.IS', name: 'Yapı Kredi Bankası', sector: 'Bankacılık', seed: { price: 33.92, prevClose: 33.44, low: 33.10, high: 34.30, volume: 112000000 } },
-  { id: 'FROTO', yahoo: 'FROTO.IS', name: 'Ford Otosan', sector: 'Otomotiv', seed: { price: 1086.00, prevClose: 1074.00, low: 1068.00, high: 1095.00, volume: 1450000 } }
+  { id: 'THYAO', yahoo: 'THYAO.IS', name: 'Türk Hava Yolları', sector: 'Ulaştırma', fundamentals: { fk: 4.8, pddd: 0.85, roe: 21.4, temettu: 2.1, score: 4.6 }, seed: { price: 324.50, prevClose: 319.75, low: 318.25, high: 327.00, volume: 28450000 } },
+  { id: 'ASELS', yahoo: 'ASELS.IS', name: 'Aselsan Elektronik', sector: 'Savunma', fundamentals: { fk: 18.2, pddd: 3.15, roe: 19.8, temettu: 0.6, score: 4.5 }, seed: { price: 94.80, prevClose: 92.60, low: 92.10, high: 95.40, volume: 41200000 } },
+  { id: 'GARAN', yahoo: 'GARAN.IS', name: 'Garanti BBVA', sector: 'Bankacılık', fundamentals: { fk: 5.9, pddd: 1.62, roe: 31.2, temettu: 3.4, score: 4.7 }, seed: { price: 142.30, prevClose: 140.10, low: 139.50, high: 143.90, volume: 19800000 } },
+  { id: 'AKBNK', yahoo: 'AKBNK.IS', name: 'Akbank', sector: 'Bankacılık', fundamentals: { fk: 6.4, pddd: 1.38, roe: 24.5, temettu: 3.2, score: 4.4 }, seed: { price: 68.45, prevClose: 67.80, low: 67.20, high: 69.10, volume: 53600000 } },
+  { id: 'KCHOL', yahoo: 'KCHOL.IS', name: 'Koç Holding', sector: 'Holding', fundamentals: { fk: 8.1, pddd: 0.96, roe: 16.2, temettu: 3.8, score: 4.5 }, seed: { price: 196.20, prevClose: 194.50, low: 193.10, high: 198.40, volume: 16400000 } },
+  { id: 'TUPRS', yahoo: 'TUPRS.IS', name: 'Tüpraş', sector: 'Enerji', fundamentals: { fk: 7.4, pddd: 1.18, roe: 18.6, temettu: 7.2, score: 4.6 }, seed: { price: 162.80, prevClose: 164.10, low: 161.50, high: 165.20, volume: 14200000 } },
+  { id: 'BIMAS', yahoo: 'BIMAS.IS', name: 'BİM Birleşik Mağazalar', sector: 'Perakende', fundamentals: { fk: 15.6, pddd: 3.42, roe: 25.1, temettu: 2.5, score: 4.5 }, seed: { price: 548.00, prevClose: 542.50, low: 540.00, high: 553.50, volume: 3900000 } },
+  { id: 'SISE', yahoo: 'SISE.IS', name: 'Şişecam', sector: 'Sanayi', fundamentals: { fk: 11.2, pddd: 0.78, roe: 11.4, temettu: 1.9, score: 3.8 }, seed: { price: 46.18, prevClose: 46.50, low: 45.84, high: 46.90, volume: 22100000 } },
+  { id: 'EREGL', yahoo: 'EREGL.IS', name: 'Ereğli Demir Çelik', sector: 'Metal', fundamentals: { fk: 12.5, pddd: 0.84, roe: 9.8, temettu: 2.4, score: 3.7 }, seed: { price: 27.64, prevClose: 27.40, low: 27.18, high: 28.02, volume: 64300000 } },
+  { id: 'SAHOL', yahoo: 'SAHOL.IS', name: 'Sabancı Holding', sector: 'Holding', fundamentals: { fk: 7.2, pddd: 0.74, roe: 14.5, temettu: 3.5, score: 4.3 }, seed: { price: 101.40, prevClose: 99.85, low: 99.30, high: 102.20, volume: 18500000 } },
+  { id: 'YKBNK', yahoo: 'YKBNK.IS', name: 'Yapı Kredi Bankası', sector: 'Bankacılık', fundamentals: { fk: 6.1, pddd: 1.29, roe: 23.8, temettu: 2.9, score: 4.3 }, seed: { price: 33.92, prevClose: 33.44, low: 33.10, high: 34.30, volume: 112000000 } },
+  { id: 'FROTO', yahoo: 'FROTO.IS', name: 'Ford Otosan', sector: 'Otomotiv', fundamentals: { fk: 8.9, pddd: 3.65, roe: 38.4, temettu: 6.8, score: 4.8 }, seed: { price: 1086.00, prevClose: 1074.00, low: 1068.00, high: 1095.00, volume: 1450000 } }
 ];

@@ -646,3 +646,55 @@ test('TEFAS T+0/T+1 fund calculator, /api/tefas endpoints, and Ali Cahit 40 bin 
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('BIST Fintables fundamentals, /api/price-on-date (Gold/BIST/TEFAS), and Ali Cahit Portfolio X-Ray', async () => {
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    // 1. BIST stocks carry Fintables-style fundamentals
+    const bistRes = await fetch(`${baseUrl}/api/bist`);
+    assert.equal(bistRes.status, 200);
+    const bistData = await bistRes.json();
+    const thyao = bistData.stocks.find((s) => s.id === 'THYAO');
+    assert.ok(thyao?.fundamentals?.fk > 0);
+    assert.ok(thyao?.fundamentals?.score >= 4);
+
+    // 2. Historical price lookup by date across Gold, BIST, and TEFAS
+    for (const [asset, date] of [
+      ['GRAM24', '2026-06-15'],
+      ['THYAO', '2026-06-15'],
+      ['PRY', '2026-10-01']
+    ]) {
+      const pRes = await fetch(`${baseUrl}/api/price-on-date?asset=${asset}&date=${date}`);
+      assert.equal(pRes.status, 200, `Expected 200 for ${asset}`);
+      const pData = await pRes.json();
+      assert.ok(pData.price > 0 && pData.livePrice > 0);
+      assert.equal(typeof pData.changeSincePct, 'number');
+    }
+
+    // 3. Ali Cahit AI Portfolio X-Ray
+    const xrayRes = await fetch(`${baseUrl}/api/advisor/portfolio-xray`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        holdings: [
+          { asset: 'GRAM24', name: 'Gram Altın 24K', category: 'gold', currentValue: 120000, weightPct: 60, unrealizedPnl: 22000, unrealizedPnlPct: 22.4 },
+          { asset: 'THYAO', name: 'THYAO — Türk Hava Yolları', category: 'bist', currentValue: 50000, weightPct: 25, unrealizedPnl: 8500, unrealizedPnlPct: 20.5 },
+          { asset: 'PRY', name: 'PRY — Pusula PPF', category: 'fund', currentValue: 30000, weightPct: 15, unrealizedPnl: 1200, unrealizedPnlPct: 4.2 }
+        ],
+        summary: { totalValue: 200000, totalUnrealizedPnl: 31700, totalUnrealizedPnlPct: 18.8 }
+      })
+    });
+    assert.equal(xrayRes.status, 200);
+    const xray = await xrayRes.json();
+    assert.ok(xray.score >= 70 && xray.score <= 96);
+    assert.equal(xray.allocation.gold, 60);
+    assert.equal(xray.allocation.bist, 25);
+    assert.equal(xray.allocation.fund, 15);
+    assert.ok(xray.bullets.length >= 3);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
