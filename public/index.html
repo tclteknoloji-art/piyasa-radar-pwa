@@ -939,16 +939,16 @@
 
       <!-- ===================== 8. ALİ CAHİT YZ DANIŞMAN ===================== -->
       <section class="view-section" id="view-advisor">
-        <div class="advisor-hero card">
+        <div class="advisor-hero card card-3d-surface">
           <div class="advisor-hero-head">
             <div class="advisor-avatar" aria-hidden="true">AC</div>
             <div style="min-width: 0; flex: 1">
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-                <h2 class="section-title" style="margin: 0">Ali Cahit — Kıdemli Yatırım Danışmanı</h2>
-                <span class="tag gold">YZ • 5Y Veri + Haber</span>
+                <h2 class="section-title" style="margin: 0">Ali Cahit — Yönetici Yatırım Danışmanı</h2>
+                <span class="tag gold">YZ Brifing</span>
               </div>
-              <p class="section-subtitle" style="margin-top: 4px">
-                Son 5 yıl fiyat verisi, teknik göstergeler ve canlı Türkiye + Dünya ekonomi & siyaset haberleriyle alım, satış ve bekleme analizi.
+              <p class="section-subtitle" style="margin-top: 3px">
+                Sorunu yaz, net yönetici kararını tek ekranda al — detaylar alttaki 4 sekmeye tertemiz ayrılır.
               </p>
             </div>
           </div>
@@ -956,11 +956,11 @@
           <form id="advisorForm" class="advisor-form">
             <div class="advisor-controls-row">
               <div class="field">
-                <label for="advisorSymbol">İncelenecek Enstrüman</label>
+                <label for="advisorSymbol">Enstrüman</label>
                 <select class="select-control" id="advisorSymbol" aria-label="Enstrüman seçin"></select>
               </div>
               <div class="field">
-                <label>Analiz Amacı</label>
+                <label>Analiz Modu</label>
                 <div class="chip-group" id="advisorIntentGroup">
                   <button type="button" class="chip active" data-intent="compare" aria-pressed="true">Altın mı Faiz mi?</button>
                   <button type="button" class="chip" data-intent="fund" aria-pressed="false">TEFAS Fon (T+0/T+1)</button>
@@ -1015,7 +1015,7 @@
                 id="advisorQuestion"
                 class="input-control"
                 maxlength="240"
-                placeholder="Ali Cahit'e sor: Örn. 40 bin TL var 11 gün hangi fonda tutayım? veya 300 bin TL altın mı faiz mi?"
+                placeholder="Ali Cahit'e sor: Örn. 40 bin TL 11 gün hangi fon? veya 300 bin TL altın mı faiz mi?"
                 aria-label="Ali Cahit'e sorunuz"
               />
               <button type="submit" class="btn btn-primary" id="advisorSubmitBtn">Analiz Et</button>
@@ -1023,88 +1023,99 @@
 
             <div class="advisor-quick-prompts" id="advisorQuickPrompts">
               <button type="button" class="mini-btn" data-prompt-intent="fund" data-prompt="40 bin TL kredi kartı ödemesi var, 11 gün hangi fonda tutarsam ne kadar kazancım olur?">
-                40 bin TL • 11 Gün: Hangi T+0/T+1 Fon?
+                40 bin TL • 11 Gün Fon?
               </button>
               <button type="button" class="mini-btn" data-prompt-intent="compare" data-prompt="300 bin TL var Şubat ayının 14 üne kadar kalacak, altın mı faizde mi kalsın?">
-                300 bin TL • 14 Şubat: Altın mı Faiz mi?
+                300 bin TL • Altın mı Faiz mi?
               </button>
               <button type="button" class="mini-btn" data-prompt-intent="buy" data-prompt="Gram altın yatırımı düşünüyorum, 5 yıllık verilere göre alınır mı ne seviyede alınır?">
                 Gram altın alınır mı?
               </button>
               <button type="button" class="mini-btn" data-prompt-intent="sell" data-prompt="Satmak istiyorum, yükseliş eğilimi varsa 2 gün daha bekleyeyim mi?">
-                Satayım mı, 2 gün bekleyeyim mi?
+                Sat / 2 gün bekle?
               </button>
             </div>
           </form>
         </div>
 
-        <!-- Ali Cahit Smart Execution: Banka mı Serbest Piyasa / Dövizci mi? -->
-        <div class="card best-exec-card" id="bestExecCard" style="margin-bottom: 16px">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">En Karlı Nereden Alınır? (Banka vs Serbest Piyasa)</h3>
-              <span class="inst-code">İster TL bütçeni (ör. 5.000 ₺) yaz kaç gram/€/$ alacağını gör, ister miktar yaz en ucuz yeri bul.</span>
-            </div>
-            <div class="chip-group" id="execModeGroup" aria-label="Hesaplama modu">
-              <button type="button" class="chip active" data-exec-mode="try" aria-pressed="true">TL Bütçe ile</button>
-              <button type="button" class="chip" data-exec-mode="unit" aria-pressed="false">Birim (Gr/€/$)</button>
-            </div>
-          </div>
+        <!-- 4-Tab Executive Briefing Switcher (Eliminates Long Vertical Clutter) -->
+        <div class="exec-tabs exec-tabs-4" id="advisorExecTabs" role="tablist" style="margin-bottom: 14px">
+          <button type="button" class="exec-tab active" data-adv-tab="decision" role="tab" aria-selected="true">Yönetici Kararı</button>
+          <button type="button" class="exec-tab" data-adv-tab="plan" role="tab" aria-selected="false">Alım / Satım Planı</button>
+          <button type="button" class="exec-tab" data-adv-tab="exec" role="tab" aria-selected="false">Banka vs Dövizci</button>
+          <button type="button" class="exec-tab" data-adv-tab="macro" role="tab" aria-selected="false">5Y Veri & Haberler</button>
+        </div>
 
-          <div class="advisor-compare-grid" id="bestExecForm">
-            <div class="field">
-              <label for="execAsset">Alınacak / Satılacak</label>
-              <select class="select-control" id="execAsset">
-                <option value="GRAM24" selected>Gram Altın 24K</option>
-                <option value="EURTRY">Euro (EUR)</option>
-                <option value="USDTRY">Dolar (USD)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="execSide">İşlem Yönü</label>
-              <select class="select-control" id="execSide">
-                <option value="buy" selected>Alacağım</option>
-                <option value="sell">Bozduracağım</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="execAmount" id="execAmountLabel">Bütçe (₺)</label>
-              <input type="number" id="execAmount" class="input-control mono" value="5000" min="1" step="any" inputmode="decimal" />
-            </div>
-            <div class="field">
-              <label for="execBank">Senin Bankan</label>
-              <select class="select-control" id="execBank">
-                <option value="yapikredi" selected>Yapı Kredi</option>
-                <option value="garanti">Garanti BBVA</option>
-                <option value="isbank">Türkiye İş Bankası</option>
-                <option value="akbank">Akbank</option>
-                <option value="ziraat">Ziraat Bankası</option>
-                <option value="vakifbank">VakıfBank</option>
-                <option value="halkbank">Halkbank</option>
-                <option value="enpara">Enpara.com</option>
-                <option value="kuveytturk">Kuveyt Türk</option>
-                <option value="qnb">QNB Türkiye</option>
-                <option value="denizbank">DenizBank</option>
-                <option value="teb">TEB</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="preset-row" id="execPresets" style="margin-top: 10px">
-            <button type="button" class="mini-btn" data-exec-preset="5000">5.000 ₺</button>
-            <button type="button" class="mini-btn" data-exec-preset="10000">10.000 ₺</button>
-            <button type="button" class="mini-btn" data-exec-preset="50000">50.000 ₺</button>
-            <button type="button" class="mini-btn" data-exec-preset="100000">100.000 ₺</button>
-          </div>
-
-          <div id="bestExecResult" style="margin-top: 12px">
-            <div class="empty-state" style="padding: 14px">Kurlar karşılaştırılıyor...</div>
+        <!-- Dynamic Ali Cahit Report Panes (Decision / Plan / Macro) -->
+        <div id="advisorResult" class="advisor-result">
+          <div class="card card-3d-surface">
+            <div class="empty-state">Ali Cahit yönetici brifingini hazırlıyor...</div>
           </div>
         </div>
 
-        <div id="advisorResult" class="advisor-result">
-          <div class="card">
-            <div class="empty-state">Ali Cahit 5 yıllık verileri ve güncel haberleri tarıyor...</div>
+        <!-- Dedicated Tab 3 Pane: Smart Execution (Banka vs Serbest Piyasa / Dövizci) -->
+        <div class="exec-pane" id="advisorExecPane" data-adv-pane="exec">
+          <div class="card card-3d-surface best-exec-card" id="bestExecCard">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">En Karlı Nereden Alınır? (Banka vs Serbest Piyasa)</h3>
+                <span class="inst-code">İster TL bütçeni (ör. 5.000 ₺) yaz kaç gram/€/$ alacağını gör, ister miktar yaz en ucuz yeri bul.</span>
+              </div>
+              <div class="chip-group" id="execModeGroup" aria-label="Hesaplama modu">
+                <button type="button" class="chip active" data-exec-mode="try" aria-pressed="true">TL Bütçe ile</button>
+                <button type="button" class="chip" data-exec-mode="unit" aria-pressed="false">Birim (Gr/€/$)</button>
+              </div>
+            </div>
+
+            <div class="advisor-compare-grid" id="bestExecForm">
+              <div class="field">
+                <label for="execAsset">Alınacak / Satılacak</label>
+                <select class="select-control" id="execAsset">
+                  <option value="GRAM24" selected>Gram Altın 24K</option>
+                  <option value="EURTRY">Euro (EUR)</option>
+                  <option value="USDTRY">Dolar (USD)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="execSide">İşlem Yönü</label>
+                <select class="select-control" id="execSide">
+                  <option value="buy" selected>Alacağım</option>
+                  <option value="sell">Bozduracağım</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="execAmount" id="execAmountLabel">Bütçe (₺)</label>
+                <input type="number" id="execAmount" class="input-control mono" value="5000" min="1" step="any" inputmode="decimal" />
+              </div>
+              <div class="field">
+                <label for="execBank">Senin Bankan</label>
+                <select class="select-control" id="execBank">
+                  <option value="yapikredi" selected>Yapı Kredi</option>
+                  <option value="garanti">Garanti BBVA</option>
+                  <option value="isbank">Türkiye İş Bankası</option>
+                  <option value="akbank">Akbank</option>
+                  <option value="ziraat">Ziraat Bankası</option>
+                  <option value="vakifbank">VakıfBank</option>
+                  <option value="halkbank">Halkbank</option>
+                  <option value="enpara">Enpara.com</option>
+                  <option value="kuveytturk">Kuveyt Türk</option>
+                  <option value="qnb">QNB Türkiye</option>
+                  <option value="denizbank">DenizBank</option>
+                  <option value="teb">TEB</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="preset-row" id="execPresets" style="margin-top: 10px">
+              <button type="button" class="mini-btn" data-exec-preset="5000">5.000 ₺</button>
+              <button type="button" class="mini-btn" data-exec-preset="10000">10.000 ₺</button>
+              <button type="button" class="mini-btn" data-exec-preset="50000">50.000 ₺</button>
+              <button type="button" class="mini-btn" data-exec-preset="100000">100.000 ₺</button>
+            </div>
+
+            <div id="bestExecResult" style="margin-top: 12px">
+              <div class="empty-state" style="padding: 14px">Kurlar karşılaştırılıyor...</div>
+            </div>
           </div>
         </div>
       </section>

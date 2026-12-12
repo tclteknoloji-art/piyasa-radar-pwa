@@ -1567,7 +1567,9 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="formValid=True and #advisorResult shows 100.000 ₺ net deposit calculation",
         )
 
-        # 6c. Best Execution TL Budget Mode (5000 TL -> exact grams) & zero subtitle clipping
+        # 6c. Best Execution TL Budget Mode (5000 TL -> exact grams) inside Banka vs Dövizci Executive Tab
+        page.click('#advisorExecTabs [data-adv-tab="exec"]')
+        page.wait_for_selector('#advisorExecPane.active', timeout=5000)
         page.select_option("#execAsset", "GRAM24")
         page.fill("#execAmount", "5000")
         page.dispatch_event("#execAmount", "input")

@@ -3367,3 +3367,29 @@ select,
     text-align: left;
   }
 }
+
+/* =========================================================================
+   Unified App-Wide Executive 3D Card Polish & 4-Tab Advisor Switcher
+   ========================================================================= */
+.view-section .card {
+  box-shadow:
+    0 14px 30px -14px rgba(0, 0, 0, 0.52),
+    0 1px 0 rgba(255, 255, 255, 0.045) inset;
+}
+
+.view-section .kpi-card {
+  box-shadow:
+    0 12px 24px -12px rgba(0, 0, 0, 0.48),
+    0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  border-color: rgba(212, 175, 55, 0.16);
+}
+
+.exec-tabs-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 560px) {
+  .exec-tabs-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -72,6 +72,7 @@ const state = {
   favorites: loadJson(STORAGE_KEYS.favorites, ['HAS', 'GRAM24', 'USDTRY']),
   advisorSymbol: 'GRAM24',
   advisorIntent: 'compare',
+  advisorTab: 'decision',
   advisorData: null,
   advisorLoading: false,
   tefasFunds: [],
@@ -2340,11 +2341,18 @@ function bindInteractions() {
     if ($('execBank')) $('execBank').value = state.preferredBank || 'yapikredi';
     syncExecModeUi();
     switchView('advisor');
+    setAdvisorExecTab('exec');
     runBestExecution();
-    requestAnimationFrame(() => {
-      $('bestExecCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
   };
+
+  $('advisorExecTabs')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-adv-tab]');
+    if (!btn) return;
+    setAdvisorExecTab(btn.dataset.advTab);
+    if (btn.dataset.advTab === 'exec') {
+      runBestExecution();
+    }
+  });
 
   $('quickBankaDovizBtn')?.addEventListener('click', openBankVsStreet);
   $('karmaOpenBestExecBtn')?.addEventListener('click', openBankVsStreet);
@@ -3462,119 +3470,134 @@ function renderAliCahitReport(report) {
   }
 
   resultEl.innerHTML = `
-    <div class="card advisor-verdict-card">
-      <div class="advisor-verdict-top">
+    <!-- TAB 1: Yönetici Kararı (Concise Executive Decision) -->
+    <div class="exec-pane active" data-adv-pane="decision">
+      <div class="card advisor-verdict-card">
+        <div class="advisor-verdict-top">
+          <div>
+            <span class="exec-kicker">${escapeHtml(report.name)} • CANLI ${escapeHtml(fmtVal(report.live?.sell))}</span>
+            <h3 class="advisor-verdict-title">${escapeHtml(report.verdict)}</h3>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <span class="tag ${escapeHtml(report.verdictTone || 'gold')}">Güven: %${escapeHtml(report.confidence)}</span>
+            <span class="tag ${escapeHtml(g.tone)}">Teknik: ${escapeHtml(g.summary)}</span>
+          </div>
+        </div>
+
         <div>
-          <span class="inst-code">${escapeHtml(report.name)} • Canlı ${escapeHtml(fmtVal(report.live?.sell))}</span>
-          <h3 class="advisor-verdict-title">${escapeHtml(report.verdict)}</h3>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-          <span class="tag ${escapeHtml(report.verdictTone || 'gold')}">Güven: %${escapeHtml(report.confidence)}</span>
-          <span class="tag ${escapeHtml(g.tone)}">Teknik: ${escapeHtml(g.summary)}</span>
-        </div>
-      </div>
-
-      <div>
-        <div style="display:flex;justify-content:space-between;font-size:0.74rem;color:var(--text-secondary);margin-bottom:5px">
-          <span>Teknik Özet Göstergesi (5Y + Günlük)</span>
-          <span class="mono">${g.buyVotes} Al • ${g.neutralVotes} Nötr • ${g.sellVotes} Sat</span>
-        </div>
-        <div class="gauge-bar">
-          <div class="gauge-seg-buy" style="width:${buyPct}%"></div>
-          <div class="gauge-seg-neutral" style="width:${neutPct}%"></div>
-          <div class="gauge-seg-sell" style="width:${sellPct}%"></div>
-        </div>
-      </div>
-
-      <div class="advisor-commentary">${commentaryHtml}</div>
-    </div>
-
-    ${fundRecHtml}
-
-    ${comparisonSectionHtml}
-
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">Yakın Dönem Fiyat Analizi (10 / 15 / 30 / 50 / 180 Gün)</h3>
-        <span class="tag gold">Gerçek Piyasa Serisi</span>
-      </div>
-      <div class="windows-strip">${windowsHtml}</div>
-    </div>
-
-    <div class="advisor-plans-grid">
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">Kademeli Alım Planı (Alınır mı / Hangi Seviye?)</h3>
-          <span class="tag up">3 Kademe</span>
-        </div>
-        <div class="receipt-list">
-          <div class="receipt-row">
-            <span>${escapeHtml(report.buyPlan.step1.label)} (%${report.buyPlan.step1.pct})</span>
-            <strong class="mono">${escapeHtml(fmtVal(report.buyPlan.step1.price))}</strong>
+          <div style="display:flex;justify-content:space-between;font-size:0.74rem;color:var(--text-secondary);margin-bottom:5px">
+            <span>Teknik Özet Göstergesi (5Y + Günlük)</span>
+            <span class="mono">${g.buyVotes} Al • ${g.neutralVotes} Nötr • ${g.sellVotes} Sat</span>
           </div>
-          <div class="receipt-row">
-            <span>${escapeHtml(report.buyPlan.step2.label)} (%${report.buyPlan.step2.pct})</span>
-            <strong class="mono">${escapeHtml(fmtVal(report.buyPlan.step2.price))}</strong>
-          </div>
-          <div class="receipt-row">
-            <span>${escapeHtml(report.buyPlan.step3.label)} (%${report.buyPlan.step3.pct})</span>
-            <strong class="mono">${escapeHtml(fmtVal(report.buyPlan.step3.price))}</strong>
+          <div class="gauge-bar">
+            <div class="gauge-seg-buy" style="width:${buyPct}%"></div>
+            <div class="gauge-seg-neutral" style="width:${neutPct}%"></div>
+            <div class="gauge-seg-sell" style="width:${sellPct}%"></div>
           </div>
         </div>
-        ${
-          report.buyPlan.bankNote
-            ? `<p style="font-size:0.76rem;color:var(--text-secondary);margin:10px 0 0">${escapeHtml(
-                report.buyPlan.bankNote
-              )}</p>`
-            : ''
-        }
+
+        <div class="exec-brief-note" style="margin-top:4px">
+          <span class="exec-kicker" style="color:var(--gold,#ebc85b)">ALİ CAHİT YÖNETİCİ ÖZETİ</span>
+          <div class="advisor-commentary">${commentaryHtml}</div>
+        </div>
       </div>
+
+      ${fundRecHtml}
+
+      ${report.intent === 'compare' ? comparisonSectionHtml : ''}
 
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Satış / 2-3 Gün Bekleme Stratejisi</h3>
-          <span class="tag gold">${escapeHtml(report.sellPlan.waitWindow)}</span>
+          <h3 class="card-title">Yakın Dönem Performans (10 / 15 / 30 / 50 / 180 Gün)</h3>
+          <span class="tag gold">Gerçek Piyasa Serisi</span>
         </div>
-        <p style="margin:0 0 10px;font-size:0.85rem;line-height:1.5;color:var(--text)">${escapeHtml(
-          report.sellPlan.recommendation
-        )}</p>
-        <div class="receipt-list">
-          <div class="receipt-row">
-            <span>İlk Kâr Al / Direnç Hedefi</span>
-            <strong class="mono change-up">${escapeHtml(fmtVal(report.sellPlan.takeProfit))}</strong>
+        <div class="windows-strip">${windowsHtml}</div>
+      </div>
+    </div>
+
+    <!-- TAB 2: Alım / Satım Planı -->
+    <div class="exec-pane" data-adv-pane="plan">
+      <div class="advisor-plans-grid">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Kademeli Alım Planı (Alınır mı / Hangi Seviye?)</h3>
+            <span class="tag up">3 Kademe</span>
           </div>
-          <div class="receipt-row">
-            <span>Ana Direnç / Zirve Bandı</span>
-            <strong class="mono">${escapeHtml(fmtVal(report.sellPlan.stretchTarget))}</strong>
+          <div class="receipt-list">
+            <div class="receipt-row">
+              <span>${escapeHtml(report.buyPlan.step1.label)} (%${report.buyPlan.step1.pct})</span>
+              <strong class="mono">${escapeHtml(fmtVal(report.buyPlan.step1.price))}</strong>
+            </div>
+            <div class="receipt-row">
+              <span>${escapeHtml(report.buyPlan.step2.label)} (%${report.buyPlan.step2.pct})</span>
+              <strong class="mono">${escapeHtml(fmtVal(report.buyPlan.step2.price))}</strong>
+            </div>
+            <div class="receipt-row">
+              <span>${escapeHtml(report.buyPlan.step3.label)} (%${report.buyPlan.step3.pct})</span>
+              <strong class="mono">${escapeHtml(fmtVal(report.buyPlan.step3.price))}</strong>
+            </div>
           </div>
-          <div class="receipt-row">
-            <span>Kâr Koruma (Stop) Eşiği</span>
-            <strong class="mono change-down">${escapeHtml(fmtVal(report.sellPlan.stopProtect))}</strong>
+          ${
+            report.buyPlan.bankNote
+              ? `<p style="font-size:0.76rem;color:var(--text-secondary);margin:10px 0 0">${escapeHtml(
+                  report.buyPlan.bankNote
+                )}</p>`
+              : ''
+          }
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Satış / 2-3 Gün Bekleme Stratejisi</h3>
+            <span class="tag gold">${escapeHtml(report.sellPlan.waitWindow)}</span>
+          </div>
+          <p style="margin:0 0 10px;font-size:0.85rem;line-height:1.5;color:var(--text)">${escapeHtml(
+            report.sellPlan.recommendation
+          )}</p>
+          <div class="receipt-list">
+            <div class="receipt-row">
+              <span>İlk Kâr Al / Direnç Hedefi</span>
+              <strong class="mono change-up">${escapeHtml(fmtVal(report.sellPlan.takeProfit))}</strong>
+            </div>
+            <div class="receipt-row">
+              <span>Ana Direnç / Zirve Bandı</span>
+              <strong class="mono">${escapeHtml(fmtVal(report.sellPlan.stretchTarget))}</strong>
+            </div>
+            <div class="receipt-row">
+              <span>Kâr Koruma (Stop) Eşiği</span>
+              <strong class="mono change-down">${escapeHtml(fmtVal(report.sellPlan.stopProtect))}</strong>
+            </div>
           </div>
         </div>
       </div>
+      ${report.intent !== 'compare' ? comparisonSectionHtml : ''}
     </div>
 
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">5 Yıllık Veri, Teknik & Siyaset/Makro Sütunları</h3>
-        <span class="tag gold">RSI ${escapeHtml(formatNumber(report.technical?.rsiDaily, 1))}</span>
+    <!-- TAB 4: 5Y Veri & Canlı Haberler -->
+    <div class="exec-pane" data-adv-pane="macro">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">5 Yıllık Veri, Teknik & Siyaset/Makro Sütunları</h3>
+          <span class="tag gold">RSI ${escapeHtml(formatNumber(report.technical?.rsiDaily, 1))}</span>
+        </div>
+        <div class="advisor-pillars-grid">${pillarsHtml}</div>
       </div>
-      <div class="advisor-pillars-grid">${pillarsHtml}</div>
-    </div>
 
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">Ali Cahit'in Taradığı Türkiye & Dünya Haberleri</h3>
-        <span class="tag">${escapeHtml(report.news?.macroTone || 'Canlı Akış')}</span>
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Ali Cahit'in Taradığı Türkiye & Dünya Haberleri</h3>
+          <span class="tag">${escapeHtml(report.news?.macroTone || 'Canlı Akış')}</span>
+        </div>
+        <div class="news-list">${newsHtml}</div>
       </div>
-      <div class="news-list">${newsHtml}</div>
-    </div>
 
-    <div class="card">
-      <p class="advisor-disclaimer">${escapeHtml(report.disclaimer)}</p>
+      <div class="card">
+        <p class="advisor-disclaimer">${escapeHtml(report.disclaimer)}</p>
+      </div>
     </div>
   `;
+
+  setAdvisorExecTab('decision');
 
   const openFundsBtn = $('advisorOpenFundsBtn');
   if (openFundsBtn) {
@@ -3589,6 +3612,32 @@ function renderAliCahitReport(report) {
         }
       }, 150);
     });
+  }
+}
+
+function setAdvisorExecTab(tabName) {
+  const valid = ['decision', 'plan', 'exec', 'macro'];
+  const target = valid.includes(tabName) ? tabName : 'decision';
+  state.advisorTab = target;
+
+  const tabBar = $('advisorExecTabs');
+  if (tabBar) {
+    tabBar.querySelectorAll('[data-adv-tab]').forEach((b) => {
+      const on = b.dataset.advTab === target;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+
+  const advisorSec = $('view-advisor');
+  if (advisorSec) {
+    advisorSec.querySelectorAll('[data-adv-pane]').forEach((p) => {
+      p.classList.toggle('active', p.dataset.advPane === target);
+    });
+  }
+  const resEl = $('advisorResult');
+  if (resEl) {
+    resEl.style.display = target === 'exec' ? 'none' : '';
   }
 }
 
