@@ -12,6 +12,7 @@ import { HaremFeed } from './haremFeed.js';
 import { AliCahitAdvisor, analyzePortfolioXray, computeBestExecution } from './aliCahitAdvisor.js';
 import { DepositRatesFeed } from './depositRatesFeed.js';
 import { TefasFeed, calculateFundReturn, recommendBestLiquidFunds } from './tefasFeed.js';
+import { getUpcomingEconomicEvents } from './economicCalendar.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, '..', 'public');
@@ -395,6 +396,13 @@ export function createAppServer({ startFeeds = true } = {}) {
     } catch (err) {
       res.status(500).json({ error: 'Portföy röntgeni oluşturulamadı', detail: err.message });
     }
+  });
+
+  // Critical Economic Calendar (TCMB PPK, TÜİK Enflasyon, Fed FOMC, US CPI/NFP)
+  app.get('/api/calendar', (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    const limit = Math.max(1, Math.min(12, Number(req.query.limit) || 6));
+    res.json(getUpcomingEconomicEvents({ limit }));
   });
 
   // Pre-stamped in-memory Service Worker for zero-I/O automatic updates on deploy

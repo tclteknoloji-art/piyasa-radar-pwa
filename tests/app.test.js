@@ -722,3 +722,25 @@ test('Expanded BIST 100 catalog (50+ stocks) and /api/bist/detail/:symbol live d
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Economic Calendar API (/api/calendar) returns upcoming TCMB/TÜİK/Fed events and integrates into Ali Cahit', async () => {
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const calRes = await fetch(`${baseUrl}/api/calendar?limit=6`);
+    assert.equal(calRes.status, 200);
+    const cal = await calRes.json();
+    assert.ok(cal.events.length >= 4);
+    assert.ok(cal.nextCritical?.title);
+    assert.equal(typeof cal.nextCritical.daysLeft, 'number');
+
+    const advRes = await fetch(`${baseUrl}/api/advisor/analyze?symbol=GRAM24&intent=buy`);
+    assert.equal(advRes.status, 200);
+    const adv = await advRes.json();
+    assert.ok(adv.upcomingCalendar?.nextCritical);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

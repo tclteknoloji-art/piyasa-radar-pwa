@@ -18,6 +18,7 @@ const STORAGE_KEYS = {
   vip: 'pr_vip_demo_v1',
   favorites: 'pr_favorites_v1',
   preferredBank: 'pr_preferred_bank_v1',
+  portfolioGoal: 'pr_portfolio_goal_v1',
   iosHintDismissed: 'pr_ios_hint_dismissed_v1'
 };
 
@@ -57,6 +58,8 @@ const state = {
   bistSort: 'default',
   bistSector: 'all',
   expandedFundCode: null,
+  activeDrawerSymbol: null,
+  calendar: null,
   session: null,
   status: { connected: false, source: 'seed' },
   conv: {
@@ -68,6 +71,8 @@ const state = {
   },
   portfolioTx: loadJson(STORAGE_KEYS.portfolio, []),
   pfValuationMode: 'buy',
+  pfCurrency: 'TRY',
+  pfGoalTry: loadJson(STORAGE_KEYS.portfolioGoal, 500000),
   alerts: loadJson(STORAGE_KEYS.alerts, []),
   favorites: loadJson(STORAGE_KEYS.favorites, ['HAS', 'GRAM24', 'USDTRY']),
   advisorSymbol: 'GRAM24',
@@ -1244,6 +1249,22 @@ async function runPortfolioAiXray() {
   }
 }
 
+function formatPortfolioUnit(tryValue, signed = false) {
+  const val = Number(tryValue) || 0;
+  const prefix = signed && val >= 0 ? '+' : '';
+  if (state.pfCurrency === 'USD') {
+    const usdRate = getUnitTryPrice('USDTRY', state.quotesMap, 'sell') || 51.2;
+    const usdVal = val / usdRate;
+    return `${prefix}$${formatNumber(usdVal, 2)}`;
+  }
+  if (state.pfCurrency === 'GOLD') {
+    const g24Rate = getUnitTryPrice('GRAM24', state.quotesMap, 'sell') || 6200;
+    const grVal = val / g24Rate;
+    return `${prefix}${formatNumber(grVal, 2)} gr`;
+  }
+  return `${prefix}${formatTRY(val, 2)}`;
+}
+
 function renderPortfolio() {
   const allMap = getAllPortfolioQuotesMap();
   const { holdings, summary } = calculatePortfolio(
@@ -1252,13 +1273,30 @@ function renderPortfolio() {
     state.pfValuationMode
   );
 
-  $('pfTotalValue').textContent = formatTRY(summary.totalValue, 2);
-  $('pfTotalCost').textContent = formatTRY(summary.totalCost, 2);
-  $('pfValuationNote').textContent =
-    state.pfValuationMode === 'buy' ? 'Canlı bozdurma / piyasa fiyatından' : 'Canlı satış / piyasa fiyatından';
+  $('pfTotalValue').textContent = formatPortfolioUnit(summary.totalValue, false);
+  $('pfTotalCost').textContent = formatPortfolioUnit(summary.totalCost, false);
+  const unitNote =
+    state.pfCurrency === 'USD'
+      ? 'Canlı Dolar ($) bazlı gerçek değer'
+      : state.pfCurrency === 'GOLD'
+        ? 'Canlı Gram Altın (24K) bazlı gerçek değer'
+        : state.pfValuationMode === 'buy'
+          ? 'Canlı bozdurma / piyasa fiyatından'
+          : 'Canlı satış / piyasa fiyatından';
+  $('pfValuationNote').textContent = unitNote;
+
+  // Portfolio Goal Progress Bar
+  const goalTry = Math.max(1000, Number(state.pfGoalTry) || 500000);
+  const goalPct = Math.min(100, Math.max(0, (summary.totalValue / goalTry) * 100));
+  if ($('pfGoalLabel')) {
+    $('pfGoalLabel').textContent = `Hedef: ${formatTRY(goalTry, 0)} • %${formatNumber(goalPct, 1)} tamamlandı`;
+  }
+  if ($('pfGoalFill')) {
+    $('pfGoalFill').style.width = `${goalPct.toFixed(1)}%`;
+  }
 
   const pnlEl = $('pfUnrealizedPnl');
-  pnlEl.textContent = `${summary.totalUnrealizedPnl >= 0 ? '+' : ''}${formatTRY(summary.totalUnrealizedPnl, 2)}`;
+  pnlEl.textContent = formatPortfolioUnit(summary.totalUnrealizedPnl, true);
   pnlEl.className = `kpi-value ${summary.totalUnrealizedPnl >= 0 ? 'change-up' : 'change-down'}`;
 
   const pctEl = $('pfUnrealizedPct');
@@ -1266,13 +1304,10 @@ function renderPortfolio() {
   pctEl.className = `kpi-sub mono ${summary.totalUnrealizedPnlPct >= 0 ? 'change-up' : 'change-down'}`;
 
   const realEl = $('pfRealizedPnl');
-  realEl.textContent = `${summary.totalRealizedPnl >= 0 ? '+' : ''}${formatTRY(summary.totalRealizedPnl, 2)}`;
+  realEl.textContent = formatPortfolioUnit(summary.totalRealizedPnl, true);
   realEl.className = `kpi-value ${summary.totalRealizedPnl >= 0 ? 'change-up' : 'change-down'}`;
 
-  $('pfDayChange').textContent = `Günlük etki: ${summary.totalDayChange >= 0 ? '+' : ''}${formatTRY(
-    summary.totalDayChange,
-    2
-  )}`;
+  $('pfDayChange').textContent = `Günlük etki: ${formatPortfolioUnit(summary.totalDayChange, true)}`;
 
   // Fintables-style Best & Worst Performers since purchase date
   const hlEl = $('pfHighlights');
@@ -2217,14 +2252,119 @@ function bindInteractions() {
     renderBistView();
   });
 
-  // 3D BIST Detail Drawer close interactions
+  // 3D BIST Detail Drawer close & favorite interactions
+  $('bistDrawerFavBtn')?.addEventListener('click', () => {
+    if (state.activeDrawerSymbol) toggleUniversalFavorite(state.activeDrawerSymbol);
+  });
   $('bistDrawerCloseBtn')?.addEventListener('click', closeBistDetailDrawer);
   $('bistDetailBackdrop')?.addEventListener('click', (e) => {
     if (e.target === $('bistDetailBackdrop')) closeBistDetailDrawer();
   });
+
+  // Global Universal Search (Altın + Döviz + BIST + TEFAS)
+  $('globalSearchBtn')?.addEventListener('click', openGlobalSearch);
+  $('globalSearchCloseBtn')?.addEventListener('click', closeGlobalSearch);
+  $('globalSearchBackdrop')?.addEventListener('click', (e) => {
+    if (e.target === $('globalSearchBackdrop')) closeGlobalSearch();
+  });
+  $('globalSearchInput')?.addEventListener('input', (e) => {
+    renderGlobalSearchResults(e.target.value);
+  });
+  $('globalSearchResults')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-gs-type]');
+    if (!btn) return;
+    const type = btn.dataset.gsType;
+    const code = btn.dataset.gsCode;
+    closeGlobalSearch();
+    if (type === 'market') {
+      switchView('markets');
+      selectChartSymbol(code, { scrollOnMobile: true });
+    } else if (type === 'bist') {
+      state.bistSelectedSymbol = code;
+      switchView('bist');
+      loadBistChart();
+      openBistDetailDrawer(code);
+    } else if (type === 'fund') {
+      state.expandedFundCode = code;
+      switchView('funds');
+      setTimeout(() => {
+        if ($('fundCalcSelect')) $('fundCalcSelect').value = code;
+        recalculateFundCalculator();
+        renderFundsTable();
+      }, 120);
+    }
+  });
+
+  // Daily Digest + Economic Calendar toggle
+  $('dailyDigestToggle')?.addEventListener('click', () => {
+    const body = $('dailyDigestBody');
+    const chev = $('dailyDigestChevron');
+    if (!body) return;
+    const willOpen = body.classList.contains('hidden');
+    body.classList.toggle('hidden', !willOpen);
+    $('dailyDigestToggle')?.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : '';
+    renderDailyDigest();
+  });
+
+  // Unified Favorites strip (BIST & TEFAS favorites on Markets view)
+  $('unifiedFavoritesStrip')?.addEventListener('click', (e) => {
+    const bBtn = e.target.closest('[data-u-bist]');
+    if (bBtn) {
+      const sym = bBtn.dataset.uBist;
+      state.bistSelectedSymbol = sym;
+      switchView('bist');
+      loadBistChart();
+      openBistDetailDrawer(sym);
+      return;
+    }
+    const fBtn = e.target.closest('[data-u-fund]');
+    if (fBtn) {
+      const code = fBtn.dataset.uFund;
+      state.expandedFundCode = code;
+      switchView('funds');
+      setTimeout(() => {
+        if ($('fundCalcSelect')) $('fundCalcSelect').value = code;
+        recalculateFundCalculator();
+        renderFundsTable();
+      }, 120);
+    }
+  });
+
+  // Portfolio Currency Switcher (TRY / USD / GOLD), Goal Edit & JSON Backup/Restore
+  $('pfCurrencyGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pf-cur]');
+    if (!btn) return;
+    state.pfCurrency = btn.dataset.pfCur;
+    setActiveChip($('pfCurrencyGroup'), btn);
+    renderPortfolio();
+  });
+  $('pfEditGoalBtn')?.addEventListener('click', () => {
+    const input = window.prompt('Portföy hedefinizi TL olarak girin (örn. 500000):', String(state.pfGoalTry || 500000));
+    if (input === null) return;
+    const val = Number.parseFloat(input.replace(/\./g, '').replace(',', '.'));
+    if (Number.isFinite(val) && val >= 1000) {
+      state.pfGoalTry = Math.round(val);
+      saveJson(STORAGE_KEYS.portfolioGoal, state.pfGoalTry);
+      renderPortfolio();
+      showToast(`Portföy hedefi ${formatTRY(state.pfGoalTry, 0)} olarak güncellendi.`, 'up');
+    }
+  });
+  $('pfBackupJsonBtn')?.addEventListener('click', exportPortfolioBackupJson);
+  $('pfRestoreJsonBtn')?.addEventListener('click', () => $('pfRestoreJsonInput')?.click());
+  $('pfRestoreJsonInput')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (file) importPortfolioBackupJson(file);
+    e.target.value = '';
+  });
+
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && $('bistDetailBackdrop')?.classList.contains('open')) {
-      closeBistDetailDrawer();
+    if (e.key === 'Escape') {
+      if ($('bistDetailBackdrop')?.classList.contains('open')) closeBistDetailDrawer();
+      if ($('globalSearchBackdrop')?.classList.contains('open')) closeGlobalSearch();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openGlobalSearch();
     }
   });
 
@@ -2252,6 +2392,7 @@ function bindInteractions() {
     state.marketFilter = btn.dataset.filter;
     setActiveChip($('marketFilterGroup'), btn);
     renderMarketsTable([]);
+    renderUnifiedFavoritesStrip();
   });
 
   // Main chart 1G / 1H / 1A range switcher
@@ -2415,6 +2556,11 @@ function bindInteractions() {
       if ($('fundCalcSelect')) $('fundCalcSelect').value = code;
       recalculateFundCalculator();
       $('fundCalcForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    const favBtn = e.target.closest('[data-fav-fund]');
+    if (favBtn) {
+      toggleUniversalFavorite(favBtn.dataset.favFund);
       return;
     }
     const pfBtn = e.target.closest('[data-fund-to-pf]');
@@ -3789,6 +3935,13 @@ async function openBistDetailDrawer(symbol) {
   const bodyEl = $('bistDrawerBody');
   if (!backdrop || !bodyEl) return;
 
+  state.activeDrawerSymbol = symbol;
+  const isFav = state.favorites.includes(symbol);
+  if ($('bistDrawerFavBtn')) {
+    $('bistDrawerFavBtn').textContent = isFav ? '★' : '☆';
+    $('bistDrawerFavBtn').style.color = isFav ? '#ebc85b' : '';
+  }
+
   const cached = state.bistMap[symbol];
   if ($('bistDrawerTitle')) $('bistDrawerTitle').textContent = symbol;
   if ($('bistDrawerSector')) $('bistDrawerSector').textContent = cached?.sector || 'BIST';
@@ -4134,12 +4287,274 @@ function renderFundsTable() {
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button type="button" class="mini-btn" data-select-fund="${escapeHtml(f.code)}">Hesaplayıcıya Seç</button>
             <button type="button" class="mini-btn" data-fund-to-pf="${escapeHtml(f.code)}">+ Sepete Ekle</button>
+            <button type="button" class="mini-btn" data-fav-fund="${escapeHtml(f.code)}">${
+        state.favorites.includes(f.code) ? '★ Favori' : '☆ Favori'
+      }</button>
             <a href="${escapeHtml(f.tefasUrl)}" target="_blank" rel="noopener noreferrer" class="mini-btn">TEFAS.gov.tr ↗</a>
           </div>
         </div>
       </article>`;
     })
     .join('');
+}
+
+// =========================================================================
+// Unified Favorites (Gold + FX + BIST + TEFAS), Global Search, Calendar Digest & JSON Backup
+// =========================================================================
+function toggleUniversalFavorite(code) {
+  if (!code) return;
+  const idx = state.favorites.indexOf(code);
+  if (idx >= 0) {
+    state.favorites.splice(idx, 1);
+    showToast(`${code} favorilerden çıkarıldı.`);
+  } else {
+    state.favorites.push(code);
+    showToast(`${code} favorilere eklendi ★`, 'up');
+  }
+  saveJson(STORAGE_KEYS.favorites, state.favorites);
+  if (state.activeDrawerSymbol === code && $('bistDrawerFavBtn')) {
+    const on = state.favorites.includes(code);
+    $('bistDrawerFavBtn').textContent = on ? '★' : '☆';
+    $('bistDrawerFavBtn').style.color = on ? '#ebc85b' : '';
+  }
+  renderUnifiedFavoritesStrip();
+  if (state.view === 'funds') renderFundsTable();
+}
+
+function renderUnifiedFavoritesStrip() {
+  const strip = $('unifiedFavoritesStrip');
+  if (!strip) return;
+  if (state.marketFilter !== 'fav') {
+    strip.classList.add('hidden');
+    return;
+  }
+  const bistFavs = (state.bist?.stocks || []).filter((s) => state.favorites.includes(s.id));
+  const fundFavs = (state.tefasFunds || []).filter((f) => state.favorites.includes(f.code));
+  if (!bistFavs.length && !fundFavs.length) {
+    strip.classList.remove('hidden');
+    strip.innerHTML = `<div class="inst-code" style="padding:4px 0">BIST hisselerini veya TEFAS fonlarını ☆ yıldızlayarak burada Altın & Döviz ile birlikte takip edebilirsin.</div>`;
+    return;
+  }
+  strip.classList.remove('hidden');
+  const cards = [
+    ...bistFavs.map(
+      (s) => `<button type="button" class="mini-btn" style="justify-content:space-between;display:flex;padding:10px 12px" data-u-bist="${escapeHtml(
+        s.id
+      )}"><span><strong>${escapeHtml(s.id)}</strong> <small>(BIST)</small></span><span class="mono ${
+        s.changePct >= 0 ? 'change-up' : 'change-down'
+      }">${formatTRY(s.price, 2)} (${formatPct(s.changePct)})</span></button>`
+    ),
+    ...fundFavs.map(
+      (f) => `<button type="button" class="mini-btn" style="justify-content:space-between;display:flex;padding:10px 12px" data-u-fund="${escapeHtml(
+        f.code
+      )}"><span><strong>${escapeHtml(f.code)}</strong> <small>(TEFAS)</small></span><span class="mono change-up">%${formatNumber(
+        f.return1m,
+        2
+      )}/ay</span></button>`
+    )
+  ].join('');
+  strip.innerHTML = `<div class="exec-kicker">BIST & TEFAS FAVORİLERİM</div><div class="fav-chips-grid">${cards}</div>`;
+}
+
+async function loadDailyDigestAndCalendar() {
+  try {
+    const res = await fetch('/api/calendar?limit=6', { cache: 'no-store' });
+    if (res.ok) state.calendar = await res.json();
+  } catch {
+    // ignore
+  }
+  renderDailyDigest();
+}
+
+function renderDailyDigest() {
+  const sumEl = $('dailyDigestSummary');
+  const bodyEl = $('dailyDigestBody');
+  if (!sumEl || !bodyEl) return;
+
+  const stocks = state.bist?.stocks || [];
+  const topStock = [...stocks].sort((a, b) => (b.changePct || 0) - (a.changePct || 0))[0];
+  const nextEv = state.calendar?.nextCritical;
+
+  sumEl.innerHTML = `
+    <span class="tag gold">Günün Özeti</span>
+    ${
+      topStock
+        ? `<span class="tag up mono">BIST Lider: ${escapeHtml(topStock.id)} ${formatPct(topStock.changePct)}</span>`
+        : ''
+    }
+    ${
+      nextEv
+        ? `<span class="tag mono">${escapeHtml(nextEv.title)} • ${escapeHtml(nextEv.countdownLabel)}</span>`
+        : '<span class="inst-code">Ekonomik Takvim & Liderler</span>'
+    }
+  `;
+
+  const events = state.calendar?.events || [];
+  const eventsHtml = events
+    .map(
+      (ev) => `<div class="cal-item">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+          <span class="tag ${ev.region === 'TR' ? 'gold' : 'up'}">${escapeHtml(ev.region)} • ${escapeHtml(ev.date)} ${escapeHtml(ev.time)}</span>
+          <strong class="mono" style="font-size:0.76rem;color:var(--gold,#ebc85b)">${escapeHtml(ev.countdownLabel)}</strong>
+        </div>
+        <div style="font-weight:700;font-size:0.86rem;margin-top:4px">${escapeHtml(ev.title)}</div>
+        <div class="inst-code" style="margin-top:2px">${escapeHtml(ev.effect)}</div>
+      </div>`
+    )
+    .join('');
+
+  bodyEl.innerHTML = `
+    <div style="margin-top:10px">
+      <div class="exec-kicker">KRİTİK EKONOMİK TAKVİM (TCMB • TÜİK • FED • ABD)</div>
+      <div class="cal-grid">${eventsHtml || '<div class="inst-code">Yaklaşan kritik veri bulunamadı.</div>'}</div>
+    </div>
+  `;
+}
+
+function openGlobalSearch() {
+  const backdrop = $('globalSearchBackdrop');
+  if (!backdrop) return;
+  if (!state.tefasLoaded) {
+    loadTefasFunds().then(() => renderGlobalSearchResults($('globalSearchInput')?.value || ''));
+  }
+  backdrop.classList.add('open');
+  backdrop.setAttribute('aria-hidden', 'false');
+  renderGlobalSearchResults($('globalSearchInput')?.value || '');
+  setTimeout(() => $('globalSearchInput')?.focus(), 60);
+}
+
+function closeGlobalSearch() {
+  const backdrop = $('globalSearchBackdrop');
+  if (!backdrop) return;
+  backdrop.classList.remove('open');
+  backdrop.setAttribute('aria-hidden', 'true');
+}
+
+function renderGlobalSearchResults(rawQuery) {
+  const box = $('globalSearchResults');
+  if (!box) return;
+  const qNorm = normalizeTr(rawQuery);
+  const results = [];
+
+  // 1. Gold & FX
+  for (const q of state.quotes || []) {
+    const hay = normalizeTr(`${q.id} ${q.name} ${q.shortName} altin doviz dolar euro`);
+    if (!qNorm || hay.includes(qNorm)) {
+      results.push({
+        type: 'market',
+        code: q.id,
+        name: q.name,
+        badge: q.category === 'fx' ? 'Döviz' : 'Altın',
+        priceText: formatCurrency(q.sell, q.currency, q.decimals),
+        subText: formatPct(q.changePct),
+        tone: q.changePct >= 0 ? 'change-up' : 'change-down'
+      });
+    }
+  }
+
+  // 2. BIST 50+ (using Turkish fuzzy matcher)
+  const bistMatches = qNorm ? matchBistStocks(state.bist?.stocks || [], rawQuery).slice(0, 8) : (state.bist?.stocks || []).slice(0, 4);
+  for (const s of bistMatches) {
+    results.push({
+      type: 'bist',
+      code: s.id,
+      name: s.name,
+      badge: `BIST • ${s.sector}`,
+      priceText: formatTRY(s.price, 2),
+      subText: formatPct(s.changePct),
+      tone: s.changePct >= 0 ? 'change-up' : 'change-down'
+    });
+  }
+
+  // 3. TEFAS Funds
+  for (const f of state.tefasFunds || []) {
+    const hay = normalizeTr(`${f.code} ${f.name} ${f.categoryLabel} fon tefas para piyasasi ppf katilim`);
+    if (!qNorm || hay.includes(qNorm)) {
+      results.push({
+        type: 'fund',
+        code: f.code,
+        name: f.name,
+        badge: `TEFAS • ${f.valorTag}`,
+        priceText: `${formatNumber(f.unitPrice, 4)} ₺`,
+        subText: `%${formatNumber(f.return1m, 2)} / ay`,
+        tone: 'change-up'
+      });
+    }
+  }
+
+  const sliced = results.slice(0, 14);
+  if (!sliced.length) {
+    box.innerHTML = `<div class="empty-state" style="padding:18px">"${escapeHtml(rawQuery)}" için sonuç bulunamadı.</div>`;
+    return;
+  }
+
+  box.innerHTML = sliced
+    .map(
+      (r) => `<button type="button" class="bist-search-item" data-gs-type="${r.type}" data-gs-code="${escapeHtml(r.code)}">
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <strong class="mono">${escapeHtml(r.code)}</strong>
+            <span class="tag">${escapeHtml(r.badge)}</span>
+          </div>
+          <div class="inst-code">${escapeHtml(r.name)}</div>
+        </div>
+        <div style="text-align:right;flex-shrink:0">
+          <div class="mono" style="font-weight:700">${escapeHtml(r.priceText)}</div>
+          <div class="mono ${r.tone}" style="font-size:0.76rem;font-weight:700">${escapeHtml(r.subText)}</div>
+        </div>
+      </button>`
+    )
+    .join('');
+}
+
+function exportPortfolioBackupJson() {
+  const payload = {
+    app: 'piyasa-radar-pwa',
+    exportedAt: new Date().toISOString(),
+    portfolioTx: state.portfolioTx,
+    alerts: state.alerts,
+    favorites: state.favorites,
+    pfGoalTry: state.pfGoalTry
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `piyasa-radar-yedek-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast('Portföy, favoriler ve alarmlar JSON olarak yedeklendi.', 'up');
+}
+
+function importPortfolioBackupJson(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(String(reader.result || '{}'));
+      if (Array.isArray(data.portfolioTx)) {
+        state.portfolioTx = data.portfolioTx;
+        saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
+      }
+      if (Array.isArray(data.alerts)) {
+        state.alerts = data.alerts;
+        saveJson(STORAGE_KEYS.alerts, state.alerts);
+      }
+      if (Array.isArray(data.favorites)) {
+        state.favorites = data.favorites;
+        saveJson(STORAGE_KEYS.favorites, state.favorites);
+      }
+      if (Number.isFinite(Number(data.pfGoalTry)) && Number(data.pfGoalTry) > 0) {
+        state.pfGoalTry = Number(data.pfGoalTry);
+        saveJson(STORAGE_KEYS.portfolioGoal, state.pfGoalTry);
+      }
+      renderPortfolio();
+      updateAlertsBadge();
+      showToast('JSON yedeği başarıyla geri yüklendi!', 'up');
+    } catch {
+      showToast('Geçersiz yedek dosyası.', 'down');
+    }
+  };
+  reader.readAsText(file);
 }
 
 function boot() {
@@ -4149,6 +4564,7 @@ function boot() {
   initIosInstallHint();
   updateVipButtons();
   updateAlertsBadge();
+  loadDailyDigestAndCalendar();
 
   mainChart = new RadarChart($('mainChartCanvas'), $('mainChartTooltip'));
   bistChart = new RadarChart($('bistChartCanvas'), $('bistChartTooltip'));

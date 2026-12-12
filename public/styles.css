@@ -3393,3 +3393,81 @@ select,
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* =========================================================================
+   Daily Digest + Economic Calendar, Global Search & Unified Favorites Styles
+   ========================================================================= */
+.digest-card {
+  padding: 0;
+  overflow: hidden;
+  border-color: rgba(212, 175, 55, 0.28);
+}
+
+.digest-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  text-align: left;
+  font: inherit;
+}
+
+.digest-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.digest-body {
+  padding: 0 14px 14px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.digest-body.hidden,
+#unifiedFavoritesStrip.hidden {
+  display: none;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.cal-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+}
+
+.global-search-sheet {
+  width: min(600px, 100%);
+  max-height: min(82vh, 660px);
+}
+
+.pf-goal-card {
+  padding: 12px 14px;
+}
+
+.fav-chips-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (max-width: 600px) {
+  .cal-grid {
+    grid-template-columns: 1fr;
+  }
+}

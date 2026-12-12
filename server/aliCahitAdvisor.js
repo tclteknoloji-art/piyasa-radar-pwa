@@ -1,6 +1,7 @@
 import { BIST_SYMBOLS, INSTRUMENT_BY_ID } from './config.js';
 import { computeBankSpreads } from './banksFeed.js';
 import { TefasFeed, recommendBestLiquidFunds } from './tefasFeed.js';
+import { getUpcomingEconomicEvents } from './economicCalendar.js';
 
 const NEWS_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min
 
@@ -1462,6 +1463,13 @@ export class AliCahitAdvisor {
       );
     }
 
+    const calendar = getUpcomingEconomicEvents({ limit: 3 });
+    if (calendar.nextCritical && calendar.nextCritical.daysLeft <= 7) {
+      paragraphs.push(
+        `KRİTİK TAKVİM UYARISI: ${calendar.nextCritical.title} (${calendar.nextCritical.date} ${calendar.nextCritical.time}) için ${calendar.nextCritical.countdownLabel}. Bu tür kritik veri/faiz günleri öncesi tek seferde tüm parayla işlem yapmak yerine kademeli hareket etmek daha güvenlidir.`
+      );
+    }
+
     return {
       advisor: {
         name: 'Ali Cahit',
@@ -1487,6 +1495,7 @@ export class AliCahitAdvisor {
       windows,
       comparison,
       fundRecommendation,
+      upcomingCalendar: calendar,
       depositPresets: DEPOSIT_DEFAULTS.bankPresets,
       buyPlan: {
         step1: { pct: 35, price: Number(tech.current.toFixed(decimals)), label: '1. Kademe (Mevcut Seviye / İlk Giriş)' },

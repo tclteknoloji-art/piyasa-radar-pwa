@@ -1745,6 +1745,46 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="Turkish-fuzzy search ('turk hava'->THYAO, 'tupras'->TUPRS) pops directly under input and opens 3D drawer",
         )
 
+        # 6f. Global Search Modal + Daily Digest Calendar + Portfolio USD/Gold Real Return Switcher
+        navigate_to_view(page, "markets")
+        page.click("#dailyDigestToggle")
+        page.wait_for_selector("#dailyDigestBody:not(.hidden) .cal-item", timeout=6000)
+        cal_count = page.locator("#dailyDigestBody .cal-item").count()
+
+        page.click("#globalSearchBtn")
+        page.wait_for_selector("#globalSearchBackdrop.open", timeout=5000)
+        page.fill("#globalSearchInput", "tupras")
+        page.wait_for_selector('#globalSearchResults [data-gs-code="TUPRS"]', timeout=5000)
+        page.click("#globalSearchCloseBtn")
+
+        navigate_to_view(page, "portfolio")
+        page.click("#loadSamplePortfolioBtn")
+        page.wait_for_timeout(150)
+        page.click('#pfCurrencyGroup [data-pf-cur="USD"]')
+        page.wait_for_timeout(100)
+        usd_val = page.locator("#pfTotalValue").inner_text()
+        page.click('#pfCurrencyGroup [data-pf-cur="GOLD"]')
+        page.wait_for_timeout(100)
+        gold_val = page.locator("#pfTotalValue").inner_text()
+        goal_txt = page.locator("#pfGoalLabel").inner_text()
+
+        sprint5_ok = (
+            cal_count >= 4
+            and ("$" in usd_val)
+            and ("gr" in gold_val)
+            and ("Hedef:" in goal_txt)
+        )
+        state.record(
+            "e2e",
+            "global_search_calendar_and_portfolio_usd_gold",
+            sprint5_ok,
+            viewport="390x844",
+            view="portfolio",
+            selector="#globalSearchModal, #dailyDigestCard, #pfCurrencyGroup, #pfGoalCard",
+            actual=f"calCount={cal_count}, usdVal={usd_val}, goldVal={gold_val}, goal={goal_txt}",
+            expected="Calendar >=4 events, Global Search finds TUPRS, Portfolio switches to $ and gr Altın with Goal bar",
+        )
+
         # 7. Chart touch interaction (touchstart on #mainChartCanvas) shows tooltip
         navigate_to_view(page, "markets")
         page.wait_for_timeout(300)

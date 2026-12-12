@@ -88,6 +88,12 @@
         </nav>
 
         <div class="topbar-actions">
+          <button class="icon-btn" id="globalSearchBtn" title="Evrensel Arama (Altın, Döviz, BIST, TEFAS)" aria-label="Evrensel Arama">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </button>
           <button class="icon-btn" id="installPwaBtn" style="display: none" title="Uygulamayı Yükle">
             <span>Yükle</span>
           </button>
@@ -248,6 +254,18 @@
           </div>
         </div>
 
+        <!-- Sabah / Günün 10 Sn Özeti + Kritik Ekonomik Takvim -->
+        <div class="card digest-card" id="dailyDigestCard" style="margin-top: 14px">
+          <button type="button" class="digest-toggle" id="dailyDigestToggle" aria-expanded="false">
+            <div class="digest-pills" id="dailyDigestSummary">
+              <span class="tag gold">Günün Özeti</span>
+              <span class="inst-code">TCMB / Fed takvimi ve piyasa liderleri yükleniyor...</span>
+            </div>
+            <span class="fund-3d-chevron" id="dailyDigestChevron">▾</span>
+          </button>
+          <div class="digest-body hidden" id="dailyDigestBody"></div>
+        </div>
+
         <div class="section-head" style="margin-top: 16px">
           <div>
             <h2 class="section-title">Canlı Altın & Döviz Piyasası</h2>
@@ -262,6 +280,9 @@
             <button class="chip" data-filter="fav" aria-pressed="false">★ Favoriler</button>
           </div>
         </div>
+
+        <!-- Unified BIST & TEFAS Favorites Watchlist Strip (shown when ★ Favoriler active) -->
+        <div id="unifiedFavoritesStrip" class="card hidden" style="margin-bottom: 14px"></div>
 
         <div class="markets-layout">
           <!-- Live Quotes Table -->
@@ -480,11 +501,31 @@
               Aldığın tarihi seç — o günkü fiyatı otomatik getirsin; aldığından bu yana her varlıkta net kâr/zararını canlı gör
             </p>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+            <div class="chip-group" id="pfCurrencyGroup" aria-label="Portföy gösterim birimi">
+              <button type="button" class="chip active" data-pf-cur="TRY" aria-pressed="true">₺ TL</button>
+              <button type="button" class="chip" data-pf-cur="USD" aria-pressed="false">$ Dolar</button>
+              <button type="button" class="chip" data-pf-cur="GOLD" aria-pressed="false">gr Altın</button>
+            </div>
             <button class="btn btn-primary" id="pfRunAiXrayBtn">Ali Cahit Portföy Röntgeni (YZ)</button>
-            <button class="btn" id="loadSamplePortfolioBtn">Örnek Sepet Yükle</button>
-            <button class="btn" id="exportPortfolioCsvBtn">CSV Dışa Aktar</button>
+            <button class="btn" id="loadSamplePortfolioBtn">Örnek Sepet</button>
+            <button class="btn" id="exportPortfolioCsvBtn">CSV</button>
+            <button class="btn" id="pfBackupJsonBtn" title="Portföy ve alarmları JSON olarak yedekle">Yedek Al</button>
+            <button class="btn" id="pfRestoreJsonBtn" title="JSON yedeğini geri yükle">Yedek Yükle</button>
+            <input type="file" id="pfRestoreJsonInput" accept="application/json,.json" style="display: none" />
           </div>
+        </div>
+
+        <!-- Portfolio Goal Progress Card -->
+        <div class="card pf-goal-card" id="pfGoalCard" style="margin-bottom: 14px">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px">
+            <div>
+              <span class="exec-kicker">KİŞİSEL YATIRIM HEDEFİ</span>
+              <strong id="pfGoalLabel" class="mono" style="font-size: 0.92rem">Hedef: 500.000 ₺ • %0 tamamlandı</strong>
+            </div>
+            <button type="button" class="mini-btn" id="pfEditGoalBtn">Hedefi Düzenle</button>
+          </div>
+          <div class="exec-score-track"><div class="exec-score-fill" id="pfGoalFill" style="width: 0%"></div></div>
         </div>
 
         <div class="kpi-grid" id="portfolioKpis">
@@ -1214,10 +1255,35 @@
               </div>
               <div class="inst-code" id="bistDrawerName" style="margin-top: 2px">Türk Hava Yolları</div>
             </div>
-            <button type="button" class="icon-btn" id="bistDrawerCloseBtn" aria-label="Detay ekranını kapat">✕</button>
+            <div style="display: flex; align-items: center; gap: 6px">
+              <button type="button" class="icon-btn" id="bistDrawerFavBtn" title="Favorilere Ekle/Çıkar" aria-label="Hisseyi favorilere ekle">☆</button>
+              <button type="button" class="icon-btn" id="bistDrawerCloseBtn" aria-label="Detay ekranını kapat">✕</button>
+            </div>
           </div>
           <div id="bistDrawerBody" class="drawer-3d-body">
             <div class="empty-state">Canlı hisse verileri ve kademeler yükleniyor...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3D Global Universal Search Modal (Altın + Döviz + 50 BIST + 18 TEFAS) -->
+      <div class="drawer-3d-backdrop" id="globalSearchBackdrop" aria-hidden="true">
+        <div class="drawer-3d-sheet global-search-sheet" id="globalSearchModal" role="dialog" aria-modal="true" aria-label="Evrensel Arama">
+          <div class="drawer-3d-head">
+            <div style="flex: 1; min-width: 0">
+              <input
+                type="search"
+                id="globalSearchInput"
+                class="input-control"
+                placeholder="Altın, Döviz, BIST hissesi veya TEFAS fonu ara... (Örn: Gram, THY, PRY, Koç)"
+                aria-label="Tüm piyasalarda ara"
+                autocomplete="off"
+              />
+            </div>
+            <button type="button" class="icon-btn" id="globalSearchCloseBtn" aria-label="Aramayı kapat">✕</button>
+          </div>
+          <div id="globalSearchResults" class="drawer-3d-body" style="gap: 8px">
+            <div class="empty-state" style="padding: 18px">Aramak istediğin varlığı yaz (Altın, USD, THYAO, Tüpraş, PRY...)</div>
           </div>
         </div>
       </div>
