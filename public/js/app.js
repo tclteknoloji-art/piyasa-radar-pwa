@@ -777,13 +777,19 @@ function createMarketRow(q) {
   convBtn.dataset.sym = q.id;
   convBtn.title = 'Çevir';
   convBtn.textContent = 'Çevir';
+  const pfBtn = document.createElement('button');
+  pfBtn.className = 'mini-btn';
+  pfBtn.dataset.act = 'portfolio';
+  pfBtn.dataset.sym = q.id;
+  pfBtn.title = 'Sepete Ekle';
+  pfBtn.textContent = '+Sepet';
   const alertBtn = document.createElement('button');
   alertBtn.className = 'mini-btn';
   alertBtn.dataset.act = 'alert';
   alertBtn.dataset.sym = q.id;
   alertBtn.title = 'Alarm Kur';
   alertBtn.textContent = '🔔';
-  actionsDiv.append(convBtn, alertBtn);
+  actionsDiv.append(convBtn, pfBtn, alertBtn);
   tdAct.appendChild(actionsDiv);
 
   tr.append(tdInst, buyEl, sellEl, tdSpread, chgEl, tdAct);
@@ -1385,33 +1391,35 @@ function renderPortfolio() {
 }
 
 function loadSamplePortfolio() {
-  const g24 = getUnitTryPrice('GRAM24', state.quotesMap, 'sell') || 6200;
-  const cey = getUnitTryPrice('CEYREK', state.quotesMap, 'sell') || 10100;
-  const usd = getUnitTryPrice('USDTRY', state.quotesMap, 'sell') || 51.2;
-  const eur = getUnitTryPrice('EURTRY', state.quotesMap, 'sell') || 55.1;
+  const allMap = getAllPortfolioQuotesMap();
+  const g24 = getUnitTryPrice('GRAM24', allMap, 'sell') || 6200;
+  const usd = getUnitTryPrice('USDTRY', allMap, 'sell') || 51.2;
+  const thyao = getUnitTryPrice('THYAO', allMap, 'sell') || 324.5;
+  const pry = getUnitTryPrice('PRY', allMap, 'sell') || 1.8426;
 
   state.portfolioTx = [
-    { id: 's1', asset: 'GRAM24', side: 'buy', qty: 10, unitPrice: Number((g24 * 0.91).toFixed(2)), date: '2026-08-14', includeBsmv: true },
-    { id: 's2', asset: 'GRAM24', side: 'buy', qty: 6.5, unitPrice: Number((g24 * 0.96).toFixed(2)), date: '2026-10-03', includeBsmv: true },
-    { id: 's3', asset: 'CEYREK', side: 'buy', qty: 4, unitPrice: Number((cey * 0.93).toFixed(2)), date: '2026-09-20', includeBsmv: false },
-    { id: 's4', asset: 'USDTRY', side: 'buy', qty: 1200, unitPrice: Number((usd * 0.95).toFixed(4)), date: '2026-09-05', includeBsmv: true },
-    { id: 's5', asset: 'EURTRY', side: 'buy', qty: 650, unitPrice: Number((eur * 0.97).toFixed(4)), date: '2026-11-01', includeBsmv: true }
+    { id: 's1', asset: 'GRAM24', side: 'buy', qty: 12, unitPrice: Number((g24 * 0.89).toFixed(2)), date: '2026-07-14', includeBsmv: true },
+    { id: 's2', asset: 'GRAM24', side: 'buy', qty: 5, unitPrice: Number((g24 * 0.95).toFixed(2)), date: '2026-10-03', includeBsmv: true },
+    { id: 's3', asset: 'USDTRY', side: 'buy', qty: 1000, unitPrice: Number((usd * 0.94).toFixed(4)), date: '2026-08-20', includeBsmv: true },
+    { id: 's4', asset: 'THYAO', side: 'buy', qty: 120, unitPrice: Number((thyao * 0.91).toFixed(2)), date: '2026-09-05', includeBsmv: false },
+    { id: 's5', asset: 'PRY', side: 'buy', qty: 20000, unitPrice: Number((pry * 0.965).toFixed(4)), date: '2026-11-10', includeBsmv: false }
   ];
   saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
   renderPortfolio();
-  showToast('Örnek ağırlıklı ortalama portföy yüklendi.', 'up');
+  showToast('Çoklu varlık örnek sepeti (Altın + Döviz + BIST + TEFAS) yüklendi.', 'up');
 }
 
 function exportPortfolioCsv() {
-  const { holdings } = calculatePortfolio(state.portfolioTx, state.quotesMap, state.pfValuationMode);
+  const { holdings } = calculatePortfolio(state.portfolioTx, getAllPortfolioQuotesMap(), state.pfValuationMode);
   if (holdings.length === 0) {
     showToast('Dışa aktarılacak portföy pozisyonu yok.', 'down');
     return;
   }
   const rows = [
-    ['Varlik', 'Miktar', 'Birim', 'Agirlikli_Ortalama_Maliyet_TL', 'Canli_Kur_TL', 'Guncel_Deger_TL', 'Kar_Zarar_TL', 'Kar_Zarar_Yuzde'],
+    ['Varlik', 'Ilk_Alim_Tarihi', 'Miktar', 'Birim', 'Agirlikli_Ortalama_Maliyet_TL', 'Canli_Fiyat_TL', 'Guncel_Deger_TL', 'Kar_Zarar_TL', 'Kar_Zarar_Yuzde'],
     ...holdings.map((h) => [
       h.name,
+      h.firstBuyDate || '',
       h.qty,
       h.unit,
       h.avgCost.toFixed(2),
@@ -2002,6 +2010,14 @@ function bindInteractions() {
         $('convToAsset').value = sym;
         recalculateConverter(true);
         switchView('converter');
+      } else if (btn.dataset.act === 'portfolio') {
+        switchView('portfolio');
+        setTimeout(() => {
+          populatePortfolioAssetSelect();
+          if ($('pfAsset')) $('pfAsset').value = sym;
+          syncPortfolioDefaultPrice();
+          $('pfQty')?.focus();
+        }, 80);
       } else if (btn.dataset.act === 'alert') {
         prefillAlertFor(sym);
         switchView('alerts');
