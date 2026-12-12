@@ -3106,3 +3106,264 @@ select,
   color: var(--text-secondary);
   text-align: center;
 }
+
+/* =========================================================================
+   Executive Investment Presentation Drawer Styles (Boardroom Clarity)
+   ========================================================================= */
+.exec-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(212, 175, 55, 0.1), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(212, 175, 55, 0.28);
+}
+
+.exec-kicker {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted, #94a3b8);
+  text-transform: uppercase;
+  margin-bottom: 3px;
+}
+
+.exec-price {
+  font-size: 1.85rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.exec-change-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.exec-score-badge {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(11, 14, 17, 0.55);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  text-align: right;
+}
+
+.exec-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+}
+
+.exec-tab {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 9px 6px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.exec-tab.active {
+  background: linear-gradient(145deg, #ebc85b, #b6891f);
+  color: #0b0e11;
+  box-shadow: 0 4px 12px rgba(212, 175, 55, 0.28);
+}
+
+.exec-pane {
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.exec-pane.active {
+  display: flex;
+  animation: fundSlideIn 0.2s ease;
+}
+
+.exec-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.exec-kpi-box {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+}
+
+.exec-kpi-box strong {
+  display: block;
+  font-size: 1.02rem;
+  font-weight: 800;
+}
+
+.exec-ranges-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+}
+
+.exec-range-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  margin-bottom: 7px;
+}
+
+.exec-range-track {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(234, 57, 67, 0.45), rgba(212, 175, 55, 0.55), rgba(22, 199, 132, 0.6));
+}
+
+.exec-range-dot {
+  position: absolute;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid #d4af37;
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.25);
+  transform: translate(-50%, -50%);
+}
+
+.exec-brief-note {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(212, 175, 55, 0.06);
+  border-left: 3px solid #d4af37;
+}
+
+.exec-brief-note p {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.exec-score-bar-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+}
+
+.exec-score-track {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.exec-score-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #d4af37, #16c784);
+}
+
+.exec-fund-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.exec-fund-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+}
+
+.exec-fund-card strong {
+  display: block;
+  font-size: 1.18rem;
+  font-weight: 800;
+  margin: 2px 0 4px;
+}
+
+.exec-depth-colhead {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.exec-depth-row {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 7px;
+  overflow: hidden;
+  margin-bottom: 4px;
+  font-size: 0.82rem;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.exec-depth-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+.exec-depth-fill.buy {
+  background: #16c784;
+}
+
+.exec-depth-fill.sell {
+  background: #ea3943;
+}
+
+.exec-action-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.exec-action-bar .btn {
+  flex: 1 1 110px;
+}
+
+@media (max-width: 520px) {
+  .exec-kpi-strip {
+    grid-template-columns: 1fr;
+  }
+  .exec-fund-grid {
+    grid-template-columns: 1fr;
+  }
+  .exec-score-badge {
+    width: 100%;
+    text-align: left;
+  }
+}

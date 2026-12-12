@@ -1658,8 +1658,14 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         page.wait_for_selector('#bistStocksTbody tr[data-bist-sym="THYAO"]', timeout=10000)
         bist_count = page.locator('#bistStocksTbody tr[data-bist-sym]').count()
         page.click('#bistStocksTbody tr[data-bist-sym="THYAO"]')
-        page.wait_for_selector("#bistDetailBackdrop.open .bist-depth-box", timeout=10000)
-        drawer_text = page.locator("#bistDetailDrawer").inner_text()
+        page.wait_for_selector("#bistDetailBackdrop.open .exec-ranges-card", timeout=10000)
+        overview_text = page.locator("#bistDetailDrawer").inner_text()
+        page.click('#bistExecTabs [data-exec-tab="fundamentals"]')
+        page.wait_for_timeout(120)
+        fund_tab_text = page.locator("#bistDetailDrawer").inner_text()
+        page.click('#bistExecTabs [data-exec-tab="depth"]')
+        page.wait_for_timeout(120)
+        depth_tab_text = page.locator("#bistDetailDrawer").inner_text()
         page.click("#bistDrawerCloseBtn")
         page.wait_for_timeout(200)
 
@@ -1678,7 +1684,9 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             ("GRAM ALTIN" in kicker_gold)
             and ("USD/TL" in kicker_usd)
             and bist_count >= 50
-            and ("F/K" in drawer_text and "Haftalık" in drawer_text and "ALIŞ KADEMESİ" in drawer_text)
+            and ("Haftalık Aralık" in overview_text and "YÖNETİCİ ÖZETİ" in overview_text)
+            and ("F/K" in fund_tab_text and "ÖZSERMAYE" in fund_tab_text)
+            and ("ALIŞ KADEMESİ" in depth_tab_text)
             and ("fiyatı getirildi" in date_hint)
             and ("Skoru:" in xray_text)
         )
@@ -1689,8 +1697,8 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             viewport="390x844",
             view="bist",
             selector="#karmaGaugeKicker, #bistDetailDrawer, #pfAiXrayCard",
-            actual=f"bistCount={bist_count}, kickerGold={kicker_gold}, drawerHasDepth={'ALIŞ KADEMESİ' in drawer_text}, xrayLen={len(xray_text)}",
-            expected="50+ BIST stocks, 3D detail drawer with F/K + weekly range + 5-level depth, date price fetch & AI X-Ray",
+            actual=f"bistCount={bist_count}, hasOverview={'YÖNETİCİ ÖZETİ' in overview_text}, hasFund={'F/K' in fund_tab_text}, hasDepth={'ALIŞ KADEMESİ' in depth_tab_text}",
+            expected="50+ BIST stocks, 3-tab Executive Investment Brief drawer, date price fetch & AI X-Ray",
         )
 
         # 6e. BIST Turkish diacritic-insensitive instant autocomplete dropdown right under input

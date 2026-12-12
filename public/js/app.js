@@ -3745,7 +3745,7 @@ async function openBistDetailDrawer(symbol) {
   if ($('bistDrawerSector')) $('bistDrawerSector').textContent = cached?.sector || 'BIST';
   if ($('bistDrawerName')) $('bistDrawerName').textContent = cached?.name || symbol;
   if ($('bistDrawerSource')) $('bistDrawerSource').textContent = 'Canlı Çekiliyor...';
-  bodyEl.innerHTML = `<div class="empty-state" style="padding:20px">Canlı fiyat, haftalık aralık ve 5 kademe alım/satım adetleri yükleniyor...</div>`;
+  bodyEl.innerHTML = `<div class="empty-state" style="padding:28px">Yatırım özeti, fiyat aralıkları ve temel karne hazırlanıyor...</div>`;
   backdrop.classList.add('open');
   backdrop.setAttribute('aria-hidden', 'false');
 
@@ -3753,7 +3753,8 @@ async function openBistDetailDrawer(symbol) {
     const res = await fetch(`/api/bist/detail/${encodeURIComponent(symbol)}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d = await res.json();
-    const cls = d.changePct >= 0 ? 'change-up' : 'change-down';
+    const isUp = d.changePct >= 0;
+    const cls = isUp ? 'change-up' : 'change-down';
     const f = d.fundamentals || {};
     const ob = d.orderBook;
 
@@ -3761,94 +3762,233 @@ async function openBistDetailDrawer(symbol) {
       $('bistDrawerSource').textContent = d.source === 'yahoo-live' ? 'BIST Canlı' : 'BIST Anlık';
     }
 
+    const calcPos = (val, lo, hi) => {
+      const span = Math.max(0.0001, (hi || val) - (lo || val));
+      return Math.max(4, Math.min(96, ((val - (lo || val)) / span) * 100)).toFixed(0);
+    };
+    const dayPos = calcPos(d.price, d.low, d.high);
+    const weekPos = calcPos(d.price, d.weekLow || d.low, d.weekHigh || d.high);
+    const y52Pos = calcPos(d.price, d.low52w || d.low, d.high52w || d.high);
+
+    const scoreNum = Number(f.score || 4.0);
+    const scorePct = Math.max(10, Math.min(100, (scoreNum / 5) * 100)).toFixed(0);
+    const scoreVerdict = scoreNum >= 4.5 ? 'Güçlü Temel Görünüm' : scoreNum >= 4.0 ? 'Dengeli / Sağlam' : 'İzleme Bölgesi';
+
+    const execSummary = f.fk
+      ? `${d.name}, 52 haftalık fiyat bandının %${y52Pos}'inde işlem görüyor. ${formatNumber(f.fk, 1)}x F/K, %${formatNumber(
+          f.roe,
+          1
+        )} özsermaye kârlılığı ve %${formatNumber(f.temettu, 1)} temettü verimiyle "${scoreVerdict}" profilinde.`
+      : `${d.name}, gün içi ${formatTRY(d.low, 2)} – ${formatTRY(d.high, 2)} bandında işlem görüyor.`;
+
+    const maxBidQty = Math.max(1, ...(ob?.bids || []).map((b) => b.qty));
+    const maxAskQty = Math.max(1, ...(ob?.asks || []).map((a) => a.qty));
+
     const bidsHtml = (ob?.bids || [])
-      .map(
-        (b) => `<div class="depth-row">
-          <span class="mono change-up" style="font-weight:700">${formatTRY(b.price, 2)}</span>
-          <span class="mono">${formatNumber(b.qty, 0)} adet</span>
-        </div>`
-      )
+      .map((b) => {
+        const w = Math.max(12, Math.round((b.qty / maxBidQty) * 100));
+        return `<div class="exec-depth-row">
+          <span class="exec-depth-fill buy" style="width:${w}%"></span>
+          <span class="mono change-up" style="font-weight:700;position:relative">${formatTRY(b.price, 2)}</span>
+          <span class="mono" style="position:relative;font-weight:600">${formatNumber(b.qty, 0)}</span>
+        </div>`;
+      })
       .join('');
     const asksHtml = (ob?.asks || [])
-      .map(
-        (a) => `<div class="depth-row">
-          <span class="mono change-down" style="font-weight:700">${formatTRY(a.price, 2)}</span>
-          <span class="mono">${formatNumber(a.qty, 0)} adet</span>
-        </div>`
-      )
+      .map((a) => {
+        const w = Math.max(12, Math.round((a.qty / maxAskQty) * 100));
+        return `<div class="exec-depth-row">
+          <span class="exec-depth-fill sell" style="width:${w}%"></span>
+          <span class="mono change-down" style="font-weight:700;position:relative">${formatTRY(a.price, 2)}</span>
+          <span class="mono" style="position:relative;font-weight:600">${formatNumber(a.qty, 0)}</span>
+        </div>`;
+      })
       .join('');
 
     bodyEl.innerHTML = `
-      <div class="bist-detail-hero">
+      <!-- Executive Hero Banner -->
+      <div class="exec-hero">
         <div>
-          <span class="inst-code">Canlı Hisse Fiyatı</span>
-          <div class="mono" style="font-size:1.65rem;font-weight:800;line-height:1.15">${formatTRY(d.price, 2)}</div>
+          <div class="exec-kicker">CANLI BIST FİYATI</div>
+          <div class="exec-price mono">${formatTRY(d.price, 2)}</div>
+          <div class="exec-change-line">
+            <span class="tag ${isUp ? 'up' : 'down'} mono">${formatPct(d.changePct)}</span>
+            <span class="mono ${cls}" style="font-size:0.84rem;font-weight:600">${d.change >= 0 ? '+' : ''}${formatTRY(d.change, 2)}</span>
+          </div>
         </div>
-        <div style="text-align:right">
-          <span class="tag ${d.changePct >= 0 ? 'up' : 'down'} mono" style="font-size:0.9rem">${formatPct(d.changePct)}</span>
-          <div class="inst-code mono ${cls}" style="margin-top:4px">${d.change >= 0 ? '+' : ''}${formatTRY(d.change, 2)} (Önceki: ${formatTRY(d.prevClose, 2)})</div>
+        ${
+          f.score
+            ? `<div class="exec-score-badge">
+                <div class="exec-kicker">YATIRIM KARNESİ</div>
+                <div class="mono" style="font-size:1.25rem;font-weight:800;color:var(--gold,#ebc85b)">${formatNumber(scoreNum, 1)} <span style="font-size:0.78rem;opacity:0.7">/ 5</span></div>
+                <div class="inst-code">${escapeHtml(scoreVerdict)}</div>
+              </div>`
+            : ''
+        }
+      </div>
+
+      <!-- Clean 3-Tab Executive Switcher -->
+      <div class="exec-tabs" id="bistExecTabs" role="tablist">
+        <button type="button" class="exec-tab active" data-exec-tab="overview" role="tab" aria-selected="true">Özet & Aralıklar</button>
+        <button type="button" class="exec-tab" data-exec-tab="fundamentals" role="tab" aria-selected="false">Temel Karne</button>
+        <button type="button" class="exec-tab" data-exec-tab="depth" role="tab" aria-selected="false">Alım / Satım Derinlik</button>
+      </div>
+
+      <!-- TAB 1: Executive Overview & Visual Price Ranges -->
+      <div class="exec-pane active" data-exec-pane="overview">
+        <div class="exec-kpi-strip">
+          <div class="exec-kpi-box">
+            <span class="exec-kicker">ÖNCEKİ KAPANIŞ</span>
+            <strong class="mono">${formatTRY(d.prevClose, 2)}</strong>
+          </div>
+          <div class="exec-kpi-box">
+            <span class="exec-kicker">GÜN AÇILIŞ</span>
+            <strong class="mono">${formatTRY(d.open || d.prevClose, 2)}</strong>
+          </div>
+          <div class="exec-kpi-box">
+            <span class="exec-kicker">İŞLEM HACMİ</span>
+            <strong class="mono">${formatCompactVolume(d.turnoverTry || 0)} ₺</strong>
+            <span class="inst-code mono">${formatCompactVolume(d.volume)} adet</span>
+          </div>
+        </div>
+
+        <div class="exec-ranges-card">
+          <div class="exec-range-item">
+            <div class="exec-range-head">
+              <span>Gün İçi Aralık</span>
+              <span class="mono">${formatTRY(d.low, 2)} — ${formatTRY(d.high, 2)}</span>
+            </div>
+            <div class="exec-range-track"><span class="exec-range-dot" style="left:${dayPos}%"></span></div>
+          </div>
+
+          <div class="exec-range-item">
+            <div class="exec-range-head">
+              <span>Haftalık Aralık (5 İş Günü)</span>
+              <span class="mono">${formatTRY(d.weekLow || d.low, 2)} — ${formatTRY(d.weekHigh || d.high, 2)}</span>
+            </div>
+            <div class="exec-range-track"><span class="exec-range-dot" style="left:${weekPos}%"></span></div>
+          </div>
+
+          <div class="exec-range-item">
+            <div class="exec-range-head">
+              <span>52 Haftalık (1 Yıl) Dip – Zirve</span>
+              <span class="mono">${formatTRY(d.low52w || d.low, 2)} — ${formatTRY(d.high52w || d.high, 2)}</span>
+            </div>
+            <div class="exec-range-track"><span class="exec-range-dot" style="left:${y52Pos}%"></span></div>
+          </div>
+        </div>
+
+        <div class="exec-brief-note">
+          <span class="exec-kicker" style="color:var(--gold,#ebc85b)">YÖNETİCİ ÖZETİ</span>
+          <p>${escapeHtml(execSummary)}</p>
         </div>
       </div>
 
-      <div>
-        <div class="kpi-label" style="margin-bottom:6px">Fiyat Aralıkları & Hacim</div>
-        <div class="bist-detail-grid">
-          <div class="level-box"><span>Önceki Kapanış</span><strong class="mono">${formatTRY(d.prevClose, 2)}</strong></div>
-          <div class="level-box"><span>Gün Açılış</span><strong class="mono">${formatTRY(d.open || d.prevClose, 2)}</strong></div>
-          <div class="level-box"><span>Gün Düşük / Yüksek</span><strong class="mono">${formatNumber(d.low, 2)} - ${formatNumber(d.high, 2)}</strong></div>
-          <div class="level-box"><span>Haftalık Düşük / Yüksek</span><strong class="mono">${formatNumber(d.weekLow || d.low, 2)} - ${formatNumber(d.weekHigh || d.high, 2)}</strong></div>
-          <div class="level-box"><span>52H Dip / Zirve</span><strong class="mono">${formatNumber(d.low52w || d.low, 2)} - ${formatNumber(d.high52w || d.high, 2)}</strong></div>
-          <div class="level-box"><span>İşlem Adedi / Hacim</span><strong class="mono">${formatCompactVolume(d.volume)} • ${formatCompactVolume(d.turnoverTry || 0)} ₺</strong></div>
-        </div>
+      <!-- TAB 2: Executive Fundamental Scorecard -->
+      <div class="exec-pane" data-exec-pane="fundamentals">
+        ${
+          f.fk
+            ? `<div class="exec-score-bar-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                  <span class="exec-kicker">TEMEL SAĞLIK SKORU</span>
+                  <strong class="mono change-up">${formatNumber(scoreNum, 1)} / 5,0 • ${escapeHtml(scoreVerdict)}</strong>
+                </div>
+                <div class="exec-score-track"><div class="exec-score-fill" style="width:${scorePct}%"></div></div>
+              </div>
+              <div class="exec-fund-grid">
+                <div class="exec-fund-card">
+                  <span class="exec-kicker">F/K (FİYAT / KAZANÇ)</span>
+                  <strong class="mono">${formatNumber(f.fk, 1)}x</strong>
+                  <span class="inst-code">Yıllık kârına göre değerleme çarpanı</span>
+                </div>
+                <div class="exec-fund-card">
+                  <span class="exec-kicker">PD / DD</span>
+                  <strong class="mono">${formatNumber(f.pddd, 2)}x</strong>
+                  <span class="inst-code">Defter değerine göre piyasa fiyatı</span>
+                </div>
+                <div class="exec-fund-card">
+                  <span class="exec-kicker">ÖZSERMAYE KÂRLILIĞI (ROE)</span>
+                  <strong class="mono change-up">%${formatNumber(f.roe, 1)}</strong>
+                  <span class="inst-code">Şirketin özsermaye üretim gücü</span>
+                </div>
+                <div class="exec-fund-card">
+                  <span class="exec-kicker">TEMETTÜ VERİMİ</span>
+                  <strong class="mono">%${formatNumber(f.temettu, 1)}</strong>
+                  <span class="inst-code">Yıllık nakit kâr payı getirisi</span>
+                </div>
+                <div class="exec-fund-card">
+                  <span class="exec-kicker">PİYASA DEĞERİ</span>
+                  <strong class="mono">${formatNumber(f.mcapBn || 0, 0)} Milyar ₺</strong>
+                  <span class="inst-code">Toplam borsa büyüklüğü</span>
+                </div>
+                <div class="exec-fund-card">
+                  <span class="exec-kicker">GÜNLÜK LİKİDİTE</span>
+                  <strong class="mono">${formatCompactVolume(d.turnoverTry || 0)} ₺</strong>
+                  <span class="inst-code">${formatCompactVolume(d.volume)} adet el değiştirdi</span>
+                </div>
+              </div>`
+            : `<div class="empty-state">Bu enstrüman için temel bilanço çarpanı bulunmuyor.</div>`
+        }
       </div>
 
-      ${
-        f.fk
-          ? `<div>
-              <div class="kpi-label" style="margin-bottom:6px">Temel Analiz Karnesi (Fintables Tarzı)</div>
-              <div class="bist-detail-grid">
-                <div class="level-box"><span>F/K Oranı</span><strong class="mono">${formatNumber(f.fk, 1)}x</strong></div>
-                <div class="level-box"><span>PD / DD</span><strong class="mono">${formatNumber(f.pddd, 2)}x</strong></div>
-                <div class="level-box"><span>Özsermaye (ROE)</span><strong class="mono change-up">%${formatNumber(f.roe, 1)}</strong></div>
-                <div class="level-box"><span>Temettü Verimi</span><strong class="mono">%${formatNumber(f.temettu, 1)}</strong></div>
-                <div class="level-box"><span>Piyasa Değeri</span><strong class="mono">${formatNumber(f.mcapBn || 0, 0)} Mlr ₺</strong></div>
-                <div class="level-box" style="border-color:rgba(212,175,55,0.4)"><span>Temel Skor</span><strong class="mono change-up">${formatNumber(f.score, 1)} / 5</strong></div>
-              </div>
-            </div>`
-          : ''
-      }
-
-      ${
-        ob
-          ? `<div class="bist-depth-box">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                <span class="kpi-label">Anlık 5 Kademe Alım / Satım Adetleri</span>
-                <span class="inst-code mono">Alıcı %${ob.buyPressurePct} • Satıcı %${ob.sellPressurePct}</span>
-              </div>
-              <div class="depth-pressure-bar">
-                <div class="depth-pressure-buy" style="width:${ob.buyPressurePct}%"></div>
-                <div class="depth-pressure-sell" style="width:${ob.sellPressurePct}%"></div>
-              </div>
-              <div class="depth-grid">
-                <div>
-                  <div class="inst-code" style="margin-bottom:4px;color:#16c784">ALIŞ KADEMESİ (${formatCompactVolume(ob.totalBidQty)} adet)</div>
-                  ${bidsHtml}
+      <!-- TAB 3: Live 5-Level Buy / Sell Order Book Depth -->
+      <div class="exec-pane" data-exec-pane="depth">
+        ${
+          ob
+            ? `<div class="bist-depth-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                  <span class="exec-kicker">ALICI / SATICI GÜÇ DENGESİ</span>
+                  <span class="mono" style="font-size:0.82rem;font-weight:700">
+                    <span class="change-up">Alıcı %${ob.buyPressurePct}</span> • <span class="change-down">Satıcı %${ob.sellPressurePct}</span>
+                  </span>
                 </div>
-                <div>
-                  <div class="inst-code" style="margin-bottom:4px;color:#ea3943">SATIŞ KADEMESİ (${formatCompactVolume(ob.totalAskQty)} adet)</div>
-                  ${asksHtml}
+                <div class="depth-pressure-bar">
+                  <div class="depth-pressure-buy" style="width:${ob.buyPressurePct}%"></div>
+                  <div class="depth-pressure-sell" style="width:${ob.sellPressurePct}%"></div>
                 </div>
-              </div>
-            </div>`
-          : ''
-      }
+                <div class="depth-grid" style="margin-top:12px">
+                  <div>
+                    <div class="exec-depth-colhead change-up">
+                      <span>ALIŞ KADEMESİ</span>
+                      <span class="mono">${formatCompactVolume(ob.totalBidQty)} adet</span>
+                    </div>
+                    ${bidsHtml}
+                  </div>
+                  <div>
+                    <div class="exec-depth-colhead change-down">
+                      <span>SATIŞ KADEMESİ</span>
+                      <span class="mono">${formatCompactVolume(ob.totalAskQty)} adet</span>
+                    </div>
+                    ${asksHtml}
+                  </div>
+                </div>
+              </div>`
+            : `<div class="empty-state">Kademe verisi yalnızca hisse senetleri için gösterilir.</div>`
+        }
+      </div>
 
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <!-- Sticky Executive Action Bar -->
+      <div class="exec-action-bar">
         <button type="button" class="btn btn-primary" id="bistDrawerAddPfBtn">+ Sepete Ekle</button>
-        <button type="button" class="btn" id="bistDrawerAskAiBtn">Ali Cahit'e Sor (5Y YZ) →</button>
-        <button type="button" class="btn" id="bistDrawerChartBtn">Grafiği Gör ↓</button>
+        <button type="button" class="btn" id="bistDrawerAskAiBtn">Ali Cahit YZ →</button>
+        <button type="button" class="btn" id="bistDrawerChartBtn">Grafik ↓</button>
       </div>
     `;
+
+    // Wire clean 3-tab switching
+    $('bistExecTabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-exec-tab]');
+      if (!btn) return;
+      const target = btn.dataset.execTab;
+      bodyEl.querySelectorAll('[data-exec-tab]').forEach((b) => {
+        const on = b.dataset.execTab === target;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      bodyEl.querySelectorAll('[data-exec-pane]').forEach((p) => {
+        p.classList.toggle('active', p.dataset.execPane === target);
+      });
+    });
 
     $('bistDrawerAddPfBtn')?.addEventListener('click', () => {
       closeBistDetailDrawer();
