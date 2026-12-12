@@ -753,25 +753,28 @@ test('Economic Calendar API (/api/calendar) returns upcoming TCMB/TÜİK/Fed eve
   }
 });
 
-test('simulateCapitalPlan produces valid tier-aware allocations across 1K, 100K, 5M TL and all 3 risk profiles', () => {
+test('simulateCapitalPlan gives equal-access 5-instrument comparison and risk-based allocation across all budgets', () => {
   assert.deepEqual(CAPITAL_TIERS, [1000, 100000, 5000000]);
-  const expectedTierByAmt = { 1000: 'micro', 100000: 'mid', 5000000: 'large' };
+  const amounts = [1000, 25000, 100000, 5000000];
   const risks = ['cautious', 'balanced', 'growth'];
 
-  for (const amountTry of CAPITAL_TIERS) {
-    for (const riskProfile of risks) {
+  for (const riskProfile of risks) {
+    let refWeights = null;
+    for (const amountTry of amounts) {
       const plan = simulateCapitalPlan({
         amountTry,
         riskProfile,
         horizonDays: 90,
         quotesMap: MOCK_QUOTES,
         ppfMonthlyReturnPct: 3.4,
+        depositAnnualRatePct: 39,
         avgBankSpreadPct: 1.5
       });
 
-      assert.equal(plan.tierId, expectedTierByAmt[amountTry]);
-      assert.ok(plan.tierLabel.length > 0);
-      assert.ok(!/yönetici/i.test(plan.tierLabel) && !/yönetici/i.test(plan.tierNote));
+      assert.equal(plan.riskProfile, riskProfile);
+      assert.ok(plan.strategyLabel.length > 0);
+      assert.ok(!/yönetici|başlangıç ölçeği|varlık yönetimi/i.test(plan.strategyLabel));
+      assert.ok(!/yönetici|başlangıç ölçeği|varlık yönetimi/i.test(plan.strategyNote));
       assert.equal(plan.totalTry, amountTry);
       assert.equal(plan.horizonDays, 90);
       assert.ok(Number.isFinite(plan.estimatedNetReturnTry) && plan.estimatedNetReturnTry > 0);
@@ -779,8 +782,21 @@ test('simulateCapitalPlan produces valid tier-aware allocations across 1K, 100K,
       assert.ok(Number.isFinite(plan.bsmvCostTry) && plan.bsmvCostTry >= 0);
       assert.ok(Number.isFinite(plan.bankSpreadCostTry) && plan.bankSpreadCostTry >= 0);
 
-      const weightSum = plan.buckets.reduce((s, b) => s + b.weightPct, 0);
+      // Equal access: identical weights for 1.000 TL and 5.000.000 TL at the same risk profile
+      const currentWeights = plan.buckets.map((b) => b.weightPct);
+      if (!refWeights) refWeights = currentWeights;
+      assert.deepEqual(currentWeights, refWeights, `Expected equal weights across budgets for ${riskProfile}`);
+
+      const weightSum = currentWeights.reduce((s, w) => s + w, 0);
       assert.equal(weightSum, 100, `Expected weight sum 100 for ${amountTry}/${riskProfile}, got ${weightSum}`);
+
+      // 5-instrument comparison + clear recommendation
+      assert.equal(plan.instrumentComparison.length, 5);
+      assert.ok(plan.recommendedInstrument && plan.recommendedInstrument.isRecommended);
+      for (const comp of plan.instrumentComparison) {
+        assert.ok(Number.isFinite(comp.estNetReturnTry) && comp.estNetReturnTry > 0);
+        assert.ok(Number.isFinite(comp.estFinalTry) && comp.estFinalTry > amountTry);
+      }
 
       for (const b of plan.buckets) {
         assert.ok(Number.isFinite(b.amountTry) && b.amountTry >= 0);
@@ -794,7 +810,7 @@ test('simulateCapitalPlan produces valid tier-aware allocations across 1K, 100K,
 
   // Defensive edge cases: explicit quotesMap: null and sub-1-day horizonDays
   const edgePlan = simulateCapitalPlan({ amountTry: 100000, quotesMap: null, horizonDays: 0.4 });
-  assert.equal(edgePlan.tierId, 'mid');
+  assert.equal(edgePlan.riskProfile, 'balanced');
   assert.equal(edgePlan.totalTry, 100000);
   assert.equal(edgePlan.horizonDays, 1);
   assert.equal(

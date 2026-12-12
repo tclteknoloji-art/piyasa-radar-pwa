@@ -2993,7 +2993,14 @@ function bindInteractions() {
     showToast('Tüm portföy işlemleri temizlendi.');
   });
 
-  // M1: Universal Capital Tier, UI Density, Capital Planner & Bank Capital Bar
+  // Universal Investment Amount, UI Density, Instrument Comparison & Bank Amount Bar
+  $('heroCapitalInput')?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    if (Number.isFinite(val) && val >= 100) {
+      setCapitalTier(val, { skipHeroInput: true });
+    }
+  });
+
   $('capitalTierGroup')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-capital-tier]');
     if (!btn) return;
@@ -4911,7 +4918,7 @@ function openJargonModal(key) {
   if ($('jargonModalTitle')) $('jargonModalTitle').textContent = entry.title;
   if ($('jargonModalDesc')) $('jargonModalDesc').textContent = entry.desc;
   if ($('jargonModalExample')) {
-    $('jargonModalExample').innerHTML = `<span class="exec-kicker" style="margin-bottom:4px">SENİN ÖLÇEĞİNDE ÖRNEK (${formatTRY(
+    $('jargonModalExample').innerHTML = `<span class="exec-kicker" style="margin-bottom:4px">SENİN TUTARINLA ÖRNEK (${formatTRY(
       amt,
       0
     )})</span><div>${escapeHtml(entry.example(amt))}</div>`;
@@ -4927,13 +4934,11 @@ function closeJargonModal() {
   backdrop.setAttribute('aria-hidden', 'true');
 }
 
-function syncCapitalTierUi({ skipPlannerInput = false, skipBankInput = false } = {}) {
+function syncCapitalTierUi({ skipHeroInput = false, skipPlannerInput = false, skipBankInput = false } = {}) {
   const amt = normalizeCapitalTier(state.capitalTierTry);
-  const tierLabelText =
-    amt < 10000 ? 'Başlangıç Ölçeği' : amt >= 1000000 ? 'Varlık Yönetimi' : 'Büyüme Ölçeği';
 
   if ($('capitalTierLabel')) {
-    $('capitalTierLabel').textContent = `${tierLabelText} • ${formatTRY(amt, 0)}`;
+    $('capitalTierLabel').textContent = `${formatTRY(amt, 0)} • Tüm Enstrümanlar`;
   }
 
   // Sync chip active state on both #capitalTierGroup and #bankTierGroup
@@ -4949,6 +4954,9 @@ function syncCapitalTierUi({ skipPlannerInput = false, skipBankInput = false } =
   syncGroup('capitalTierGroup', 'data-capital-tier');
   syncGroup('bankTierGroup', 'data-bank-tier');
 
+  if (!skipHeroInput && $('heroCapitalInput')) {
+    $('heroCapitalInput').value = String(Math.round(amt));
+  }
   if (!skipPlannerInput && $('plannerAmount')) {
     $('plannerAmount').value = String(Math.round(amt));
   }
@@ -5013,7 +5021,7 @@ function renderPulseCommandCard() {
   const amt = normalizeCapitalTier(state.capitalTierTry);
   const masked = Boolean(state.privacyMask);
 
-  // 1. Portföy Nabzı (surgical textContent)
+  // 1. Portföy Özeti (surgical textContent)
   if (state.portfolioTx.length > 0) {
     const { summary } = calculatePortfolio(state.portfolioTx, getAllPortfolioQuotesMap(), state.pfValuationMode);
     pfValEl.textContent = masked ? '•••• ₺' : formatTRY(summary.totalValue, 0);
@@ -5023,10 +5031,10 @@ function renderPulseCommandCard() {
       : `Bugün: ${dayPrefix}${formatTRY(summary.totalDayChange, 0)} • K/Z: ${formatPct(summary.totalUnrealizedPnlPct)}`;
   } else {
     pfValEl.textContent = 'Sepet Henüz Boş';
-    pfSubEl.textContent = `${formatTRY(amt, 0)} için aşağıdan dağılımını planla`;
+    pfSubEl.textContent = `${formatTRY(amt, 0)} için aşağıdan enstrümanları karşılaştır`;
   }
 
-  // 2. Seçili Ölçekte Makas Avantajı (surgical textContent)
+  // 2. Doğru Kanal Avantajı (surgical textContent)
   const asset = state.radarAsset || 'GRAM24';
   const quote = state.quotesMap[asset];
   const bankSnap = state.banksByAsset[asset];
@@ -5071,6 +5079,16 @@ function renderCapitalPlanner() {
   const topPpf = (state.tefasFunds || []).find((f) => Number(f.return1m) > 0);
   const ppfMonthlyReturnPct = topPpf ? Number(topPpf.return1m) : 3.2;
 
+  let depositAnnualRatePct = 39;
+  if (depositRatesMap && depositRatesMap.size > 0) {
+    const rates = [...depositRatesMap.values()]
+      .map((b) => Number(b.welcomeRate || b.standardRate || 0))
+      .filter((r) => Number.isFinite(r) && r > 0);
+    if (rates.length) {
+      depositAnnualRatePct = Number((rates.reduce((a, b) => a + b, 0) / rates.length).toFixed(1));
+    }
+  }
+
   const bankSnap = state.banksByAsset[state.radarAsset || 'GRAM24'];
   const avgBankSpreadPct =
     bankSnap?.banks?.length > 0
@@ -5083,6 +5101,7 @@ function renderCapitalPlanner() {
     horizonDays: state.plannerHorizon,
     quotesMap: getAllPortfolioQuotesMap(),
     ppfMonthlyReturnPct,
+    depositAnnualRatePct,
     avgBankSpreadPct
   });
 
@@ -5092,6 +5111,30 @@ function renderCapitalPlanner() {
     bist: '#3b82f6',
     fx: '#f59e0b'
   };
+
+  const rec = plan.recommendedInstrument;
+  const recUnitStr =
+    rec && rec.units !== null && Number.isFinite(rec.units)
+      ? ` • ≈ ${formatNumber(rec.units, rec.id === 'gold' ? 3 : rec.id === 'fx' ? 2 : 0)} ${escapeHtml(rec.unitLabel)}`
+      : '';
+
+  const compareCardsHtml = (plan.instrumentComparison || [])
+    .map((item) => {
+      const unitInfo =
+        item.units !== null && Number.isFinite(item.units)
+          ? `≈ ${formatNumber(item.units, item.id === 'gold' ? 3 : item.id === 'fx' ? 2 : 0)} ${escapeHtml(item.unitLabel)}`
+          : `${formatTRY(plan.totalTry, 0)} tutar`;
+      return `<div class="instrument-compare-card ${item.isRecommended ? 'is-rec' : ''}">
+        <div class="instrument-compare-top">
+          <span class="instrument-compare-name">${escapeHtml(item.label)}</span>
+          <span class="tag ${item.isRecommended ? 'up' : ''}">${item.isRecommended ? '★ Öne Çıkan' : escapeHtml(item.tag)}</span>
+        </div>
+        <strong class="instrument-compare-gain mono">+${formatTRY(item.estNetReturnTry, 0)}</strong>
+        <div class="instrument-compare-meta mono">Sonuç: ${formatTRY(item.estFinalTry, 0)} (+%${formatNumber(item.estReturnPct, 1)}) • ${unitInfo}</div>
+        <div class="instrument-compare-meta">${escapeHtml(item.note)}</div>
+      </div>`;
+    })
+    .join('');
 
   const barHtml = plan.buckets
     .filter((b) => b.weightPct > 0)
@@ -5128,10 +5171,25 @@ function renderCapitalPlanner() {
     .join('');
 
   out.innerHTML = `
+    ${
+      rec
+        ? `<div class="instrument-rec-banner">
+      <div class="instrument-rec-main">
+        <span class="instrument-rec-kicker">★ ${formatTRY(plan.totalTry, 0)} • ${plan.horizonDays} GÜN • ${escapeHtml(plan.strategyLabel.toUpperCase())}</span>
+        <div class="instrument-rec-title">Öne Çıkan Enstrüman: ${escapeHtml(rec.label)} (+${formatTRY(rec.estNetReturnTry, 0)} tahmini net${recUnitStr})</div>
+        <div class="instrument-rec-sub">${escapeHtml(rec.note)}</div>
+      </div>
+    </div>`
+        : ''
+    }
+    <div class="planner-section-label">1. Tek Enstrüman Karşılaştırması (${formatTRY(plan.totalTry, 0)} • ${plan.horizonDays} Gün)</div>
+    <div class="instrument-compare-grid">${compareCardsHtml}</div>
+
+    <div class="planner-section-label">2. Riski Dağıtan Önerilen Karma Sepet (${escapeHtml(plan.strategyLabel)})</div>
     <div class="alloc-bar">${barHtml}</div>
     <div class="planner-summary-strip">
       <div class="planner-stat-box">
-        <span class="kpi-label">${plan.horizonDays} Gün Tahmini Net Getiri</span>
+        <span class="kpi-label">Karma Sepet ${plan.horizonDays} Gün Net</span>
         <strong class="mono change-up">+${formatTRY(plan.estimatedNetReturnTry, 0)}</strong>
         <span class="inst-code">Stopaj sonrası tahmini toplam: ${formatTRY(plan.estimatedFinalTry, 0)}</span>
       </div>
@@ -5147,9 +5205,9 @@ function renderCapitalPlanner() {
       </div>
     </div>
     <div class="planner-buckets-grid">${rowsHtml}</div>
-    <div class="planner-tier-note"><strong>${escapeHtml(plan.tierLabel)}:</strong> ${escapeHtml(plan.tierNote)}</div>
+    <div class="planner-tier-note"><strong>${escapeHtml(plan.strategyLabel)}:</strong> ${escapeHtml(plan.strategyNote)}</div>
     <p class="planner-disclaimer">
-      * Bu tablo canlı fiyatlar ve 2026 %17,5 PPF stopaj oranıyla hazırlanmış deterministik bir simülasyondur; SPK kapsamında yatırım tavsiyesi değildir.
+      * İster 1.000 ₺ ister 5.000.000 ₺ olsun tüm tutarlar aynı canlı fiyat ve 2026 %17,5 stopaj verisiyle eşit şeffaflıkta hesaplanır; SPK kapsamında yatırım tavsiyesi değildir.
     </p>
   `;
 }
@@ -5172,7 +5230,7 @@ function exportPortfolioBackupJson() {
   a.download = `piyasa-radar-yedek-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
-  showToast('Portföy, ölçek ayarları, favoriler ve alarmlar JSON olarak yedeklendi.', 'up');
+  showToast('Portföy, tutar tercihi, favoriler ve alarmlar JSON olarak yedeklendi.', 'up');
 }
 
 function importPortfolioBackupJson(file) {

@@ -142,18 +142,35 @@
 
       <!-- ===================== 1. PİYASALAR (KARMA A RADAR KOKPİTİ) ===================== -->
       <section class="view-section active" id="view-markets">
-        <!-- Evrensel Yatırım Ölçeği + 5-Sn Günlük Nabız & Gizlilik Maskesi -->
+        <!-- Her Bütçeye Eşit Yatırım Tutarı Girişi + 5-Sn Piyasa Nabzı & Gizlilik Maskesi -->
         <div class="card pulse-command-card" id="pulseCommandCard">
           <div class="pulse-command-top">
             <div class="pulse-tier-block">
               <div class="pulse-tier-head">
-                <span class="exec-kicker" style="margin: 0">YATIRIM ÖLÇEĞİ</span>
-                <span class="tag gold" id="capitalTierLabel">Büyüme Ölçeği • 100.000 ₺</span>
+                <label for="heroCapitalInput" class="exec-kicker" style="margin: 0">YATIRIM TUTARIN (₺)</label>
+                <span class="tag gold" id="capitalTierLabel">100.000 ₺ • Tüm Enstrümanlar</span>
               </div>
-              <div class="chip-group" id="capitalTierGroup" aria-label="Yatırım ölçeği seçimi">
-                <button type="button" class="chip" data-capital-tier="1000" aria-pressed="false">1.000 ₺</button>
-                <button type="button" class="chip active" data-capital-tier="100000" aria-pressed="true">100.000 ₺</button>
-                <button type="button" class="chip" data-capital-tier="5000000" aria-pressed="false">5.000.000 ₺</button>
+              <div class="hero-amount-row">
+                <div class="hero-amount-input-wrap">
+                  <input
+                    type="number"
+                    id="heroCapitalInput"
+                    class="input-control mono hero-amount-input"
+                    value="100000"
+                    min="100"
+                    step="any"
+                    inputmode="decimal"
+                    aria-label="Yatırım tutarınız TL"
+                    placeholder="Örn: 15000"
+                  />
+                  <span class="hero-amount-unit" aria-hidden="true">₺</span>
+                </div>
+                <div class="chip-group" id="capitalTierGroup" aria-label="Hızlı tutar kısayolları">
+                  <button type="button" class="chip" data-capital-tier="1000" aria-pressed="false">1.000 ₺</button>
+                  <button type="button" class="chip" data-capital-tier="25000" aria-pressed="false">25.000 ₺</button>
+                  <button type="button" class="chip active" data-capital-tier="100000" aria-pressed="true">100.000 ₺</button>
+                  <button type="button" class="chip" data-capital-tier="5000000" aria-pressed="false">5.000.000 ₺</button>
+                </div>
               </div>
             </div>
             <div class="pulse-controls-right">
@@ -175,13 +192,13 @@
 
           <div class="pulse-kpi-grid" id="pulseKpiGrid">
             <div class="pulse-kpi-item" id="pulsePortfolioTile">
-              <span class="kpi-label">Portföy Nabzı</span>
+              <span class="kpi-label">Portföy Özeti</span>
               <strong class="pulse-kpi-val mono" id="pulsePortfolioVal">Sepet Henüz Boş</strong>
-              <span class="pulse-kpi-sub" id="pulsePortfolioSub">Ölçeğine göre planla veya sepet oluştur</span>
+              <span class="pulse-kpi-sub" id="pulsePortfolioSub">Aşağıdan enstrümanları karşılaştır veya sepet oluştur</span>
             </div>
             <div class="pulse-kpi-item" id="pulseSpreadTile">
               <span class="kpi-label">
-                Seçili Ölçekte Makas Avantajı
+                Doğru Kanal Avantajı
                 <span class="jargon-chip" role="button" tabindex="0" data-jargon="makas" aria-label="Makas nedir?">?</span>
               </span>
               <strong class="pulse-kpi-val mono change-up" id="pulseSpreadVal">Hesaplanıyor...</strong>
@@ -339,19 +356,19 @@
           <div class="digest-body hidden" id="dailyDigestBody"></div>
         </div>
 
-        <!-- Sermayeme Göre Akıllı Dağılım & Getiri Simülatörü -->
+        <!-- Her Bütçe İçin Doğru Yatırım Enstrümanı Karşılaştırma & Akıllı Sepet -->
         <div class="card capital-planner-card" id="capitalPlannerCard" style="margin-top: 14px">
           <div class="card-header">
             <div>
-              <span class="exec-kicker" style="margin-bottom: 2px">SERMAYE PLANLAYICI • CANLI SİMÜLASYON</span>
-              <h2 class="card-title">Sermayeme Göre Akıllı Dağılım & Getiri Simülatörü</h2>
+              <span class="exec-kicker" style="margin-bottom: 2px">DOĞRU YATIRIM ENSTRÜMANI • CANLI KARŞILAŞTIRMA</span>
+              <h2 class="card-title">Paran Hangi Enstrümanda Ne Kazandırır?</h2>
             </div>
             <button type="button" class="mini-btn" id="plannerToAdvisorBtn">Ali Cahit ile Detaylandır →</button>
           </div>
 
           <div class="planner-controls-grid">
             <div class="field">
-              <label for="plannerAmount">Planlanacak Sermaye (₺)</label>
+              <label for="plannerAmount">Yatırım Tutarın (₺)</label>
               <input
                 type="number"
                 id="plannerAmount"
@@ -634,7 +651,7 @@
             <button type="button" class="btn privacy-mask-btn" id="pfPrivacyMaskBtn" aria-pressed="false">Gizle</button>
             <button class="btn btn-primary" id="pfRunAiXrayBtn">Ali Cahit Portföy Röntgeni (YZ)</button>
             <button class="btn" id="loadSamplePortfolioBtn">Örnek Sepet</button>
-            <div class="chip-group" id="pfSampleTierGroup" aria-label="Ölçeğe göre örnek sepet yükle">
+            <div class="chip-group" id="pfSampleTierGroup" aria-label="Örnek sepet tutarı seçimi">
               <button type="button" class="chip" data-sample-tier="1000">1.000 ₺</button>
               <button type="button" class="chip" data-sample-tier="100000">100.000 ₺</button>
               <button type="button" class="chip" data-sample-tier="5000000">5.000.000 ₺</button>
@@ -840,8 +857,9 @@
                 inputmode="decimal"
               />
             </div>
-            <div class="chip-group" id="bankTierGroup" aria-label="Banka makası için tutar ölçeği">
+            <div class="chip-group" id="bankTierGroup" aria-label="Hızlı işlem tutarı kısayolları">
               <button type="button" class="chip" data-bank-tier="1000" aria-pressed="false">1.000 ₺</button>
+              <button type="button" class="chip" data-bank-tier="25000" aria-pressed="false">25.000 ₺</button>
               <button type="button" class="chip active" data-bank-tier="100000" aria-pressed="true">100.000 ₺</button>
               <button type="button" class="chip" data-bank-tier="5000000" aria-pressed="false">5.000.000 ₺</button>
             </div>

@@ -1855,9 +1855,12 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="touchstart on #mainChartCanvas shows #mainChartTooltip.visible with price/date",
         )
 
-        # 8. M1 Multi-Tier Executive Upgrade E2E: Capital Tier, Density Toggle, Privacy Mask, Bank TL Impact & Jargon Modal
+        # 8. Universal Free Amount Input, Equal-Access Instrument Comparison, Density Toggle, Privacy Mask, Bank TL Impact & Jargon Modal
         navigate_to_view(page, "markets")
         page.wait_for_timeout(250)
+        page.fill("#heroCapitalInput", "15000")
+        page.wait_for_timeout(150)
+        planner_15k = page.locator("#plannerResult").inner_text()
         page.locator("#capitalTierGroup button[data-capital-tier='1000']").click()
         page.wait_for_timeout(150)
         planner_1k = page.locator("#plannerResult").inner_text()
@@ -1865,7 +1868,19 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         page.wait_for_timeout(150)
         planner_5m = page.locator("#plannerResult").inner_text()
         radar_5m = page.locator("#karmaAliCahitAlert").inner_text()
-        tier_ok = ("Başlangıç Ölçeği" in planner_1k) and ("Varlık Yönetimi" in planner_5m) and ("5.000.000" in radar_5m)
+        compare_cards = page.locator("#plannerResult .instrument-compare-card").count()
+        no_tier_jargon = (
+            ("Başlangıç Ölçeği" not in planner_1k)
+            and ("Varlık Yönetimi" not in planner_5m)
+            and ("Öne Çıkan Enstrüman" in planner_15k)
+        )
+        tier_ok = (
+            no_tier_jargon
+            and compare_cards == 5
+            and ("15.000" in planner_15k)
+            and ("1.000" in planner_1k)
+            and ("5.000.000" in radar_5m)
+        )
 
         # Density toggle (Özet <-> Detay)
         page.locator("#uiDensityGroup button[data-ui-density='summary']").click()

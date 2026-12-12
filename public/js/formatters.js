@@ -270,39 +270,27 @@ export function computeSpreadCostTry(amountTry, spreadPct) {
   return Number.isFinite(cost) && cost >= 0 ? Number(cost.toFixed(2)) : 0;
 }
 
-const ALLOCATION_MATRIX = {
-  micro: {
-    cautious: { ppf: 60, gold: 40, bist: 0, fx: 0 },
-    balanced: { gold: 45, ppf: 35, bist: 20, fx: 0 },
-    growth: { bist: 50, gold: 35, ppf: 15, fx: 0 }
-  },
-  mid: {
-    cautious: { ppf: 45, gold: 35, fx: 10, bist: 10 },
-    balanced: { gold: 35, ppf: 25, bist: 25, fx: 15 },
-    growth: { bist: 45, gold: 30, ppf: 15, fx: 10 }
-  },
-  large: {
-    cautious: { ppf: 40, gold: 30, fx: 20, bist: 10 },
-    balanced: { gold: 30, ppf: 25, bist: 25, fx: 20 },
-    growth: { bist: 40, gold: 25, fx: 20, ppf: 15 }
-  }
+const ALLOCATION_BY_RISK = {
+  cautious: { ppf: 45, gold: 35, fx: 10, bist: 10 },
+  balanced: { gold: 35, ppf: 25, bist: 25, fx: 15 },
+  growth: { bist: 45, gold: 30, ppf: 15, fx: 10 }
 };
 
-const TIER_META = {
-  micro: {
-    tierLabel: 'Başlangıç Ölçeği',
-    tierNote:
-      'Küçük tutarlarda fiziki işçilik yerine gram altın ve T+0 likit fon ile maliyeti düşük tutarak düzenli birikim yapabilirsin.'
+const STRATEGY_META = {
+  cautious: {
+    label: 'Temkinli Strateji',
+    note:
+      'Öncelik ana parayı korumak ve günlük nakit esnekliğini kaybetmemek: T+0 likit fon + Gram Altın ağırlıklı düşük dalgalanmalı sepet.'
   },
-  mid: {
-    tierLabel: 'Büyüme Ölçeği',
-    tierNote:
-      'Orta ölçekte altın, T+0 likit fon, BIST ve döviz dengesi kurarak hem enflasyona karşı koruma hem nakit esnekliği sağlanır.'
+  balanced: {
+    label: 'Dengeli Strateji',
+    note:
+      'Enflasyona karşı Gram Altın koruması, her gün nakde çevrilebilir T+0 likit fon, büyüme için BIST ve kur dengesi için Döviz tek sepette.'
   },
-  large: {
-    tierLabel: 'Varlık Yönetimi',
-    tierNote:
-      'Yüksek tutarlı işlemlerde banka makası ve BSMV on binlerce TL fark yaratır; kademeli alım ve en dar makaslı kanal seçimi kritik önem taşır.'
+  growth: {
+    label: 'Büyüme Odaklı Strateji',
+    note:
+      'Orta-uzun vadede daha yüksek reel getiri hedefleyenler için BIST lider hisseler ve Gram Altın ağırlıklı, likit fon destekli sepet.'
   }
 };
 
@@ -310,11 +298,12 @@ const BUCKET_META = {
   gold: { label: 'Gram Altın 24K', unitLabel: 'gr', annualReturnPct: 38 },
   ppf: { label: 'TEFAS T+0 Likit Fon', unitLabel: 'pay', annualReturnPct: null },
   bist: { label: 'BIST Lider Hisseler', unitLabel: 'TL pay', annualReturnPct: 44 },
-  fx: { label: 'Döviz Sepeti (USD)', unitLabel: '$', annualReturnPct: 24 }
+  fx: { label: 'Döviz (USD)', unitLabel: '$', annualReturnPct: 24 }
 };
 
 /**
- * Deterministic multi-tier capital allocation & net return simulator.
+ * Deterministic universal instrument comparison & risk-based portfolio simulator.
+ * Equal access for every budget (1.000 TL to 5.000.000+ TL) — no wealth-tier restrictions.
  * Pure math — no side effects, weights always sum to 100, zero NaN/Infinity.
  */
 export function simulateCapitalPlan({
@@ -323,25 +312,112 @@ export function simulateCapitalPlan({
   horizonDays = 90,
   quotesMap = {},
   ppfMonthlyReturnPct = 3.2,
+  depositAnnualRatePct = 39,
   avgBankSpreadPct = 1.4
 } = {}) {
   const safeTotal = Number.isFinite(Number(amountTry)) && Number(amountTry) > 0 ? Number(amountTry) : 100000;
   const safeHorizon = Number.isFinite(Number(horizonDays)) && Number(horizonDays) > 0 ? Math.max(1, Math.round(Number(horizonDays))) : 90;
   const safePpfMonthly = Number.isFinite(Number(ppfMonthlyReturnPct)) && Number(ppfMonthlyReturnPct) >= 0 ? Number(ppfMonthlyReturnPct) : 3.2;
+  const safeDepositAnnual =
+    Number.isFinite(Number(depositAnnualRatePct)) && Number(depositAnnualRatePct) >= 0 ? Number(depositAnnualRatePct) : 39;
   const safeSpreadPct = Number.isFinite(Number(avgBankSpreadPct)) && Number(avgBankSpreadPct) >= 0 ? Number(avgBankSpreadPct) : 1.4;
   const safeQuotes = quotesMap && typeof quotesMap === 'object' ? quotesMap : {};
 
-  const tierId = safeTotal < 10000 ? 'micro' : safeTotal >= 1000000 ? 'large' : 'mid';
   const normalizedRisk = ['cautious', 'balanced', 'growth'].includes(riskProfile) ? riskProfile : 'balanced';
-  const weights = ALLOCATION_MATRIX[tierId][normalizedRisk];
-  const meta = TIER_META[tierId];
+  const weights = ALLOCATION_BY_RISK[normalizedRisk];
+  const meta = STRATEGY_META[normalizedRisk];
 
   const goldPrice = getUnitTryPrice('GRAM24', safeQuotes, 'sell') || 0;
   const usdPrice = getUnitTryPrice('USDTRY', safeQuotes, 'sell') || 0;
   const ppfUnitPrice = safeQuotes.PRY?.sell || safeQuotes.PPF?.sell || 0;
 
   const ppfNetPeriodFactor = (safePpfMonthly / 100) * (safeHorizon / 30) * (1 - STOPAJ_PPF_RATE);
+  const depositStopajRate = safeHorizon <= 180 ? 0.175 : 0.15;
+  const depositNetPeriodFactor = (safeDepositAnnual / 100) * (safeHorizon / 365) * (1 - depositStopajRate);
 
+  // 1. Full side-by-side single-instrument comparison for the user's exact TL amount
+  const recommendedId =
+    normalizedRisk === 'cautious'
+      ? safeHorizon <= 45
+        ? 'ppf'
+        : 'deposit'
+      : normalizedRisk === 'growth'
+        ? safeHorizon >= 90
+          ? 'bist'
+          : 'gold'
+        : safeHorizon <= 30
+          ? 'ppf'
+          : 'gold';
+
+  const compareDefinitions = [
+    {
+      id: 'gold',
+      label: 'Gram Altın 24K',
+      tag: 'Enflasyon Koruması',
+      netFactor: (BUCKET_META.gold.annualReturnPct / 100) * (safeHorizon / 365),
+      units: goldPrice > 0 ? Number((safeTotal / goldPrice).toFixed(3)) : null,
+      unitLabel: 'gr',
+      note: 'Serbest piyasada dar makasla alım avantajı'
+    },
+    {
+      id: 'ppf',
+      label: 'TEFAS T+0 Likit Fon',
+      tag: 'Aynı Gün Nakit',
+      netFactor: ppfNetPeriodFactor,
+      units: ppfUnitPrice > 0 ? Number((safeTotal / ppfUnitPrice).toFixed(0)) : null,
+      unitLabel: 'pay',
+      note: '%17,5 stopaj sonrası net • Vade bozulmadan günlük getiri'
+    },
+    {
+      id: 'deposit',
+      label: 'Vadeli TL Mevduat',
+      tag: 'Sabit Faiz',
+      netFactor: depositNetPeriodFactor,
+      units: null,
+      unitLabel: 'TL',
+      note: `Yıllık ~%${safeDepositAnnual.toFixed(0)} brüt, stopaj sonrası net`
+    },
+    {
+      id: 'bist',
+      label: 'BIST Lider Hisseler',
+      tag: 'Yüksek Büyüme',
+      netFactor: (BUCKET_META.bist.annualReturnPct / 100) * (safeHorizon / 365),
+      units: null,
+      unitLabel: 'TL',
+      note: 'Temettü ve reel büyüme potansiyeli (dalgalı seyir)'
+    },
+    {
+      id: 'fx',
+      label: 'Döviz (USD)',
+      tag: 'Kur Koruması',
+      netFactor: (BUCKET_META.fx.annualReturnPct / 100) * (safeHorizon / 365),
+      units: usdPrice > 0 ? Number((safeTotal / usdPrice).toFixed(2)) : null,
+      unitLabel: '$',
+      note: 'Döviz bazlı birikim ve kur dalgalanmasına karşı denge'
+    }
+  ];
+
+  const instrumentComparison = compareDefinitions.map((item) => {
+    const estNetReturnTry = Number((safeTotal * item.netFactor).toFixed(2));
+    const estReturnPct = Number((item.netFactor * 100).toFixed(2));
+    return {
+      id: item.id,
+      label: item.label,
+      tag: item.tag,
+      units: item.units,
+      unitLabel: item.unitLabel,
+      estNetReturnTry: Number.isFinite(estNetReturnTry) ? estNetReturnTry : 0,
+      estFinalTry: Number((safeTotal + (Number.isFinite(estNetReturnTry) ? estNetReturnTry : 0)).toFixed(2)),
+      estReturnPct: Number.isFinite(estReturnPct) ? estReturnPct : 0,
+      note: item.note,
+      isRecommended: item.id === recommendedId
+    };
+  });
+
+  const recommendedInstrument =
+    instrumentComparison.find((x) => x.isRecommended) || instrumentComparison[0];
+
+  // 2. Unified risk-based portfolio allocation (identical quality for any budget)
   const bucketOrder = ['gold', 'ppf', 'bist', 'fx'];
   let totalEstReturn = 0;
   let goldFxSliceTry = 0;
@@ -393,15 +469,21 @@ export function simulateCapitalPlan({
   const estimatedFinalTry = Number((safeTotal + estimatedNetReturnTry).toFixed(2));
 
   return {
-    tierId,
-    tierLabel: meta.tierLabel,
-    tierNote: meta.tierNote,
+    riskProfile: normalizedRisk,
+    strategyLabel: meta.label,
+    strategyNote: meta.note,
+    // Backwards-compatible aliases (never wealth-tiered)
+    tierId: normalizedRisk,
+    tierLabel: meta.label,
+    tierNote: meta.note,
     totalTry: Number(safeTotal.toFixed(2)),
     horizonDays: safeHorizon,
     estimatedNetReturnTry,
     estimatedFinalTry,
     bsmvCostTry,
     bankSpreadCostTry,
+    recommendedInstrument,
+    instrumentComparison,
     buckets
   };
 }

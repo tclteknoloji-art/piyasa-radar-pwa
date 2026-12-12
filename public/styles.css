@@ -3857,6 +3857,46 @@ select,
   flex-wrap: wrap;
 }
 
+.hero-amount-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.hero-amount-input-wrap {
+  position: relative;
+  width: 152px;
+  max-width: 100%;
+  flex-shrink: 0;
+}
+
+.hero-amount-input {
+  width: 100%;
+  padding: 7px 28px 7px 10px;
+  font-size: 1rem;
+  font-weight: 800;
+  min-height: 38px;
+}
+
+.hero-amount-unit {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-weight: 800;
+  font-size: 0.88rem;
+  color: var(--gold-bright);
+  pointer-events: none;
+}
+
+@media (max-width: 520px) {
+  .hero-amount-input-wrap {
+    width: 100%;
+  }
+}
+
 .pulse-controls-right {
   display: flex;
   align-items: center;
@@ -3936,6 +3976,100 @@ body.ui-compact .capital-planner-card .planner-tier-note {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.instrument-rec-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(22, 199, 132, 0.14), rgba(212, 175, 55, 0.08));
+  border: 1px solid rgba(22, 199, 132, 0.42);
+}
+
+.instrument-rec-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.instrument-rec-kicker {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--up);
+  text-transform: uppercase;
+}
+
+.instrument-rec-title {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.instrument-rec-sub {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.instrument-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.instrument-compare-card {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 10px 11px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.instrument-compare-card.is-rec {
+  border-color: rgba(22, 199, 132, 0.55);
+  background: linear-gradient(180deg, rgba(22, 199, 132, 0.11), var(--bg-surface-2));
+}
+
+.instrument-compare-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.instrument-compare-name {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.instrument-compare-gain {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--up);
+}
+
+.instrument-compare-meta {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.planner-section-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin-top: 2px;
 }
 
 .planner-summary-strip {
