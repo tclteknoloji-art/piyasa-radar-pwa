@@ -60,7 +60,7 @@ export function formatCompactVolume(v) {
 
 export function getUnitTryPrice(assetId, quotesMap, rateMode = 'sell') {
   if (assetId === 'TRY') return 1;
-  const q = quotesMap[assetId];
+  const q = quotesMap && typeof quotesMap === 'object' ? quotesMap[assetId] : null;
   if (!q) return 0;
 
   const base = rateMode === 'buy' ? q.buy : rateMode === 'mid' ? (q.buy + q.sell) / 2 : q.sell;
@@ -252,3 +252,157 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
     }
   };
 }
+
+export const CAPITAL_TIERS = [1000, 100000, 5000000];
+
+const STOPAJ_PPF_RATE = 0.175; // 2026 %17,5 TEFAS PPF stopaj oranı
+
+/**
+ * Computes exact TL spread cost for a given TL transaction amount and spread percentage.
+ */
+export function computeSpreadCostTry(amountTry, spreadPct) {
+  const amt = Number(amountTry);
+  const pct = Number(spreadPct);
+  if (!Number.isFinite(amt) || amt <= 0 || !Number.isFinite(pct) || pct <= 0) {
+    return 0;
+  }
+  const cost = amt * (pct / 100);
+  return Number.isFinite(cost) && cost >= 0 ? Number(cost.toFixed(2)) : 0;
+}
+
+const ALLOCATION_MATRIX = {
+  micro: {
+    cautious: { ppf: 60, gold: 40, bist: 0, fx: 0 },
+    balanced: { gold: 45, ppf: 35, bist: 20, fx: 0 },
+    growth: { bist: 50, gold: 35, ppf: 15, fx: 0 }
+  },
+  mid: {
+    cautious: { ppf: 45, gold: 35, fx: 10, bist: 10 },
+    balanced: { gold: 35, ppf: 25, bist: 25, fx: 15 },
+    growth: { bist: 45, gold: 30, ppf: 15, fx: 10 }
+  },
+  large: {
+    cautious: { ppf: 40, gold: 30, fx: 20, bist: 10 },
+    balanced: { gold: 30, ppf: 25, bist: 25, fx: 20 },
+    growth: { bist: 40, gold: 25, fx: 20, ppf: 15 }
+  }
+};
+
+const TIER_META = {
+  micro: {
+    tierLabel: 'Başlangıç Ölçeği',
+    tierNote:
+      'Küçük tutarlarda fiziki işçilik yerine gram altın ve T+0 likit fon ile maliyeti düşük tutarak düzenli birikim yapabilirsin.'
+  },
+  mid: {
+    tierLabel: 'Büyüme Ölçeği',
+    tierNote:
+      'Orta ölçekte altın, T+0 likit fon, BIST ve döviz dengesi kurarak hem enflasyona karşı koruma hem nakit esnekliği sağlanır.'
+  },
+  large: {
+    tierLabel: 'Varlık Yönetimi',
+    tierNote:
+      'Yüksek tutarlı işlemlerde banka makası ve BSMV on binlerce TL fark yaratır; kademeli alım ve en dar makaslı kanal seçimi kritik önem taşır.'
+  }
+};
+
+const BUCKET_META = {
+  gold: { label: 'Gram Altın 24K', unitLabel: 'gr', annualReturnPct: 38 },
+  ppf: { label: 'TEFAS T+0 Likit Fon', unitLabel: 'pay', annualReturnPct: null },
+  bist: { label: 'BIST Lider Hisseler', unitLabel: 'TL pay', annualReturnPct: 44 },
+  fx: { label: 'Döviz Sepeti (USD)', unitLabel: '$', annualReturnPct: 24 }
+};
+
+/**
+ * Deterministic multi-tier capital allocation & net return simulator.
+ * Pure math — no side effects, weights always sum to 100, zero NaN/Infinity.
+ */
+export function simulateCapitalPlan({
+  amountTry,
+  riskProfile = 'balanced',
+  horizonDays = 90,
+  quotesMap = {},
+  ppfMonthlyReturnPct = 3.2,
+  avgBankSpreadPct = 1.4
+} = {}) {
+  const safeTotal = Number.isFinite(Number(amountTry)) && Number(amountTry) > 0 ? Number(amountTry) : 100000;
+  const safeHorizon = Number.isFinite(Number(horizonDays)) && Number(horizonDays) > 0 ? Math.max(1, Math.round(Number(horizonDays))) : 90;
+  const safePpfMonthly = Number.isFinite(Number(ppfMonthlyReturnPct)) && Number(ppfMonthlyReturnPct) >= 0 ? Number(ppfMonthlyReturnPct) : 3.2;
+  const safeSpreadPct = Number.isFinite(Number(avgBankSpreadPct)) && Number(avgBankSpreadPct) >= 0 ? Number(avgBankSpreadPct) : 1.4;
+  const safeQuotes = quotesMap && typeof quotesMap === 'object' ? quotesMap : {};
+
+  const tierId = safeTotal < 10000 ? 'micro' : safeTotal >= 1000000 ? 'large' : 'mid';
+  const normalizedRisk = ['cautious', 'balanced', 'growth'].includes(riskProfile) ? riskProfile : 'balanced';
+  const weights = ALLOCATION_MATRIX[tierId][normalizedRisk];
+  const meta = TIER_META[tierId];
+
+  const goldPrice = getUnitTryPrice('GRAM24', safeQuotes, 'sell') || 0;
+  const usdPrice = getUnitTryPrice('USDTRY', safeQuotes, 'sell') || 0;
+  const ppfUnitPrice = safeQuotes.PRY?.sell || safeQuotes.PPF?.sell || 0;
+
+  const ppfNetPeriodFactor = (safePpfMonthly / 100) * (safeHorizon / 30) * (1 - STOPAJ_PPF_RATE);
+
+  const bucketOrder = ['gold', 'ppf', 'bist', 'fx'];
+  let totalEstReturn = 0;
+  let goldFxSliceTry = 0;
+
+  const buckets = bucketOrder.map((id) => {
+    const weightPct = weights[id] || 0;
+    const bucketAmount = Number(((safeTotal * weightPct) / 100).toFixed(2));
+    const bMeta = BUCKET_META[id];
+
+    let units = null;
+    if (id === 'gold' && goldPrice > 0) {
+      units = Number((bucketAmount / goldPrice).toFixed(3));
+    } else if (id === 'fx' && usdPrice > 0) {
+      units = Number((bucketAmount / usdPrice).toFixed(2));
+    } else if (id === 'ppf' && ppfUnitPrice > 0) {
+      units = Number((bucketAmount / ppfUnitPrice).toFixed(0));
+    }
+
+    if (id === 'gold' || id === 'fx') {
+      goldFxSliceTry += bucketAmount;
+    }
+
+    let estReturnTry = 0;
+    if (bucketAmount > 0) {
+      if (id === 'ppf') {
+        estReturnTry = bucketAmount * ppfNetPeriodFactor;
+      } else {
+        const periodRate = (bMeta.annualReturnPct / 100) * (safeHorizon / 365);
+        estReturnTry = bucketAmount * periodRate;
+      }
+    }
+    estReturnTry = Number.isFinite(estReturnTry) ? Number(estReturnTry.toFixed(2)) : 0;
+    totalEstReturn += estReturnTry;
+
+    return {
+      id,
+      label: bMeta.label,
+      weightPct,
+      amountTry: bucketAmount,
+      units,
+      unitLabel: bMeta.unitLabel,
+      estReturnTry
+    };
+  });
+
+  const bsmvCostTry = Number((goldFxSliceTry * BSMV_RATE).toFixed(2));
+  const bankSpreadCostTry = computeSpreadCostTry(goldFxSliceTry, safeSpreadPct);
+  const estimatedNetReturnTry = Number(totalEstReturn.toFixed(2));
+  const estimatedFinalTry = Number((safeTotal + estimatedNetReturnTry).toFixed(2));
+
+  return {
+    tierId,
+    tierLabel: meta.tierLabel,
+    tierNote: meta.tierNote,
+    totalTry: Number(safeTotal.toFixed(2)),
+    horizonDays: safeHorizon,
+    estimatedNetReturnTry,
+    estimatedFinalTry,
+    bsmvCostTry,
+    bankSpreadCostTry,
+    buckets
+  };
+}
+

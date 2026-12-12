@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import test from 'node:test';
 import { performance } from 'node:perf_hooks';
 import WebSocket from 'ws';
-import { BSMV_RATE, calculatePortfolio, convertAssets } from '../public/js/formatters.js';
+import {
+  BSMV_RATE,
+  CAPITAL_TIERS,
+  calculatePortfolio,
+  computeSpreadCostTry,
+  convertAssets,
+  simulateCapitalPlan
+} from '../public/js/formatters.js';
 import { computeBankSpreads, getTurkeyMarketHours } from '../server/banksFeed.js';
 import { BistAndHistoryFeed } from '../server/bistFeed.js';
 import { HaremFeed } from '../server/haremFeed.js';
@@ -744,3 +752,74 @@ test('Economic Calendar API (/api/calendar) returns upcoming TCMB/TÜİK/Fed eve
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('simulateCapitalPlan produces valid tier-aware allocations across 1K, 100K, 5M TL and all 3 risk profiles', () => {
+  assert.deepEqual(CAPITAL_TIERS, [1000, 100000, 5000000]);
+  const expectedTierByAmt = { 1000: 'micro', 100000: 'mid', 5000000: 'large' };
+  const risks = ['cautious', 'balanced', 'growth'];
+
+  for (const amountTry of CAPITAL_TIERS) {
+    for (const riskProfile of risks) {
+      const plan = simulateCapitalPlan({
+        amountTry,
+        riskProfile,
+        horizonDays: 90,
+        quotesMap: MOCK_QUOTES,
+        ppfMonthlyReturnPct: 3.4,
+        avgBankSpreadPct: 1.5
+      });
+
+      assert.equal(plan.tierId, expectedTierByAmt[amountTry]);
+      assert.ok(plan.tierLabel.length > 0);
+      assert.ok(!/yönetici/i.test(plan.tierLabel) && !/yönetici/i.test(plan.tierNote));
+      assert.equal(plan.totalTry, amountTry);
+      assert.equal(plan.horizonDays, 90);
+      assert.ok(Number.isFinite(plan.estimatedNetReturnTry) && plan.estimatedNetReturnTry > 0);
+      assert.ok(Number.isFinite(plan.estimatedFinalTry) && plan.estimatedFinalTry > amountTry);
+      assert.ok(Number.isFinite(plan.bsmvCostTry) && plan.bsmvCostTry >= 0);
+      assert.ok(Number.isFinite(plan.bankSpreadCostTry) && plan.bankSpreadCostTry >= 0);
+
+      const weightSum = plan.buckets.reduce((s, b) => s + b.weightPct, 0);
+      assert.equal(weightSum, 100, `Expected weight sum 100 for ${amountTry}/${riskProfile}, got ${weightSum}`);
+
+      for (const b of plan.buckets) {
+        assert.ok(Number.isFinite(b.amountTry) && b.amountTry >= 0);
+        assert.ok(Number.isFinite(b.estReturnTry) && b.estReturnTry >= 0);
+        if (b.id === 'gold' && b.weightPct > 0) {
+          assert.ok(Number.isFinite(b.units) && b.units > 0);
+        }
+      }
+    }
+  }
+
+  // Defensive edge cases: explicit quotesMap: null and sub-1-day horizonDays
+  const edgePlan = simulateCapitalPlan({ amountTry: 100000, quotesMap: null, horizonDays: 0.4 });
+  assert.equal(edgePlan.tierId, 'mid');
+  assert.equal(edgePlan.totalTry, 100000);
+  assert.equal(edgePlan.horizonDays, 1);
+  assert.equal(
+    edgePlan.buckets.reduce((s, b) => s + b.weightPct, 0),
+    100
+  );
+  assert.ok(Number.isFinite(edgePlan.estimatedNetReturnTry) && edgePlan.estimatedNetReturnTry > 0);
+  assert.ok(Number.isFinite(edgePlan.estimatedFinalTry) && edgePlan.estimatedFinalTry > 100000);
+  for (const b of edgePlan.buckets) {
+    assert.equal(b.units, null);
+  }
+});
+
+test('computeSpreadCostTry handles valid & invalid inputs and branding metadata is clean', () => {
+  assert.equal(computeSpreadCostTry(1000, 1.5), 15);
+  assert.equal(computeSpreadCostTry(100000, 1.4), 1400);
+  assert.equal(computeSpreadCostTry(5000000, 1.2), 60000);
+  assert.equal(computeSpreadCostTry(0, 1.5), 0);
+  assert.equal(computeSpreadCostTry(-5000, 1.5), 0);
+  assert.equal(computeSpreadCostTry(100000, -1), 0);
+  assert.equal(computeSpreadCostTry(NaN, 1.5), 0);
+
+  const manifestText = readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8');
+  const pkgText = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
+  assert.ok(!/harem|fintables|yönetici/i.test(manifestText), 'manifest.webmanifest must not contain third-party names or Yönetici');
+  assert.ok(!/harem|fintables|yönetici/i.test(pkgText), 'package.json must not contain third-party names or Yönetici');
+});
+

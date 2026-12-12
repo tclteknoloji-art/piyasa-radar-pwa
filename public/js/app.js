@@ -2,13 +2,15 @@ import { RadarChart } from './chart.js';
 import {
   BSMV_RATE,
   calculatePortfolio,
+  computeSpreadCostTry,
   convertAssets,
   formatCompactVolume,
   formatCurrency,
   formatNumber,
   formatPct,
   formatTRY,
-  getUnitTryPrice
+  getUnitTryPrice,
+  simulateCapitalPlan
 } from './formatters.js';
 
 const STORAGE_KEYS = {
@@ -19,7 +21,10 @@ const STORAGE_KEYS = {
   favorites: 'pr_favorites_v1',
   preferredBank: 'pr_preferred_bank_v1',
   portfolioGoal: 'pr_portfolio_goal_v1',
-  iosHintDismissed: 'pr_ios_hint_dismissed_v1'
+  iosHintDismissed: 'pr_ios_hint_dismissed_v1',
+  capitalTier: 'pr_capital_tier_v1',
+  uiDensity: 'pr_ui_density_v1',
+  privacyMask: 'pr_privacy_mask_v1'
 };
 
 const VALID_VIEWS = new Set(['markets', 'advisor', 'funds', 'converter', 'portfolio', 'banks', 'bist', 'alerts', 'vip']);
@@ -42,6 +47,11 @@ const state = {
   radarAsset: 'GRAM24',
   execMode: 'try',
   preferredBank: loadJson(STORAGE_KEYS.preferredBank, 'yapikredi'),
+  capitalTierTry: normalizeCapitalTier(loadJson(STORAGE_KEYS.capitalTier, 100000)),
+  uiDensity: loadJson(STORAGE_KEYS.uiDensity, 'detail') === 'summary' ? 'summary' : 'detail',
+  privacyMask: loadJson(STORAGE_KEYS.privacyMask, false) === true,
+  plannerRisk: 'balanced',
+  plannerHorizon: 90,
   chartRange: '1G',
   bistSelectedSymbol: 'XU100',
   bistRange: '1G',
@@ -69,12 +79,12 @@ const state = {
     includeBsmv: true,
     lastEdited: 'from'
   },
-  portfolioTx: loadJson(STORAGE_KEYS.portfolio, []),
+  portfolioTx: loadJsonArray(STORAGE_KEYS.portfolio, []),
   pfValuationMode: 'buy',
   pfCurrency: 'TRY',
   pfGoalTry: loadJson(STORAGE_KEYS.portfolioGoal, 500000),
-  alerts: loadJson(STORAGE_KEYS.alerts, []),
-  favorites: loadJson(STORAGE_KEYS.favorites, ['HAS', 'GRAM24', 'USDTRY']),
+  alerts: loadJsonArray(STORAGE_KEYS.alerts, []),
+  favorites: loadJsonArray(STORAGE_KEYS.favorites, ['HAS', 'GRAM24', 'USDTRY']),
   advisorSymbol: 'GRAM24',
   advisorIntent: 'compare',
   advisorTab: 'decision',
@@ -121,10 +131,23 @@ let renderedMarketKey = '';
 function loadJson(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed === null || parsed === undefined ? fallback : parsed;
   } catch {
     return fallback;
   }
+}
+
+function loadJsonArray(key, fallback) {
+  const parsed = loadJson(key, fallback);
+  return Array.isArray(parsed) ? parsed : fallback;
+}
+
+function normalizeCapitalTier(raw, fallback = 100000) {
+  if (typeof raw === 'boolean' || raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 100 ? n : fallback;
 }
 
 function saveJson(key, val) {
@@ -544,6 +567,7 @@ function flushUiRender() {
     populateAssetSelectors();
     selectorsPopulated = true;
     loadMainChart();
+    renderCapitalPlanner();
     if (state.view === 'bist' && !bistChartLoaded) {
       loadBistChart();
     }
@@ -558,6 +582,7 @@ function flushUiRender() {
   // View-gated active view render only (zero work for hidden views)
   switch (state.view) {
     case 'markets':
+      renderPulseCommandCard();
       renderOpportunityRadar();
       renderMarketsTable(changedIds);
       updateChartHeaderLive();
@@ -751,7 +776,7 @@ function createMarketRow(q) {
   nameEl.textContent = q.name;
   const codeEl = document.createElement('div');
   codeEl.className = 'inst-code';
-  codeEl.textContent = q.haremCode || q.id;
+  codeEl.textContent = q.shortName || q.id;
   nameWrap.append(nameEl, codeEl);
   instCell.append(badge, nameWrap);
   tdInst.appendChild(instCell);
@@ -938,7 +963,7 @@ function updateChartHeaderLive() {
   const q = state.quotesMap[state.selectedSymbol];
   if (!q) return;
   $('chartSymbolTitle').textContent = q.name;
-  $('chartSymbolSub').textContent = `Serbest Piyasa • ${q.haremCode}`;
+  $('chartSymbolSub').textContent = `Serbest Piyasa • ${q.shortName || q.id}`;
   $('chartLivePrice').textContent = formatCurrency(q.sell, q.currency, q.decimals);
   $('statSpread').textContent = `${formatCurrency(q.spread, q.currency, q.decimals)} (%${formatNumber(q.spreadPct, 2)})`;
   const favBtn = $('chartFavBtn');
@@ -1272,9 +1297,11 @@ function renderPortfolio() {
     allMap,
     state.pfValuationMode
   );
+  const masked = Boolean(state.privacyMask);
+  const MASK_STR = '•••• ₺';
 
-  $('pfTotalValue').textContent = formatPortfolioUnit(summary.totalValue, false);
-  $('pfTotalCost').textContent = formatPortfolioUnit(summary.totalCost, false);
+  $('pfTotalValue').textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalValue, false);
+  $('pfTotalCost').textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalCost, false);
   const unitNote =
     state.pfCurrency === 'USD'
       ? 'Canlı Dolar ($) bazlı gerçek değer'
@@ -1289,14 +1316,16 @@ function renderPortfolio() {
   const goalTry = Math.max(1000, Number(state.pfGoalTry) || 500000);
   const goalPct = Math.min(100, Math.max(0, (summary.totalValue / goalTry) * 100));
   if ($('pfGoalLabel')) {
-    $('pfGoalLabel').textContent = `Hedef: ${formatTRY(goalTry, 0)} • %${formatNumber(goalPct, 1)} tamamlandı`;
+    $('pfGoalLabel').textContent = masked
+      ? `Hedef: ${MASK_STR} • %${formatNumber(goalPct, 1)} tamamlandı`
+      : `Hedef: ${formatTRY(goalTry, 0)} • %${formatNumber(goalPct, 1)} tamamlandı`;
   }
   if ($('pfGoalFill')) {
     $('pfGoalFill').style.width = `${goalPct.toFixed(1)}%`;
   }
 
   const pnlEl = $('pfUnrealizedPnl');
-  pnlEl.textContent = formatPortfolioUnit(summary.totalUnrealizedPnl, true);
+  pnlEl.textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalUnrealizedPnl, true);
   pnlEl.className = `kpi-value ${summary.totalUnrealizedPnl >= 0 ? 'change-up' : 'change-down'}`;
 
   const pctEl = $('pfUnrealizedPct');
@@ -1304,12 +1333,49 @@ function renderPortfolio() {
   pctEl.className = `kpi-sub mono ${summary.totalUnrealizedPnlPct >= 0 ? 'change-up' : 'change-down'}`;
 
   const realEl = $('pfRealizedPnl');
-  realEl.textContent = formatPortfolioUnit(summary.totalRealizedPnl, true);
+  realEl.textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalRealizedPnl, true);
   realEl.className = `kpi-value ${summary.totalRealizedPnl >= 0 ? 'change-up' : 'change-down'}`;
 
-  $('pfDayChange').textContent = `Günlük etki: ${formatPortfolioUnit(summary.totalDayChange, true)}`;
+  $('pfDayChange').textContent = masked
+    ? `Günlük etki: ${MASK_STR}`
+    : `Günlük etki: ${formatPortfolioUnit(summary.totalDayChange, true)}`;
 
-  // Fintables-style Best & Worst Performers since purchase date
+  // Always-On 3-Pill Portfolio Health Strip
+  const divEl = $('pfHealthDiversification');
+  const liqEl = $('pfHealthLiquidity');
+  const concEl = $('pfHealthConcentration');
+  if (divEl && liqEl && concEl) {
+    const activeCategories = new Set(holdings.map((h) => h.category || 'gold'));
+    const catCount = activeCategories.size;
+    divEl.className = `pf-health-pill ${catCount >= 3 ? 'good' : holdings.length > 0 && catCount === 1 ? 'warn' : ''}`;
+    divEl.querySelector('strong').textContent = `${catCount} / 4 Varlık Sınıfı`;
+
+    const t0Codes = new Set(
+      state.tefasFunds.filter((f) => String(f.valor || '').includes('T+0')).map((f) => f.code)
+    );
+    const liquidPct = holdings.reduce((acc, h) => {
+      if (h.category === 'fund' && (t0Codes.size === 0 || t0Codes.has(h.asset))) {
+        return acc + (h.weightPct || 0);
+      }
+      return acc;
+    }, 0);
+    liqEl.className = `pf-health-pill ${liquidPct >= 15 ? 'good' : ''}`;
+    liqEl.querySelector('strong').textContent = `%${formatNumber(liquidPct, 1)}`;
+
+    if (holdings.length === 0) {
+      concEl.className = 'pf-health-pill';
+      concEl.querySelector('strong').textContent = 'Henüz Veri Yok';
+    } else {
+      const topHolding = holdings[0];
+      const isConcentrated = topHolding.weightPct > 50;
+      concEl.className = `pf-health-pill ${isConcentrated ? 'warn' : 'good'}`;
+      concEl.querySelector('strong').textContent = isConcentrated
+        ? `Yüksek (${topHolding.shortName} %${formatNumber(topHolding.weightPct, 1)})`
+        : `Dengeli (Maks %${formatNumber(topHolding.weightPct, 1)})`;
+    }
+  }
+
+  // Best & Worst Performers since purchase date
   const hlEl = $('pfHighlights');
   if (hlEl) {
     if (holdings.length > 0) {
@@ -1317,12 +1383,19 @@ function renderPortfolio() {
       const best = byPct[0];
       const worst = byPct[byPct.length - 1];
       hlEl.style.display = 'grid';
+      const bestValStr = masked ? MASK_STR : `${best.unrealizedPnl >= 0 ? '+' : ''}${escapeHtml(formatTRY(best.unrealizedPnl, 2))}`;
+      const worstValStr =
+        worst && worst.asset !== best.asset
+          ? masked
+            ? MASK_STR
+            : `${worst.unrealizedPnl >= 0 ? '+' : ''}${escapeHtml(formatTRY(worst.unrealizedPnl, 2))}`
+          : '';
       hlEl.innerHTML = `
         <div class="card pf-hl-card" style="border-color: rgba(22, 199, 132, 0.35)">
           <div class="kpi-label">En Çok Kazandıran (Alımdan Bu Yana)</div>
           <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:4px;flex-wrap:wrap">
             <strong>${escapeHtml(best.name)}</strong>
-            <span class="mono change-up" style="font-weight:700">${best.unrealizedPnl >= 0 ? '+' : ''}${escapeHtml(formatTRY(best.unrealizedPnl, 2))} (${escapeHtml(formatPct(best.unrealizedPnlPct))})</span>
+            <span class="mono change-up" style="font-weight:700">${bestValStr} (${escapeHtml(formatPct(best.unrealizedPnlPct))})</span>
           </div>
           <div class="inst-code">${best.firstBuyDate ? `İlk alım: ${escapeHtml(best.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(best.weightPct, 1)}</div>
         </div>
@@ -1332,7 +1405,7 @@ function renderPortfolio() {
                 <div class="kpi-label">En Zayıf Performans (Alımdan Bu Yana)</div>
                 <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:4px;flex-wrap:wrap">
                   <strong>${escapeHtml(worst.name)}</strong>
-                  <span class="mono ${worst.unrealizedPnl >= 0 ? 'change-up' : 'change-down'}" style="font-weight:700">${worst.unrealizedPnl >= 0 ? '+' : ''}${escapeHtml(formatTRY(worst.unrealizedPnl, 2))} (${escapeHtml(formatPct(worst.unrealizedPnlPct))})</span>
+                  <span class="mono ${worst.unrealizedPnl >= 0 ? 'change-up' : 'change-down'}" style="font-weight:700">${worstValStr} (${escapeHtml(formatPct(worst.unrealizedPnlPct))})</span>
                 </div>
                 <div class="inst-code">${worst.firstBuyDate ? `İlk alım: ${escapeHtml(worst.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(worst.weightPct, 1)}</div>
               </div>`
@@ -1373,7 +1446,7 @@ function renderPortfolio() {
   // Holdings table (4 crisp columns on mobile, 6 on >=640px)
   const hBody = $('pfHoldingsTbody');
   if (holdings.length === 0) {
-    hBody.innerHTML = `<tr><td colspan="6" class="empty-state">Sepetinizde henüz varlık yok. Yukarıdan tarih seçerek Altın, Döviz, BIST veya TEFAS fonu ekleyin ya da "Örnek Sepet Yükle" butonunu deneyin.</td></tr>`;
+    hBody.innerHTML = `<tr><td colspan="6" class="empty-state">Sepetinizde henüz varlık yok. Yukarıdan tarih seçerek Altın, Döviz, BIST veya TEFAS fonu ekleyin ya da "Örnek Sepet" butonunu deneyin.</td></tr>`;
   } else {
     hBody.innerHTML = holdings
       .map((h) => {
@@ -1388,9 +1461,9 @@ function renderPortfolio() {
           <td class="right mono">${formatNumber(h.qty, h.qty % 1 === 0 ? 0 : 3)} ${escapeHtml(h.unit)}</td>
           <td class="right hide-sm mono">${formatTRY(h.avgCost, priceDec)}</td>
           <td class="right hide-sm mono">${formatTRY(h.livePrice, priceDec)}</td>
-          <td class="right mono" style="font-weight:700">${formatTRY(h.currentValue, 2)}</td>
+          <td class="right mono" style="font-weight:700">${masked ? MASK_STR : formatTRY(h.currentValue, 2)}</td>
           <td class="right mono ${cls}" style="font-weight:700">
-            ${h.unrealizedPnl >= 0 ? '+' : ''}${formatTRY(h.unrealizedPnl, 2)}
+            ${masked ? MASK_STR : `${h.unrealizedPnl >= 0 ? '+' : ''}${formatTRY(h.unrealizedPnl, 2)}`}
             <div style="font-size:0.72rem">${formatPct(h.unrealizedPnlPct)}</div>
           </td>
         </tr>`;
@@ -1420,7 +1493,7 @@ function renderPortfolio() {
           }</span></td>
           <td class="right hide-sm mono">${qtyStr}</td>
           <td class="right hide-sm mono">${formatTRY(tx.unitPrice, 2)}</td>
-          <td class="right mono">${formatTRY(total, 2)}</td>
+          <td class="right mono">${masked ? MASK_STR : formatTRY(total, 2)}</td>
           <td class="right"><button class="mini-btn danger" data-del-tx="${tx.id}">Sil</button></td>
         </tr>`;
       })
@@ -1428,12 +1501,46 @@ function renderPortfolio() {
   }
 }
 
-function loadSamplePortfolio() {
+function loadSamplePortfolio(tierTry = null) {
   const allMap = getAllPortfolioQuotesMap();
   const g24 = getUnitTryPrice('GRAM24', allMap, 'sell') || 6200;
   const usd = getUnitTryPrice('USDTRY', allMap, 'sell') || 51.2;
   const thyao = getUnitTryPrice('THYAO', allMap, 'sell') || 324.5;
   const pry = getUnitTryPrice('PRY', allMap, 'sell') || 1.8426;
+
+  if (tierTry && Number(tierTry) > 0) {
+    const t = Number(tierTry);
+    if (t <= 5000) {
+      state.portfolioTx = [
+        { id: 's1', asset: 'GRAM24', side: 'buy', qty: Number(((t * 0.45) / g24).toFixed(3)), unitPrice: Number((g24 * 0.93).toFixed(2)), date: '2026-09-12', includeBsmv: true },
+        { id: 's2', asset: 'PRY', side: 'buy', qty: Math.max(1, Math.round((t * 0.35) / pry)), unitPrice: Number((pry * 0.96).toFixed(4)), date: '2026-10-15', includeBsmv: false },
+        { id: 's3', asset: 'THYAO', side: 'buy', qty: Math.max(1, Math.round((t * 0.2) / thyao)), unitPrice: Number((thyao * 0.94).toFixed(2)), date: '2026-10-28', includeBsmv: false }
+      ];
+      state.pfGoalTry = 10000;
+    } else if (t >= 1000000) {
+      state.portfolioTx = [
+        { id: 's1', asset: 'GRAM24', side: 'buy', qty: Number(((t * 0.3) / g24).toFixed(2)), unitPrice: Number((g24 * 0.89).toFixed(2)), date: '2026-06-18', includeBsmv: true },
+        { id: 's2', asset: 'PRY', side: 'buy', qty: Math.max(1, Math.round((t * 0.25) / pry)), unitPrice: Number((pry * 0.965).toFixed(4)), date: '2026-10-20', includeBsmv: false },
+        { id: 's3', asset: 'THYAO', side: 'buy', qty: Math.max(1, Math.round((t * 0.25) / thyao)), unitPrice: Number((thyao * 0.91).toFixed(2)), date: '2026-08-14', includeBsmv: false },
+        { id: 's4', asset: 'USDTRY', side: 'buy', qty: Math.max(1, Math.round((t * 0.2) / usd)), unitPrice: Number((usd * 0.94).toFixed(4)), date: '2026-07-22', includeBsmv: true }
+      ];
+      state.pfGoalTry = 10000000;
+    } else {
+      state.portfolioTx = [
+        { id: 's1', asset: 'GRAM24', side: 'buy', qty: Number(((t * 0.35) / g24).toFixed(2)), unitPrice: Number((g24 * 0.91).toFixed(2)), date: '2026-07-14', includeBsmv: true },
+        { id: 's2', asset: 'PRY', side: 'buy', qty: Math.max(1, Math.round((t * 0.25) / pry)), unitPrice: Number((pry * 0.965).toFixed(4)), date: '2026-11-01', includeBsmv: false },
+        { id: 's3', asset: 'THYAO', side: 'buy', qty: Math.max(1, Math.round((t * 0.25) / thyao)), unitPrice: Number((thyao * 0.92).toFixed(2)), date: '2026-09-05', includeBsmv: false },
+        { id: 's4', asset: 'USDTRY', side: 'buy', qty: Math.max(1, Math.round((t * 0.15) / usd)), unitPrice: Number((usd * 0.94).toFixed(4)), date: '2026-08-20', includeBsmv: true }
+      ];
+      state.pfGoalTry = 500000;
+    }
+    saveJson(STORAGE_KEYS.portfolioGoal, state.pfGoalTry);
+    saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
+    renderPortfolio();
+    renderPulseCommandCard();
+    showToast(`${formatTRY(t, 0)} ölçeğinde örnek sepet yüklendi.`, 'up');
+    return;
+  }
 
   state.portfolioTx = [
     { id: 's1', asset: 'GRAM24', side: 'buy', qty: 12, unitPrice: Number((g24 * 0.89).toFixed(2)), date: '2026-07-14', includeBsmv: true },
@@ -1444,6 +1551,7 @@ function loadSamplePortfolio() {
   ];
   saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
   renderPortfolio();
+  renderPulseCommandCard();
   showToast('Çoklu varlık örnek sepeti (Altın + Döviz + BIST + TEFAS) yüklendi.', 'up');
 }
 
@@ -1513,14 +1621,40 @@ function renderBanksView() {
   // Single-pass min/max instead of 3 redundant sorts
   let tightestBank = adjustedBanks[0];
   let bestSellBank = adjustedBanks[0];
+  let worstSellBank = adjustedBanks[0];
   let bestBuyBank = adjustedBanks[0];
   let maxSpreadPct = 1;
   for (let i = 0; i < adjustedBanks.length; i++) {
     const b = adjustedBanks[i];
     if (b.spreadPct < tightestBank.spreadPct) tightestBank = b;
     if (b.sell < bestSellBank.sell) bestSellBank = b;
+    if (b.sell > worstSellBank.sell) worstSellBank = b;
     if (b.buy > bestBuyBank.buy) bestBuyBank = b;
     if (b.spreadPct > maxSpreadPct) maxSpreadPct = b.spreadPct;
+  }
+
+  const amountTry = normalizeCapitalTier(state.capitalTierTry);
+  const offHoursEl = $('bankOffHoursBanner');
+  if (offHoursEl) {
+    const isOffHours = data.session && data.session.isBusinessHours === false;
+    offHoursEl.classList.toggle('hidden', !isOffHours);
+  }
+
+  const impactEl = $('bankSpreadImpactCallout');
+  if (impactEl && bestSellBank && worstSellBank && bestSellBank.sell > 0) {
+    const savingTry = Math.max(0, amountTry * ((worstSellBank.sell - bestSellBank.sell) / bestSellBank.sell));
+    const bestSpreadCost = computeSpreadCostTry(amountTry, bestSellBank.spreadPct);
+    impactEl.innerHTML = `<strong class="mono">${formatTRY(amountTry, 0)}</strong> alımda en ucuz <strong>${escapeHtml(
+      bestSellBank.name
+    )}</strong> ile en geniş makaslı <strong>${escapeHtml(
+      worstSellBank.name
+    )}</strong> arasında <strong class="mono change-up">+${formatTRY(
+      savingTry,
+      0
+    )}</strong> fark var. <span class="inst-code">(${escapeHtml(bestSellBank.name)} tahmini makas maliyeti: ~${formatTRY(
+      bestSpreadCost,
+      0
+    )})</span>`;
   }
 
   $('bankSessionState').textContent = data.session?.sessionLabel || '—';
@@ -1555,6 +1689,7 @@ function renderBanksView() {
       const isBestBuy = bestBuyBank?.id === b.id;
       const widthPct = Math.min(100, (b.spreadPct / maxSpreadPct) * 100);
       const diffCls = b.haremSellDiff > 0 ? 'change-down' : 'change-up';
+      const spreadCostTry = computeSpreadCostTry(amountTry, b.spreadPct);
 
       const bankTypeLabel =
         b.type === 'Dijital'
@@ -1582,6 +1717,7 @@ function renderBanksView() {
         <td class="right mono">
           <span class="spread-meter"><span class="spread-meter-fill" style="width:${widthPct.toFixed(0)}%"></span></span>
           <strong>%${formatNumber(b.spreadPct, 2)}</strong>
+          <div class="inst-code mono">~${formatTRY(spreadCostTry, 0)}</div>
         </td>
         <td class="right hide-sm mono ${diffCls}">
           ${b.haremSellDiff >= 0 ? '+' : ''}${formatTRY(b.haremSellDiff, dec)}
@@ -1812,7 +1948,7 @@ async function loadBistChart() {
   $('bistChartSub').textContent = `${item.id} • ${item.sector}`;
   $('bistChartPrice').textContent = item.isIndex ? formatNumber(item.price, 2) : formatTRY(item.price, 2);
 
-  // Render Fintables-style Fundamental Scorecard for stocks
+  // Render Fundamental Scorecard for stocks
   const scEl = $('bistScorecard');
   if (scEl) {
     const f = item.fundamentals;
@@ -2821,14 +2957,102 @@ function bindInteractions() {
     renderPortfolio();
   });
 
-  $('loadSamplePortfolioBtn').addEventListener('click', loadSamplePortfolio);
+  $('loadSamplePortfolioBtn').addEventListener('click', () => loadSamplePortfolio());
+  $('pfSampleTierGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sample-tier]');
+    if (!btn) return;
+    const tier = Number(btn.dataset.sampleTier);
+    if (Number.isFinite(tier) && tier > 0) {
+      loadSamplePortfolio(tier);
+    }
+  });
+  $('pfPrivacyMaskBtn')?.addEventListener('click', () => togglePrivacyMask());
+  $('privacyMaskBtn')?.addEventListener('click', () => togglePrivacyMask());
   $('exportPortfolioCsvBtn').addEventListener('click', exportPortfolioCsv);
   $('clearPortfolioBtn').addEventListener('click', () => {
     if (state.portfolioTx.length === 0) return;
     state.portfolioTx = [];
     saveJson(STORAGE_KEYS.portfolio, []);
     renderPortfolio();
+    renderPulseCommandCard();
     showToast('Tüm portföy işlemleri temizlendi.');
+  });
+
+  // M1: Universal Capital Tier, UI Density, Capital Planner & Bank Capital Bar
+  $('capitalTierGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-capital-tier]');
+    if (!btn) return;
+    setCapitalTier(Number(btn.dataset.capitalTier));
+  });
+
+  $('uiDensityGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ui-density]');
+    if (!btn) return;
+    applyUiDensity(btn.dataset.uiDensity);
+  });
+
+  $('plannerAmount')?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    if (Number.isFinite(val) && val >= 100) {
+      setCapitalTier(val, { skipPlannerInput: true });
+    }
+  });
+
+  $('plannerRiskGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-planner-risk]');
+    if (!btn) return;
+    state.plannerRisk = btn.dataset.plannerRisk;
+    setActiveChip($('plannerRiskGroup'), btn);
+    renderCapitalPlanner();
+  });
+
+  $('plannerHorizonGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-planner-horizon]');
+    if (!btn) return;
+    state.plannerHorizon = Number(btn.dataset.plannerHorizon) || 90;
+    setActiveChip($('plannerHorizonGroup'), btn);
+    renderCapitalPlanner();
+  });
+
+  $('plannerToAdvisorBtn')?.addEventListener('click', () => {
+    if ($('advisorAmount')) $('advisorAmount').value = String(Math.round(state.capitalTierTry));
+    switchView('advisor');
+  });
+
+  $('bankTierGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-bank-tier]');
+    if (!btn) return;
+    setCapitalTier(Number(btn.dataset.bankTier));
+  });
+
+  $('bankAmountInput')?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    if (Number.isFinite(val) && val >= 100) {
+      setCapitalTier(val, { skipBankInput: true });
+    }
+  });
+
+  // M1: Plain-Turkish Finance Glossary (? triggers + modal close)
+  document.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-jargon]');
+    if (!chip) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openJargonModal(chip.dataset.jargon);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('jargonBackdrop')?.classList.contains('open')) {
+      closeJargonModal();
+      return;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target?.matches?.('[data-jargon]')) {
+      e.preventDefault();
+      openJargonModal(e.target.dataset.jargon);
+    }
+  });
+  $('jargonCloseBtn')?.addEventListener('click', closeJargonModal);
+  $('jargonBackdrop')?.addEventListener('click', (e) => {
+    if (e.target === $('jargonBackdrop')) closeJargonModal();
   });
 
   // Banks controls
@@ -3080,8 +3304,6 @@ function renderOpportunityRadar() {
   if (!quote) return;
 
   const dec = asset === 'GRAM24' ? 2 : 4;
-  const unitLabel = asset === 'GRAM24' ? '10 gr' : asset === 'USDTRY' ? '100 $' : '100 €';
-  const sampleUnits = asset === 'GRAM24' ? 10 : 100;
   const streetSell = quote.sell;
 
   const banks = bankSnapshot?.banks || [];
@@ -3096,6 +3318,9 @@ function renderOpportunityRadar() {
 
   const streetWins = streetSell <= bestSellWithBsmv;
   const bestPrice = streetWins ? streetSell : bestSellWithBsmv;
+  const capitalTry = normalizeCapitalTier(state.capitalTierTry);
+  const sampleUnits = bestPrice > 0 ? capitalTry / bestPrice : 1;
+  const unitLabel = `${formatTRY(capitalTry, 0)}`;
   const bestSource = streetWins
     ? asset === 'GRAM24'
       ? 'Kapalıçarşı / Serbest Piyasa'
@@ -3616,7 +3841,7 @@ function renderAliCahitReport(report) {
   }
 
   resultEl.innerHTML = `
-    <!-- TAB 1: Yönetici Kararı (Concise Executive Decision) -->
+    <!-- TAB 1: Yatırım Kararı (Concise Decision Summary) -->
     <div class="exec-pane active" data-adv-pane="decision">
       <div class="card advisor-verdict-card">
         <div class="advisor-verdict-top">
@@ -4099,17 +4324,17 @@ async function openBistDetailDrawer(symbol) {
               </div>
               <div class="exec-fund-grid">
                 <div class="exec-fund-card">
-                  <span class="exec-kicker">F/K (FİYAT / KAZANÇ)</span>
+                  <span class="exec-kicker">F/K (FİYAT / KAZANÇ) <span class="jargon-chip" role="button" tabindex="0" data-jargon="fk" aria-label="F/K nedir?">?</span></span>
                   <strong class="mono">${formatNumber(f.fk, 1)}x</strong>
                   <span class="inst-code">Yıllık kârına göre değerleme çarpanı</span>
                 </div>
                 <div class="exec-fund-card">
-                  <span class="exec-kicker">PD / DD</span>
+                  <span class="exec-kicker">PD / DD <span class="jargon-chip" role="button" tabindex="0" data-jargon="pddd" aria-label="PD/DD nedir?">?</span></span>
                   <strong class="mono">${formatNumber(f.pddd, 2)}x</strong>
                   <span class="inst-code">Defter değerine göre piyasa fiyatı</span>
                 </div>
                 <div class="exec-fund-card">
-                  <span class="exec-kicker">ÖZSERMAYE KÂRLILIĞI (ROE)</span>
+                  <span class="exec-kicker">ÖZSERMAYE KÂRLILIĞI (ROE) <span class="jargon-chip" role="button" tabindex="0" data-jargon="roe" aria-label="ROE nedir?">?</span></span>
                   <strong class="mono change-up">%${formatNumber(f.roe, 1)}</strong>
                   <span class="inst-code">Şirketin özsermaye üretim gücü</span>
                 </div>
@@ -4507,6 +4732,326 @@ function renderGlobalSearchResults(rawQuery) {
     .join('');
 }
 
+// =========================================================================
+// M1: Multi-Tier Capital Scale, Pulse Command Card, Planner & Jargon Glossary
+// =========================================================================
+const JARGON_GLOSSARY = {
+  bsmv: {
+    title: '%0,2 BSMV (Kambiyo & Altın İşlem Vergisi)',
+    desc: "Türkiye'de banka veya yetkili kurumlardan döviz ve kaydi/fiziki altın alırken devlete ödenen binde 2 işlem vergisidir. Satışta (TL'ye dönüşte) alınmaz.",
+    example: (amt) =>
+      `${formatTRY(amt, 0)} altın veya döviz alımında %0,2 BSMV tam ${formatTRY(amt * BSMV_RATE, 2)} tutar.`
+  },
+  makas: {
+    title: 'Makas (Alış – Satış Fiyat Farkı)',
+    desc: 'Bir varlığın alış ve satış fiyatı arasındaki farktır. Makas ne kadar darsa al-sat maliyetin o kadar düşük olur.',
+    example: (amt) =>
+      `${formatTRY(amt, 0)} işlemde %1,40 banka makası yaklaşık ${formatTRY(computeSpreadCostTry(amt, 1.4), 0)} maliyet oluşturur; dar makaslı kanal seçerek bu farkı azaltabilirsin.`
+  },
+  stopaj: {
+    title: 'Stopaj (%17,5 Gelir Vergisi Kesintisi)',
+    desc: 'TEFAS para piyasası / borçlanma fonu ve TL mevduat kazancından otomatik kesilen gelir vergisidir. Net kazanç hesabı bu vergiyi düşer.',
+    example: (amt) => {
+      const gross = amt * 0.032;
+      const tax = gross * 0.175;
+      return `${formatTRY(amt, 0)} ile 30 günde ${formatTRY(gross, 0)} brüt fon kazancından ${formatTRY(tax, 0)} stopaj kesilir; eline net ${formatTRY(gross - tax, 0)} geçer.`;
+    }
+  },
+  valor: {
+    title: 'Valör (T+0 Aynı Gün / T+1 Ertesi İş Günü)',
+    desc: 'Fon alım veya satım emrinin nakde dönüşme süresidir. T+0 fonlarda paran aynı iş günü hesabına geçer; T+1 fonlarda 1 iş günü sonra geçer.',
+    example: (amt) =>
+      `${formatTRY(amt, 0)} nakdini 13:30 öncesi T+0 likit fonda değerlendirirsen acil ihtiyaçta aynı gün bozup kullanabilirsin.`
+  },
+  fk: {
+    title: 'F/K (Fiyat / Kazanç Oranı)',
+    desc: 'Hisse fiyatının şirketin yıllık net kârına oranıdır. Şirketin mevcut kârıyla kendi piyasa değerini kaç yılda amorti edebileceğini gösterir.',
+    example: (amt) =>
+      `F/K'sı 6x olan kârlı bir şirkete ${formatTRY(amt, 0)} yatırdığında, sektör ortalamasına göre daha makul bir değerleme çarpanı ödemiş olursun.`
+  },
+  pddd: {
+    title: 'PD/DD (Piyasa Değeri / Defter Değeri)',
+    desc: 'Şirketin borsa değerinin özsermayesine oranıdır. 1,0x altı hissenin muhasebe özsermayesinin altında fiyatlandığına işaret eder.',
+    example: (amt) =>
+      `PD/DD'si 1,2x olan bir hissede ${formatTRY(amt, 0)} yatırım, şirketin özsermayesinin %20 üzerinde fiyatlandığını gösterir.`
+  },
+  roe: {
+    title: 'ROE (Özsermaye Kârlılığı)',
+    desc: 'Şirketin kendi özsermayesiyle yılda yüzde kaç kâr ürettiğini gösterir. Enflasyonun üzerindeki istikrarlı ROE güçlü şirket işaretidir.',
+    example: (amt) =>
+      `%35 ROE ile çalışan bir şirkette özsermaye her yıl büyür; ${formatTRY(amt, 0)} uzun vadeli yatırımda bileşik etki yaratır.`
+  },
+  avgcost: {
+    title: 'Ağırlıklı Ortalama Maliyet',
+    desc: 'Farklı tarihlerde ve fiyatlarda yaptığın tüm alımların toplam maliyetinin toplam miktara bölünmesiyle oluşan gerçek birim maliyetindir.',
+    example: (amt) =>
+      `${formatTRY(amt, 0)} tutarı iki farklı günde bölerek aldığında, kâr/zararın bu iki alımın ağırlıklı ortalamasına göre hesaplanır.`
+  },
+  rsi: {
+    title: 'RSI (Göreceli Güç Endeksi)',
+    desc: '0 ile 100 arasında fiyat ivmesini ölçer. 70 üzeri aşırı alım (ısınma), 30 altı aşırı satım (tepki bölgesi) olarak izlenir.',
+    example: (amt) =>
+      `RSI 75 üzerindeyken ${formatTRY(amt, 0)} tek seferde girmek yerine kademeli alım planlamak riskini azaltır.`
+  },
+  dca: {
+    title: 'DCA (Kademeli / Düzenli Alım)',
+    desc: 'Tüm parayı tek günde yatırmak yerine belirli aralıklarla parça parça alım yaparak fiyat dalgalanmalarını dengeleme yöntemidir.',
+    example: (amt) =>
+      `${formatTRY(amt, 0)} tutarı 4 eşit parçada (${formatTRY(amt / 4, 0)}) kademeli almak, tepeden yakalanma riskini ciddi ölçüde düşürür.`
+  }
+};
+
+function openJargonModal(key) {
+  const entry = JARGON_GLOSSARY[key];
+  const backdrop = $('jargonBackdrop');
+  if (!entry || !backdrop) return;
+  const amt = normalizeCapitalTier(state.capitalTierTry);
+  if ($('jargonModalTitle')) $('jargonModalTitle').textContent = entry.title;
+  if ($('jargonModalDesc')) $('jargonModalDesc').textContent = entry.desc;
+  if ($('jargonModalExample')) {
+    $('jargonModalExample').innerHTML = `<span class="exec-kicker" style="margin-bottom:4px">SENİN ÖLÇEĞİNDE ÖRNEK (${formatTRY(
+      amt,
+      0
+    )})</span><div>${escapeHtml(entry.example(amt))}</div>`;
+  }
+  backdrop.classList.add('open');
+  backdrop.setAttribute('aria-hidden', 'false');
+}
+
+function closeJargonModal() {
+  const backdrop = $('jargonBackdrop');
+  if (!backdrop) return;
+  backdrop.classList.remove('open');
+  backdrop.setAttribute('aria-hidden', 'true');
+}
+
+function syncCapitalTierUi({ skipPlannerInput = false, skipBankInput = false } = {}) {
+  const amt = normalizeCapitalTier(state.capitalTierTry);
+  const tierLabelText =
+    amt < 10000 ? 'Başlangıç Ölçeği' : amt >= 1000000 ? 'Varlık Yönetimi' : 'Büyüme Ölçeği';
+
+  if ($('capitalTierLabel')) {
+    $('capitalTierLabel').textContent = `${tierLabelText} • ${formatTRY(amt, 0)}`;
+  }
+
+  // Sync chip active state on both #capitalTierGroup and #bankTierGroup
+  const syncGroup = (groupId, attr) => {
+    const grp = $(groupId);
+    if (!grp) return;
+    grp.querySelectorAll('button').forEach((btn) => {
+      const isMatch = Number(btn.getAttribute(attr)) === amt;
+      btn.classList.toggle('active', isMatch);
+      btn.setAttribute('aria-pressed', String(isMatch));
+    });
+  };
+  syncGroup('capitalTierGroup', 'data-capital-tier');
+  syncGroup('bankTierGroup', 'data-bank-tier');
+
+  if (!skipPlannerInput && $('plannerAmount')) {
+    $('plannerAmount').value = String(Math.round(amt));
+  }
+  if (!skipBankInput && $('bankAmountInput')) {
+    $('bankAmountInput').value = String(Math.round(amt));
+  }
+}
+
+function setCapitalTier(amountTry, opts = {}) {
+  const safeAmt = normalizeCapitalTier(amountTry);
+  state.capitalTierTry = safeAmt;
+  saveJson(STORAGE_KEYS.capitalTier, safeAmt);
+  syncCapitalTierUi(opts);
+  renderPulseCommandCard();
+  renderCapitalPlanner();
+  renderOpportunityRadar();
+  if (state.banksByAsset[state.bankAsset]) {
+    renderBanksView();
+  }
+}
+
+function applyUiDensity(mode, { persist = true } = {}) {
+  const normalized = mode === 'summary' ? 'summary' : 'detail';
+  state.uiDensity = normalized;
+  if (persist) saveJson(STORAGE_KEYS.uiDensity, normalized);
+  document.body.classList.toggle('ui-compact', normalized === 'summary');
+  const grp = $('uiDensityGroup');
+  if (grp) {
+    grp.querySelectorAll('[data-ui-density]').forEach((btn) => {
+      const active = btn.dataset.uiDensity === normalized;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+}
+
+function togglePrivacyMask(force = null, { persist = true } = {}) {
+  const next = typeof force === 'boolean' ? force : !state.privacyMask;
+  state.privacyMask = next;
+  if (persist) saveJson(STORAGE_KEYS.privacyMask, next);
+
+  [$('privacyMaskBtn'), $('pfPrivacyMaskBtn')].forEach((btn) => {
+    if (!btn) return;
+    btn.classList.toggle('active', next);
+    btn.setAttribute('aria-pressed', String(next));
+    btn.textContent = next ? 'Göster' : 'Gizle';
+  });
+
+  renderPulseCommandCard();
+  renderPortfolio();
+}
+
+function renderPulseCommandCard() {
+  const pfValEl = $('pulsePortfolioVal');
+  const pfSubEl = $('pulsePortfolioSub');
+  const spValEl = $('pulseSpreadVal');
+  const spSubEl = $('pulseSpreadSub');
+  const mvValEl = $('pulseTopMoverVal');
+  const mvSubEl = $('pulseTopMoverSub');
+  if (!pfValEl || !spValEl || !mvValEl) return;
+
+  const amt = normalizeCapitalTier(state.capitalTierTry);
+  const masked = Boolean(state.privacyMask);
+
+  // 1. Portföy Nabzı (surgical textContent)
+  if (state.portfolioTx.length > 0) {
+    const { summary } = calculatePortfolio(state.portfolioTx, getAllPortfolioQuotesMap(), state.pfValuationMode);
+    pfValEl.textContent = masked ? '•••• ₺' : formatTRY(summary.totalValue, 0);
+    const dayPrefix = summary.totalDayChange >= 0 ? '+' : '';
+    pfSubEl.textContent = masked
+      ? `Günlük: •••• ₺ (${formatPct(summary.totalUnrealizedPnlPct)})`
+      : `Bugün: ${dayPrefix}${formatTRY(summary.totalDayChange, 0)} • K/Z: ${formatPct(summary.totalUnrealizedPnlPct)}`;
+  } else {
+    pfValEl.textContent = 'Sepet Henüz Boş';
+    pfSubEl.textContent = `${formatTRY(amt, 0)} için aşağıdan dağılımını planla`;
+  }
+
+  // 2. Seçili Ölçekte Makas Avantajı (surgical textContent)
+  const asset = state.radarAsset || 'GRAM24';
+  const quote = state.quotesMap[asset];
+  const bankSnap = state.banksByAsset[asset];
+  if (quote && bankSnap?.banks?.length) {
+    const banks = bankSnap.banks;
+    const prefBank = banks.find((b) => b.id === state.preferredBank) || banks[0];
+    const bestSell = Math.min(quote.sell, ...banks.map((b) => b.sell * (1 + BSMV_RATE)));
+    const prefSell = prefBank ? prefBank.sell * (1 + BSMV_RATE) : quote.sell * 1.015;
+    const diffTry = bestSell > 0 ? Math.max(0, (amt / bestSell) * (prefSell - bestSell)) : 0;
+    spValEl.textContent = `+${formatTRY(diffTry, 0)}`;
+    spSubEl.textContent = `${formatTRY(amt, 0)} ${quote.shortName || asset} alımında kanal farkı`;
+  } else {
+    const estDiff = computeSpreadCostTry(amt, 1.25);
+    spValEl.textContent = `~${formatTRY(estDiff, 0)}`;
+    spSubEl.textContent = `${formatTRY(amt, 0)} işlemde tahmini makas etkisi`;
+  }
+
+  // 3. Günün En Güçlü Hareketi (surgical textContent)
+  let topMover = null;
+  for (const q of state.quotes) {
+    if (!topMover || Math.abs(q.changePct || 0) > Math.abs(topMover.changePct || 0)) {
+      topMover = { name: q.shortName || q.name, pct: Number(q.changePct || 0), price: formatCurrency(q.sell, q.currency, q.decimals) };
+    }
+  }
+  for (const s of state.bist?.stocks || []) {
+    if (!topMover || Math.abs(s.changePct || 0) > Math.abs(topMover.changePct || 0)) {
+      topMover = { name: s.id, pct: Number(s.changePct || 0), price: formatTRY(s.price, 2) };
+    }
+  }
+  if (topMover) {
+    mvValEl.textContent = `${topMover.name} ${formatPct(topMover.pct)}`;
+    mvValEl.className = `pulse-kpi-val mono ${topMover.pct >= 0 ? 'change-up' : 'change-down'}`;
+    mvSubEl.textContent = `Canlı fiyat: ${topMover.price}`;
+  }
+}
+
+function renderCapitalPlanner() {
+  const out = $('plannerResult');
+  if (!out) return;
+
+  const amt = normalizeCapitalTier(state.capitalTierTry);
+  const topPpf = (state.tefasFunds || []).find((f) => Number(f.return1m) > 0);
+  const ppfMonthlyReturnPct = topPpf ? Number(topPpf.return1m) : 3.2;
+
+  const bankSnap = state.banksByAsset[state.radarAsset || 'GRAM24'];
+  const avgBankSpreadPct =
+    bankSnap?.banks?.length > 0
+      ? bankSnap.banks.reduce((s, b) => s + Number(b.spreadPct || 0), 0) / bankSnap.banks.length
+      : 1.4;
+
+  const plan = simulateCapitalPlan({
+    amountTry: amt,
+    riskProfile: state.plannerRisk,
+    horizonDays: state.plannerHorizon,
+    quotesMap: getAllPortfolioQuotesMap(),
+    ppfMonthlyReturnPct,
+    avgBankSpreadPct
+  });
+
+  const bucketColors = {
+    gold: '#c9a23f',
+    ppf: '#16c784',
+    bist: '#3b82f6',
+    fx: '#f59e0b'
+  };
+
+  const barHtml = plan.buckets
+    .filter((b) => b.weightPct > 0)
+    .map(
+      (b) =>
+        `<div class="alloc-seg" style="width:${b.weightPct}%;background:${bucketColors[b.id] || '#94a3b8'}" title="${escapeHtml(
+          b.label
+        )}: %${b.weightPct}"></div>`
+    )
+    .join('');
+
+  const rowsHtml = plan.buckets
+    .filter((b) => b.weightPct > 0)
+    .map((b) => {
+      const unitStr =
+        b.units !== null && Number.isFinite(b.units)
+          ? `≈ ${formatNumber(b.units, b.id === 'gold' ? 3 : b.id === 'fx' ? 2 : 0)} ${escapeHtml(b.unitLabel)}`
+          : `BIST pay dağılımı`;
+      return `<div class="planner-bucket-row">
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:6px">
+            <i class="legend-dot" style="background:${bucketColors[b.id] || '#94a3b8'}"></i>
+            <strong>${escapeHtml(b.label)}</strong>
+            <span class="tag">%${b.weightPct}</span>
+          </div>
+          <div class="inst-code mono" style="margin-top:2px">${unitStr}</div>
+        </div>
+        <div style="text-align:right;flex-shrink:0">
+          <div class="mono" style="font-weight:800">${formatTRY(b.amountTry, 0)}</div>
+          <div class="inst-code mono change-up">+${formatTRY(b.estReturnTry, 0)} net</div>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  out.innerHTML = `
+    <div class="alloc-bar">${barHtml}</div>
+    <div class="planner-summary-strip">
+      <div class="planner-stat-box">
+        <span class="kpi-label">${plan.horizonDays} Gün Tahmini Net Getiri</span>
+        <strong class="mono change-up">+${formatTRY(plan.estimatedNetReturnTry, 0)}</strong>
+        <span class="inst-code">Stopaj sonrası tahmini toplam: ${formatTRY(plan.estimatedFinalTry, 0)}</span>
+      </div>
+      <div class="planner-stat-box">
+        <span class="kpi-label">BSMV (%0,2) Maliyeti <span class="jargon-chip" role="button" tabindex="0" data-jargon="bsmv" aria-label="BSMV nedir?">?</span></span>
+        <strong class="mono">${formatTRY(plan.bsmvCostTry, 2)}</strong>
+        <span class="inst-code">Altın & döviz dilimi vergisi</span>
+      </div>
+      <div class="planner-stat-box">
+        <span class="kpi-label">Tahmini Banka Makası <span class="jargon-chip" role="button" tabindex="0" data-jargon="makas" aria-label="Makas nedir?">?</span></span>
+        <strong class="mono change-down">${formatTRY(plan.bankSpreadCostTry, 0)}</strong>
+        <span class="inst-code">Ort. %${formatNumber(avgBankSpreadPct, 2)} makas bazlı</span>
+      </div>
+    </div>
+    <div class="planner-buckets-grid">${rowsHtml}</div>
+    <div class="planner-tier-note"><strong>${escapeHtml(plan.tierLabel)}:</strong> ${escapeHtml(plan.tierNote)}</div>
+    <p class="planner-disclaimer">
+      * Bu tablo canlı fiyatlar ve 2026 %17,5 PPF stopaj oranıyla hazırlanmış deterministik bir simülasyondur; SPK kapsamında yatırım tavsiyesi değildir.
+    </p>
+  `;
+}
+
 function exportPortfolioBackupJson() {
   const payload = {
     app: 'piyasa-radar-pwa',
@@ -4514,7 +5059,10 @@ function exportPortfolioBackupJson() {
     portfolioTx: state.portfolioTx,
     alerts: state.alerts,
     favorites: state.favorites,
-    pfGoalTry: state.pfGoalTry
+    pfGoalTry: state.pfGoalTry,
+    capitalTierTry: state.capitalTierTry,
+    uiDensity: state.uiDensity,
+    privacyMask: state.privacyMask
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -4522,7 +5070,7 @@ function exportPortfolioBackupJson() {
   a.download = `piyasa-radar-yedek-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
-  showToast('Portföy, favoriler ve alarmlar JSON olarak yedeklendi.', 'up');
+  showToast('Portföy, ölçek ayarları, favoriler ve alarmlar JSON olarak yedeklendi.', 'up');
 }
 
 function importPortfolioBackupJson(file) {
@@ -4543,11 +5091,21 @@ function importPortfolioBackupJson(file) {
         state.favorites = data.favorites;
         saveJson(STORAGE_KEYS.favorites, state.favorites);
       }
-      if (Number.isFinite(Number(data.pfGoalTry)) && Number(data.pfGoalTry) > 0) {
+      if (typeof data.pfGoalTry !== 'boolean' && Number.isFinite(Number(data.pfGoalTry)) && Number(data.pfGoalTry) > 0) {
         state.pfGoalTry = Number(data.pfGoalTry);
         saveJson(STORAGE_KEYS.portfolioGoal, state.pfGoalTry);
       }
+      if (typeof data.capitalTierTry !== 'boolean' && Number.isFinite(Number(data.capitalTierTry)) && Number(data.capitalTierTry) >= 100) {
+        setCapitalTier(Number(data.capitalTierTry));
+      }
+      if (data.uiDensity === 'summary' || data.uiDensity === 'detail') {
+        applyUiDensity(data.uiDensity);
+      }
+      if (typeof data.privacyMask === 'boolean') {
+        togglePrivacyMask(data.privacyMask);
+      }
       renderPortfolio();
+      renderPulseCommandCard();
       updateAlertsBadge();
       showToast('JSON yedeği başarıyla geri yüklendi!', 'up');
     } catch {
@@ -4559,11 +5117,16 @@ function importPortfolioBackupJson(file) {
 
 function boot() {
   initTheme();
+  applyUiDensity(state.uiDensity, { persist: false });
+  togglePrivacyMask(state.privacyMask, { persist: false });
+  syncCapitalTierUi();
   bindNavigation();
   bindInteractions();
   initIosInstallHint();
   updateVipButtons();
   updateAlertsBadge();
+  renderPulseCommandCard();
+  renderCapitalPlanner();
   loadDailyDigestAndCalendar();
 
   mainChart = new RadarChart($('mainChartCanvas'), $('mainChartTooltip'));

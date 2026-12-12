@@ -142,7 +142,60 @@
 
       <!-- ===================== 1. PİYASALAR (KARMA A RADAR KOKPİTİ) ===================== -->
       <section class="view-section active" id="view-markets">
-        <!-- Karma A: Animated Opportunity Radar + 3D Gold Action Keys + 3D Gauge / Ali Cahit Live Alert -->
+        <!-- Evrensel Yatırım Ölçeği + 5-Sn Günlük Nabız & Gizlilik Maskesi -->
+        <div class="card pulse-command-card" id="pulseCommandCard">
+          <div class="pulse-command-top">
+            <div class="pulse-tier-block">
+              <div class="pulse-tier-head">
+                <span class="exec-kicker" style="margin: 0">YATIRIM ÖLÇEĞİ</span>
+                <span class="tag gold" id="capitalTierLabel">Büyüme Ölçeği • 100.000 ₺</span>
+              </div>
+              <div class="chip-group" id="capitalTierGroup" aria-label="Yatırım ölçeği seçimi">
+                <button type="button" class="chip" data-capital-tier="1000" aria-pressed="false">1.000 ₺</button>
+                <button type="button" class="chip active" data-capital-tier="100000" aria-pressed="true">100.000 ₺</button>
+                <button type="button" class="chip" data-capital-tier="5000000" aria-pressed="false">5.000.000 ₺</button>
+              </div>
+            </div>
+            <div class="pulse-controls-right">
+              <div class="chip-group" id="uiDensityGroup" aria-label="Görünüm yoğunluğu">
+                <button type="button" class="chip active" data-ui-density="detail" aria-pressed="true">Detay</button>
+                <button type="button" class="chip" data-ui-density="summary" aria-pressed="false">Özet</button>
+              </div>
+              <button
+                type="button"
+                class="mini-btn privacy-mask-btn"
+                id="privacyMaskBtn"
+                aria-pressed="false"
+                title="Hassas TL bakiyelerini gizle veya göster"
+              >
+                Gizle
+              </button>
+            </div>
+          </div>
+
+          <div class="pulse-kpi-grid" id="pulseKpiGrid">
+            <div class="pulse-kpi-item" id="pulsePortfolioTile">
+              <span class="kpi-label">Portföy Nabzı</span>
+              <strong class="pulse-kpi-val mono" id="pulsePortfolioVal">Sepet Henüz Boş</strong>
+              <span class="pulse-kpi-sub" id="pulsePortfolioSub">Ölçeğine göre planla veya sepet oluştur</span>
+            </div>
+            <div class="pulse-kpi-item" id="pulseSpreadTile">
+              <span class="kpi-label">
+                Seçili Ölçekte Makas Avantajı
+                <span class="jargon-chip" role="button" tabindex="0" data-jargon="makas" aria-label="Makas nedir?">?</span>
+              </span>
+              <strong class="pulse-kpi-val mono change-up" id="pulseSpreadVal">Hesaplanıyor...</strong>
+              <span class="pulse-kpi-sub" id="pulseSpreadSub">100.000 ₺ alımda serbest piyasa farkı</span>
+            </div>
+            <div class="pulse-kpi-item" id="pulseTopMoverTile">
+              <span class="kpi-label">Günün En Güçlü Hareketi</span>
+              <strong class="pulse-kpi-val mono" id="pulseTopMoverVal">—</strong>
+              <span class="pulse-kpi-sub" id="pulseTopMoverSub">Canlı piyasa verisi bekleniyor</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Karma A: Animated Opportunity Radar + Action Keys + Gauge / Ali Cahit Live Alert -->
         <div class="karma-cockpit" id="radarHeroCockpit">
           <div class="card radar-hero-card">
             <div class="radar-hero-top">
@@ -266,6 +319,52 @@
           <div class="digest-body hidden" id="dailyDigestBody"></div>
         </div>
 
+        <!-- Sermayeme Göre Akıllı Dağılım & Getiri Simülatörü -->
+        <div class="card capital-planner-card" id="capitalPlannerCard" style="margin-top: 14px">
+          <div class="card-header">
+            <div>
+              <span class="exec-kicker" style="margin-bottom: 2px">SERMAYE PLANLAYICI • CANLI SİMÜLASYON</span>
+              <h2 class="card-title">Sermayeme Göre Akıllı Dağılım & Getiri Simülatörü</h2>
+            </div>
+            <button type="button" class="mini-btn" id="plannerToAdvisorBtn">Ali Cahit ile Detaylandır →</button>
+          </div>
+
+          <div class="planner-controls-grid">
+            <div class="field">
+              <label for="plannerAmount">Planlanacak Sermaye (₺)</label>
+              <input
+                type="number"
+                id="plannerAmount"
+                class="input-control mono"
+                value="100000"
+                min="100"
+                step="any"
+                inputmode="decimal"
+              />
+            </div>
+            <div class="field">
+              <label>Risk Profili</label>
+              <div class="chip-group" id="plannerRiskGroup" aria-label="Risk profili">
+                <button type="button" class="chip" data-planner-risk="cautious" aria-pressed="false">Temkinli</button>
+                <button type="button" class="chip active" data-planner-risk="balanced" aria-pressed="true">Dengeli</button>
+                <button type="button" class="chip" data-planner-risk="growth" aria-pressed="false">Büyüme</button>
+              </div>
+            </div>
+            <div class="field">
+              <label>Vade</label>
+              <div class="chip-group" id="plannerHorizonGroup" aria-label="Yatırım vadesi">
+                <button type="button" class="chip" data-planner-horizon="30" aria-pressed="false">30 Gün</button>
+                <button type="button" class="chip active" data-planner-horizon="90" aria-pressed="true">90 Gün</button>
+                <button type="button" class="chip" data-planner-horizon="365" aria-pressed="false">1 Yıl</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="plannerResult" class="planner-result" aria-live="polite">
+            <div class="empty-state" style="padding: 14px">Sermaye dağılımı hesaplanıyor...</div>
+          </div>
+        </div>
+
         <div class="section-head" style="margin-top: 16px">
           <div>
             <h2 class="section-title">Canlı Altın & Döviz Piyasası</h2>
@@ -298,7 +397,10 @@
                     <th>Enstrüman</th>
                     <th class="right">Alış</th>
                     <th class="right">Satış</th>
-                    <th class="right hide-sm">Makas</th>
+                    <th class="right hide-sm">
+                      Makas
+                      <span class="jargon-chip" role="button" tabindex="0" data-jargon="makas" aria-label="Makas nedir?">?</span>
+                    </th>
                     <th class="right">Değişim</th>
                     <th class="right hide-sm">İşlem</th>
                   </tr>
@@ -464,6 +566,7 @@
               <label class="toggle-label">
                 <input type="checkbox" id="convBsmvToggle" checked />
                 <span>%0,2 BSMV Vergisi Dahil Et</span>
+                <span class="jargon-chip" role="button" tabindex="0" data-jargon="bsmv" aria-label="BSMV nedir?">?</span>
               </label>
               <span class="tag gold mono wrap-mobile" id="convUnitRateBadge">1 birim = —</span>
             </div>
@@ -473,6 +576,7 @@
               <button class="mini-btn" data-preset="10000">10.000</button>
               <button class="mini-btn" data-preset="50000">50.000</button>
               <button class="mini-btn" data-preset="100000">100.000</button>
+              <button class="mini-btn" data-preset="5000000">5.000.000</button>
               <button class="mini-btn" data-preset="1">1 Birim</button>
               <button class="mini-btn" data-preset="10">10 Birim</button>
             </div>
@@ -507,8 +611,14 @@
               <button type="button" class="chip" data-pf-cur="USD" aria-pressed="false">$ Dolar</button>
               <button type="button" class="chip" data-pf-cur="GOLD" aria-pressed="false">gr Altın</button>
             </div>
+            <button type="button" class="btn privacy-mask-btn" id="pfPrivacyMaskBtn" aria-pressed="false">Gizle</button>
             <button class="btn btn-primary" id="pfRunAiXrayBtn">Ali Cahit Portföy Röntgeni (YZ)</button>
             <button class="btn" id="loadSamplePortfolioBtn">Örnek Sepet</button>
+            <div class="chip-group" id="pfSampleTierGroup" aria-label="Ölçeğe göre örnek sepet yükle">
+              <button type="button" class="chip" data-sample-tier="1000">1.000 ₺</button>
+              <button type="button" class="chip" data-sample-tier="100000">100.000 ₺</button>
+              <button type="button" class="chip" data-sample-tier="5000000">5.000.000 ₺</button>
+            </div>
             <button class="btn" id="exportPortfolioCsvBtn">CSV</button>
             <button class="btn" id="pfBackupJsonBtn" title="Portföy ve alarmları JSON olarak yedekle">Yedek Al</button>
             <button class="btn" id="pfRestoreJsonBtn" title="JSON yedeğini geri yükle">Yedek Yükle</button>
@@ -551,10 +661,26 @@
           </div>
         </div>
 
+        <!-- Always-On 3-Pill Portfolio Health Strip -->
+        <div class="pf-health-strip" id="pfHealthStrip" aria-label="Portföy sağlık özeti">
+          <div class="pf-health-pill" id="pfHealthDiversification">
+            <span class="pf-health-kicker">Çeşitlendirme</span>
+            <strong class="mono">0 / 4 Varlık Sınıfı</strong>
+          </div>
+          <div class="pf-health-pill" id="pfHealthLiquidity">
+            <span class="pf-health-kicker">T+0 Likit Oran</span>
+            <strong class="mono">%0,0</strong>
+          </div>
+          <div class="pf-health-pill" id="pfHealthConcentration">
+            <span class="pf-health-kicker">Yoğunlaşma Riski</span>
+            <strong class="mono">Henüz Veri Yok</strong>
+          </div>
+        </div>
+
         <!-- Ali Cahit AI Portfolio X-Ray Result (rendered on demand) -->
         <div id="pfAiXrayBox" style="margin-bottom: 16px; display: none"></div>
 
-        <!-- Fintables-style Best / Worst Performer Highlights -->
+        <!-- Best / Worst Performer Highlights -->
         <div id="pfHighlights" class="pf-highlights-grid" style="margin-bottom: 16px; display: none"></div>
 
         <!-- Add Transaction Form -->
@@ -617,7 +743,10 @@
                 <tr>
                   <th>Varlık / Alım Tarihi</th>
                   <th class="right">Miktar</th>
-                  <th class="right hide-sm">Ağ. Ort. Maliyet</th>
+                  <th class="right hide-sm">
+                    Ağ. Ort. Maliyet
+                    <span class="jargon-chip" role="button" tabindex="0" data-jargon="avgcost" aria-label="Ağırlıklı Ortalama Maliyet nedir?">?</span>
+                  </th>
                   <th class="right hide-sm">Canlı Fiyat</th>
                   <th class="right">Güncel Değer</th>
                   <th class="right">Kar / Zarar</th>
@@ -671,8 +800,39 @@
             <label class="toggle-label">
               <input type="checkbox" id="bankBsmvToggle" />
               <span>%0,2 BSMV</span>
+              <span class="jargon-chip" role="button" tabindex="0" data-jargon="bsmv" aria-label="BSMV nedir?">?</span>
             </label>
           </div>
+        </div>
+
+        <!-- Tutar Bazlı Banka Makası Etkisi + Mesai Kalkanı -->
+        <div class="card bank-capital-bar" id="bankCapitalBar" style="margin-bottom: 14px">
+          <div class="bank-capital-controls">
+            <div class="bank-capital-input-wrap">
+              <label for="bankAmountInput" class="exec-kicker" style="margin: 0 0 4px">İŞLEM TUTARI (₺)</label>
+              <input
+                type="number"
+                id="bankAmountInput"
+                class="input-control mono"
+                value="100000"
+                min="100"
+                step="any"
+                inputmode="decimal"
+              />
+            </div>
+            <div class="chip-group" id="bankTierGroup" aria-label="Banka makası için tutar ölçeği">
+              <button type="button" class="chip" data-bank-tier="1000" aria-pressed="false">1.000 ₺</button>
+              <button type="button" class="chip active" data-bank-tier="100000" aria-pressed="true">100.000 ₺</button>
+              <button type="button" class="chip" data-bank-tier="5000000" aria-pressed="false">5.000.000 ₺</button>
+            </div>
+          </div>
+          <div class="bank-spread-callout" id="bankSpreadImpactCallout">
+            100.000 ₺ alımda En İyi Banka ile En Pahalı Banka farkı hesaplanıyor...
+          </div>
+        </div>
+
+        <div class="bank-offhours-banner hidden" id="bankOffHoursBanner" role="status">
+          <strong>Mesai Dışı Makas Kalkanı:</strong> Banka makasları mesai dışında genişledi — acil değilse 09:00–18:00 arası veya serbest piyasa spot farkını kontrol et.
         </div>
 
         <div class="kpi-grid" id="banksKpiGrid">
@@ -718,7 +878,10 @@
                   <th class="right">Alış</th>
                   <th class="right">Satış</th>
                   <th class="right hide-sm">Makas (₺)</th>
-                  <th class="right">Makas (%)</th>
+                  <th class="right">
+                    Makas (%)
+                    <span class="jargon-chip" role="button" tabindex="0" data-jargon="makas" aria-label="Makas nedir?">?</span>
+                  </th>
                   <th class="right hide-sm">Spot Farkı</th>
                 </tr>
               </thead>
@@ -941,7 +1104,10 @@
           <!-- VIP 2: Live Technical Momentum Signals -->
           <div class="card">
             <div class="card-header">
-              <h3 class="card-title">Anlık Momentum & Makas Sinyalleri</h3>
+              <h3 class="card-title">
+                Anlık Momentum & Makas Sinyalleri
+                <span class="jargon-chip" role="button" tabindex="0" data-jargon="rsi" aria-label="RSI nedir?">?</span>
+              </h3>
               <span class="tag gold">VIP</span>
             </div>
             <div id="vipSignalsContent"></div>
@@ -950,7 +1116,10 @@
           <!-- VIP 3: DCA / Kademeli Alım Simülatörü -->
           <div class="card">
             <div class="card-header">
-              <h3 class="card-title">Kademeli Alım (DCA) Simülatörü</h3>
+              <h3 class="card-title">
+                Kademeli Alım (DCA) Simülatörü
+                <span class="jargon-chip" role="button" tabindex="0" data-jargon="dca" aria-label="DCA nedir?">?</span>
+              </h3>
               <span class="tag gold">VIP</span>
             </div>
             <div class="form-grid" style="margin-bottom: 12px">
@@ -1148,10 +1317,12 @@
             </div>
 
             <div class="preset-row" id="execPresets" style="margin-top: 10px">
+              <button type="button" class="mini-btn" data-exec-preset="1000">1.000 ₺</button>
               <button type="button" class="mini-btn" data-exec-preset="5000">5.000 ₺</button>
               <button type="button" class="mini-btn" data-exec-preset="10000">10.000 ₺</button>
               <button type="button" class="mini-btn" data-exec-preset="50000">50.000 ₺</button>
               <button type="button" class="mini-btn" data-exec-preset="100000">100.000 ₺</button>
+              <button type="button" class="mini-btn" data-exec-preset="5000000">5.000.000 ₺</button>
             </div>
 
             <div id="bestExecResult" style="margin-top: 12px">
@@ -1165,12 +1336,18 @@
       <section class="view-section" id="view-funds">
         <div class="section-head">
           <div>
-            <h2 class="section-title">TEFAS Yatırım Fonları (T+0 / T+1 Nakit Yönetimi)</h2>
+            <h2 class="section-title">
+              TEFAS Yatırım Fonları (T+0 / T+1 Nakit Yönetimi)
+              <span class="jargon-chip" role="button" tabindex="0" data-jargon="valor" aria-label="Valör T+0 / T+1 nedir?">?</span>
+            </h2>
             <p class="section-subtitle">
               Paranı 32 gün faize bağlamadan kredi kartı veya kısa vadeli ödemen için T+0 aynı gün / T+1 likit fonlarda değerlendir, stopaj sonrası net kazancını hesapla.
             </p>
           </div>
-          <span class="tag gold" id="tefasSourceTag">TEFAS • 2026 Stopaj %17,5</span>
+          <span class="tag gold" id="tefasSourceTag">
+            TEFAS • 2026 Stopaj %17,5
+            <span class="jargon-chip" role="button" tabindex="0" data-jargon="stopaj" aria-label="Stopaj nedir?">?</span>
+          </span>
         </div>
 
         <!-- TEFAS Fund Return Calculator (3D Elevated Surface) -->
@@ -1208,10 +1385,12 @@
           </div>
 
           <div class="preset-row" id="fundCalcPresets" style="margin-top: 10px">
+            <button type="button" class="mini-btn" data-fund-amount="1000">1.000 ₺</button>
             <button type="button" class="mini-btn" data-fund-amount="20000">20.000 ₺</button>
             <button type="button" class="mini-btn" data-fund-amount="40000">40.000 ₺</button>
             <button type="button" class="mini-btn" data-fund-amount="100000">100.000 ₺</button>
             <button type="button" class="mini-btn" data-fund-amount="300000">300.000 ₺</button>
+            <button type="button" class="mini-btn" data-fund-amount="5000000">5.000.000 ₺</button>
             <button type="button" class="mini-btn" data-fund-days="7">7 Gün</button>
             <button type="button" class="mini-btn" data-fund-days="11">11 Gün</button>
             <button type="button" class="mini-btn" data-fund-days="15">15 Gün</button>
@@ -1284,6 +1463,23 @@
           </div>
           <div id="globalSearchResults" class="drawer-3d-body" style="gap: 8px">
             <div class="empty-state" style="padding: 18px">Aramak istediğin varlığı yaz (Altın, USD, THYAO, Tüpraş, PRY...)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sade Türkçe Finans Sözlüğü Modalı -->
+      <div class="drawer-3d-backdrop" id="jargonBackdrop" aria-hidden="true">
+        <div class="drawer-3d-sheet jargon-modal-sheet" id="jargonModal" role="dialog" aria-modal="true" aria-labelledby="jargonModalTitle">
+          <div class="drawer-3d-head">
+            <div style="min-width: 0">
+              <span class="exec-kicker" style="margin-bottom: 2px">SADE TÜRKÇE FİNANS SÖZLÜĞÜ</span>
+              <h3 id="jargonModalTitle" class="card-title" style="margin: 0; font-size: 1.05rem">Terim Açıklaması</h3>
+            </div>
+            <button type="button" class="icon-btn" id="jargonCloseBtn" aria-label="Sözlüğü kapat">✕</button>
+          </div>
+          <div class="drawer-3d-body" id="jargonModalBody">
+            <p id="jargonModalDesc" style="margin: 0; font-size: 0.92rem; line-height: 1.55"></p>
+            <div class="jargon-example-box" id="jargonModalExample"></div>
           </div>
         </div>
       </div>

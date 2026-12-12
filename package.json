@@ -1,7 +1,7 @@
 {
   "name": "piyasa-radar-pwa",
   "version": "1.0.0",
-  "description": "Türkiye pazarı için canlı Harem Altın WebSocket, döviz, çift yönlü BSMV çevirici, ağırlıklı ortalama maliyetli portföy takibi, canlı banka makasları, BIST ve alarmlar sunan Web PWA.",
+  "description": "Türkiye pazarı için canlı serbest piyasa altın ve döviz WebSocket, çift yönlü BSMV çevirici, ağırlıklı ortalama maliyetli portföy takibi, canlı banka makasları, BIST ve alarmlar sunan Web PWA.",
   "main": "server/index.js",
   "type": "module",
   "engines": {
