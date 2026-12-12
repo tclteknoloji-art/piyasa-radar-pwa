@@ -3426,6 +3426,51 @@ select,
   text-align: center;
 }
 
+.pf-asset-field {
+  grid-column: 1 / -1;
+  gap: 6px;
+}
+
+.pf-asset-search-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.pf-asset-search-input {
+  width: 100%;
+  padding-right: 42px;
+}
+
+.pf-custom-add-box {
+  margin-top: 4px;
+  padding: 10px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(22, 199, 132, 0.12), rgba(212, 175, 55, 0.1));
+  border: 1px dashed rgba(212, 175, 55, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pf-custom-add-head {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.pf-custom-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pf-price-edit-btn {
+  margin-top: 3px;
+  padding: 2px 7px;
+  font-size: 0.68rem;
+  min-height: 24px;
+}
+
 /* =========================================================================
    Executive Investment Presentation Drawer Styles (Boardroom Clarity)
    ========================================================================= */

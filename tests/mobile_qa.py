@@ -1866,9 +1866,48 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             return Boolean(noPulse && noPlanner && radarEl && alertTxt.includes('₺'));
         }""")
 
-        # Privacy Mask on Portfolio (#pfPrivacyMaskBtn)
+        # Privacy Mask on Portfolio (#pfPrivacyMaskBtn) + Searchable YFBL1 & Custom Unlisted Fund Add
         navigate_to_view(page, "portfolio")
         page.wait_for_timeout(200)
+
+        # 8a. Search YFBL1 in #pfAssetSearch and confirm match appears in #pfAssetSuggest
+        page.fill("#pfAssetSearch", "YFBL1")
+        page.wait_for_timeout(150)
+        yfbl1_match = page.locator("#pfAssetSuggest [data-pf-pick='YFBL1']").count()
+        if yfbl1_match > 0:
+            page.locator("#pfAssetSuggest [data-pf-pick='YFBL1']").click()
+            page.wait_for_timeout(120)
+        yfbl1_selected = page.locator("#pfAsset").input_value()
+
+        # 8b. Type an unlisted custom fund code (OZELPPF9), add it as custom fund, submit tx, verify in holdings
+        page.fill("#pfAssetSearch", "OZELPPF9")
+        page.wait_for_timeout(150)
+        page.locator("#pfAssetSuggest [data-pf-custom-code='OZELPPF9'][data-pf-custom-cat='fund']").click()
+        page.wait_for_timeout(200)
+        page.fill("#pfQty", "1000")
+        page.fill("#pfUnitPrice", "2.5")
+        page.locator("#portfolioTxForm button[type='submit']").click()
+        page.wait_for_timeout(200)
+        holdings_txt = page.locator("#pfHoldingsTbody").inner_text()
+        custom_edit_count = page.locator("#pfHoldingsTbody [data-edit-custom-price='OZELPPF9']").count()
+        custom_pf_ok = (
+            yfbl1_match >= 1
+            and yfbl1_selected == "YFBL1"
+            and ("OZELPPF9" in holdings_txt)
+            and ("2.500" in holdings_txt)
+            and custom_edit_count >= 1
+        )
+        state.record(
+            "e2e",
+            "portfolio_yfbl1_search_and_custom_unlisted_fund_add",
+            custom_pf_ok,
+            viewport="390x844",
+            view="portfolio",
+            selector="#pfAssetSearch, #pfAssetSuggest, #pfHoldingsTbody",
+            actual=f"yfbl1Match={yfbl1_match}, yfbl1Sel={yfbl1_selected}, hasCustom={'OZELPPF9' in holdings_txt}, editBtn={custom_edit_count}",
+            expected="YFBL1 found via search and unlisted custom fund OZELPPF9 added to portfolio holdings with valuation and price edit button",
+        )
+
         page.locator("#pfPrivacyMaskBtn").click()
         page.wait_for_timeout(120)
         pf_masked_val = page.locator("#pfTotalValue").inner_text().strip()

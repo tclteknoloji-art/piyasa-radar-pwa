@@ -206,8 +206,10 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
   const holdings = [];
   for (const pos of positions.values()) {
     if (pos.qty <= 1e-9) continue;
-    const livePrice = getUnitTryPrice(pos.asset, quotesMap, valuationMode);
+    const rawLivePrice = getUnitTryPrice(pos.asset, quotesMap, valuationMode);
     const q = quotesMap[pos.asset];
+    const hasLiveQuote = Number.isFinite(rawLivePrice) && rawLivePrice > 0;
+    const livePrice = hasLiveQuote ? rawLivePrice : pos.avgCost;
     const currentValue = pos.qty * livePrice;
     const unrealizedPnl = currentValue - pos.totalCost;
     const unrealizedPnlPct = pos.totalCost > 0 ? (unrealizedPnl / pos.totalCost) * 100 : 0;
@@ -222,8 +224,9 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
       ...pos,
       name: q?.name || pos.asset,
       shortName: q?.shortName || pos.asset,
-      category: q?.category || 'gold',
-      unit: q?.unit || 'adet',
+      category: q?.category || 'fund',
+      unit: q?.unit || 'pay',
+      isCustom: Boolean(q?.isCustom || !hasLiveQuote),
       livePrice,
       currentValue,
       unrealizedPnl,

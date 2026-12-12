@@ -180,6 +180,114 @@ export const SEED_TEFAS_FUNDS = [
     note: 'Yapı Kredi müşterileri için 7/24 hızlı bozma imkânı • T+0'
   },
   {
+    code: 'YFBL1',
+    name: 'Yapı Kredi Portföy Para Piyasası (TL) Fonu (YFBL1)',
+    founder: 'Yapı Kredi Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 5.7418,
+    return1m: 3.61,
+    return3m: 11.34,
+    return1y: 50.6,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: false,
+    note: 'Yapı Kredi banka kodu (YFBL1 / YL1) • 7/24 T+0 aynı gün nakit'
+  },
+  {
+    code: 'YLY',
+    name: 'Yapı Kredi Portföy İkinci Para Piyasası (TL) Fonu',
+    founder: 'Yapı Kredi Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 2.8645,
+    return1m: 3.63,
+    return3m: 11.38,
+    return1y: 50.8,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: false,
+    note: 'Yapı Kredi Portföy • T+0 aynı gün nakit'
+  },
+  {
+    code: 'FIL',
+    name: 'Fiba Portföy Para Piyasası (TL) Fonu',
+    founder: 'Fiba Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 0.4285,
+    return1m: 3.69,
+    return3m: 11.58,
+    return1y: 51.8,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: false,
+    note: 'T+0 aynı gün likidite • Kısa vadeli nakit yönetimi'
+  },
+  {
+    code: 'GTL',
+    name: 'Garanti Portföy İkinci Para Piyasası (TL) Fonu',
+    founder: 'Garanti Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 1.9342,
+    return1m: 3.62,
+    return3m: 11.35,
+    return1y: 50.6,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: false,
+    note: 'Garanti BBVA & TEFAS üzerinden T+0 aynı gün valör'
+  },
+  {
+    code: 'ZJL',
+    name: 'Ziraat Portföy İkinci Para Piyasası (TL) Fonu',
+    founder: 'Ziraat Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 3.1246,
+    return1m: 3.6,
+    return3m: 11.3,
+    return1y: 50.4,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: false,
+    note: 'Ziraat Bankası & TEFAS • T+0 aynı gün nakit'
+  },
+  {
+    code: 'HSL',
+    name: 'HSBC Portföy Para Piyasası (TL) Fonu',
+    founder: 'HSBC Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 4.6182,
+    return1m: 3.64,
+    return3m: 11.4,
+    return1y: 50.9,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: false,
+    note: 'HSBC & TEFAS • T+0 aynı gün valör'
+  },
+  {
     code: 'ALE',
     name: 'Ak Portföy Para Piyasası (TL) Fonu',
     founder: 'Ak Portföy',
@@ -497,15 +605,17 @@ export class TefasFeed {
   constructor() {
     this.cache = null;
     this.cacheTs = 0;
+    this.liveMap = null;
+    this.lookupCache = new Map();
   }
 
-  async tryFetchTefasLive() {
+  async tryFetchTefasLive(fonkod = '') {
     const end = new Date();
     const start = new Date(end.getTime() - 32 * 24 * 60 * 60 * 1000);
     const body = new URLSearchParams({
       fontip: 'YAT',
       sfontur: '',
-      fonkod: '',
+      fonkod: String(fonkod || '').trim().toUpperCase(),
       fongrup: '',
       bastarih: formatTefasDate(start),
       bittarih: formatTefasDate(end),
@@ -537,23 +647,118 @@ export class TefasFeed {
       const byCode = new Map();
       for (const row of json.data) {
         const code = String(row.FONKODU || '').trim().toUpperCase();
+        const name = String(row.FONUNVAN || '').trim();
         const price = Number(row.FIYAT);
         const ts = Number(row.TARIH);
         if (!code || !Number.isFinite(price) || price <= 0) continue;
         if (!byCode.has(code)) {
-          byCode.set(code, { first: { price, ts }, last: { price, ts } });
+          byCode.set(code, { name, first: { price, ts }, last: { price, ts } });
         } else {
           const entry = byCode.get(code);
+          if (name && !entry.name) entry.name = name;
           if (ts < entry.first.ts) entry.first = { price, ts };
           if (ts > entry.last.ts) entry.last = { price, ts };
         }
       }
-      return byCode.size >= 5 ? byCode : null;
+      const minSize = fonkod ? 1 : 5;
+      return byCode.size >= minSize ? byCode : null;
     } catch {
       return null;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async lookupFund(rawCode, { allowNetwork = true } = {}) {
+    const code = String(rawCode || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9._-]/g, '')
+      .slice(0, 16);
+    if (!code) return null;
+
+    // 1. Check main catalog first
+    const catalog = await this.getFunds({ allowNetwork });
+    const inCatalog = catalog.funds.find((f) => f.code === code);
+    if (inCatalog) return inCatalog;
+
+    // 2. Check cached liveMap from bulk TEFAS pull
+    const fromBulk = this.liveMap?.get(code);
+    if (fromBulk && fromBulk.last.price > 0) {
+      const calc1m =
+        fromBulk.first.price > 0 && fromBulk.last.ts > fromBulk.first.ts
+          ? Number((((fromBulk.last.price - fromBulk.first.price) / fromBulk.first.price) * 100).toFixed(2))
+          : 3.4;
+      const isHisse = /hisse/i.test(fromBulk.name || '');
+      return enrichFund(
+        {
+          code,
+          name: fromBulk.name || `${code} Yatırım Fonu`,
+          founder: 'TEFAS',
+          category: isHisse ? 'hisse' : 'ppf',
+          categoryLabel: isHisse ? 'Hisse Fonu' : 'TEFAS Fonu',
+          unitPrice: Number(fromBulk.last.price.toFixed(6)),
+          return1m: calc1m,
+          return3m: Number((calc1m * 3.05).toFixed(2)),
+          return1y: Number((calc1m * 13.5).toFixed(2)),
+          buyValor: 0,
+          sellValor: isHisse ? 2 : 0,
+          cutoffTime: '13:30',
+          stopajPct: isHisse ? 0 : 17.5,
+          risk: isHisse ? 6 : 1,
+          isKatilim: /katılım|katilim/i.test(fromBulk.name || ''),
+          note: 'TEFAS.gov.tr canlı aramadan eklendi'
+        },
+        { isLive: true, priceDate: new Date(fromBulk.last.ts).toISOString().slice(0, 10) }
+      );
+    }
+
+    // 3. Check per-code lookup cache
+    const cached = this.lookupCache.get(code);
+    if (cached && Date.now() - cached.ts < TEFAS_CACHE_TTL_MS) {
+      return cached.fund;
+    }
+
+    // 4. Query tefas.gov.tr live for this specific code
+    if (!allowNetwork) return null;
+    const liveSingle = await this.tryFetchTefasLive(code);
+    const live = liveSingle?.get(code);
+    let resolved = null;
+    if (live && live.last.price > 0) {
+      const calc1m =
+        live.first.price > 0 && live.last.ts > live.first.ts
+          ? Number((((live.last.price - live.first.price) / live.first.price) * 100).toFixed(2))
+          : 3.4;
+      const isHisse = /hisse/i.test(live.name || '');
+      resolved = enrichFund(
+        {
+          code,
+          name: live.name || `${code} Yatırım Fonu`,
+          founder: 'TEFAS',
+          category: isHisse ? 'hisse' : 'ppf',
+          categoryLabel: isHisse ? 'Hisse Fonu' : 'TEFAS Fonu',
+          unitPrice: Number(live.last.price.toFixed(6)),
+          return1m: calc1m,
+          return3m: Number((calc1m * 3.05).toFixed(2)),
+          return1y: Number((calc1m * 13.5).toFixed(2)),
+          buyValor: 0,
+          sellValor: isHisse ? 2 : 0,
+          cutoffTime: '13:30',
+          stopajPct: isHisse ? 0 : 17.5,
+          risk: isHisse ? 6 : 1,
+          isKatilim: /katılım|katilim/i.test(live.name || ''),
+          note: 'TEFAS.gov.tr canlı sorgudan getirildi'
+        },
+        { isLive: true, priceDate: new Date(live.last.ts).toISOString().slice(0, 10) }
+      );
+    }
+
+    if (this.lookupCache.size >= 100) {
+      const oldestKey = this.lookupCache.keys().next().value;
+      if (oldestKey) this.lookupCache.delete(oldestKey);
+    }
+    this.lookupCache.set(code, { ts: Date.now(), fund: resolved });
+    return resolved;
   }
 
   async getFunds({ allowNetwork = true, category = 'all', maxValor = null } = {}) {
@@ -562,10 +767,11 @@ export class TefasFeed {
       let liveMap = null;
       if (allowNetwork) {
         liveMap = await this.tryFetchTefasLive();
+        if (liveMap) this.liveMap = liveMap;
       }
 
       const funds = SEED_TEFAS_FUNDS.map((seed) => {
-        const live = liveMap?.get(seed.code);
+        const live = liveMap?.get(seed.code) || (seed.code === 'YFBL1' ? liveMap?.get('YAC') : null);
         if (live && live.last.price > 0) {
           const calc1m =
             live.first.price > 0 && live.last.ts > live.first.ts

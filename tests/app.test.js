@@ -839,3 +839,44 @@ test('computeSpreadCostTry handles valid & invalid inputs and branding metadata 
   assert.ok(!/harem|fintables|yönetici/i.test(pkgText), 'package.json must not contain third-party names or Yönetici');
 });
 
+test('TEFAS lookup resolves YFBL1 and calculatePortfolio values unlisted custom assets without -100% drop', async () => {
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const res = await fetch(`${base}/api/tefas/lookup/YFBL1`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.found, true);
+    assert.equal(data.fund.code, 'YFBL1');
+    assert.ok(data.fund.unitPrice > 0);
+
+    const dateRes = await fetch(`${base}/api/price-on-date?asset=YFBL1&date=2026-10-01`);
+    assert.equal(dateRes.status, 200);
+    const dateData = await dateRes.json();
+    assert.equal(dateData.asset, 'YFBL1');
+    assert.ok(dateData.price > 0);
+
+    const missingRes = await fetch(`${base}/api/tefas/lookup/NONEXISTENT99`);
+    assert.equal(missingRes.status, 404);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  // Custom unlisted asset with no live feed quote falls back safely to avgCost (never 0 / -100% loss)
+  const { holdings, summary } = calculatePortfolio(
+    [{ asset: 'OZELPPF9', side: 'buy', qty: 1000, unitPrice: 2.5, date: '2026-11-01', includeBsmv: false }],
+    {},
+    'buy'
+  );
+  assert.equal(holdings.length, 1);
+  assert.equal(holdings[0].asset, 'OZELPPF9');
+  assert.equal(holdings[0].isCustom, true);
+  assert.equal(holdings[0].livePrice, 2.5);
+  assert.equal(holdings[0].currentValue, 2500);
+  assert.equal(holdings[0].unrealizedPnl, 0);
+  assert.equal(summary.totalValue, 2500);
+});
+
+

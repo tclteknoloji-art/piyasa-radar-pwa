@@ -617,9 +617,22 @@
             </label>
           </div>
           <form id="portfolioTxForm" class="form-grid">
-            <div class="field">
-              <label for="pfAsset">Varlık (Altın / Döviz / BIST / TEFAS)</label>
-              <select class="select-control" id="pfAsset" required></select>
+            <div class="field pf-asset-field">
+              <label for="pfAssetSearch">Varlık Ara veya Listede Olmayan Kodu Yaz (Örn: YFBL1, PPN, THYAO)</label>
+              <div class="pf-asset-search-wrap">
+                <input
+                  type="search"
+                  id="pfAssetSearch"
+                  class="input-control pf-asset-search-input"
+                  placeholder="Kod veya ad ara — listede yoksa direkt kodunu yazıp ekle..."
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Portföye eklenecek varlığı ara veya özel kod yaz"
+                />
+                <button type="button" class="bist-search-clear hidden" id="pfAssetSearchClear" aria-label="Aramayı temizle">✕</button>
+                <div class="bist-search-dropdown hidden" id="pfAssetSuggest" role="listbox" aria-label="Varlık arama sonuçları"></div>
+              </div>
+              <select class="select-control" id="pfAsset" required aria-label="Kayıtlı varlık listesi"></select>
             </div>
             <div class="field">
               <label for="pfSide">İşlem Türü</label>

@@ -24,7 +24,8 @@ const STORAGE_KEYS = {
   iosHintDismissed: 'pr_ios_hint_dismissed_v1',
   capitalTier: 'pr_capital_tier_v1',
   uiDensity: 'pr_ui_density_v1',
-  privacyMask: 'pr_privacy_mask_v1'
+  privacyMask: 'pr_privacy_mask_v1',
+  customAssets: 'pr_custom_assets_v1'
 };
 
 const VALID_VIEWS = new Set(['markets', 'advisor', 'funds', 'converter', 'portfolio', 'banks', 'bist', 'alerts', 'vip']);
@@ -82,6 +83,7 @@ const state = {
     lastEdited: 'from'
   },
   portfolioTx: loadJsonArray(STORAGE_KEYS.portfolio, []),
+  customAssets: loadJsonArray(STORAGE_KEYS.customAssets, []),
   pfValuationMode: 'buy',
   pfCurrency: 'TRY',
   pfGoalTry: loadJson(STORAGE_KEYS.portfolioGoal, 500000),
@@ -1055,6 +1057,14 @@ function populateAssetSelectors() {
   $('pfDate').value = new Date().toISOString().slice(0, 10);
 }
 
+function normalizeCustomCode(raw) {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9._-]/g, '')
+    .slice(0, 16);
+}
+
 function getAllPortfolioQuotesMap() {
   const merged = { ...state.quotesMap };
   for (const s of state.bist?.stocks || []) {
@@ -1083,6 +1093,25 @@ function getAllPortfolioQuotesMap() {
       changePct: f.dailyRatePct || 0
     };
   }
+  for (const c of state.customAssets || []) {
+    const code = normalizeCustomCode(c?.code);
+    if (!code) continue;
+    if (merged[code] && !c.overridePrice) continue;
+    const lp = Number(c.livePrice);
+    const safePrice = Number.isFinite(lp) && lp > 0 ? lp : 0;
+    merged[code] = {
+      id: code,
+      name: c.name ? `${code} — ${c.name}` : `${code} (Özel Varlık)`,
+      shortName: code,
+      category: c.category || 'fund',
+      currency: 'TRY',
+      unit: c.unit || (c.category === 'bist' ? 'lot' : c.category === 'fund' ? 'pay' : 'adet'),
+      isCustom: true,
+      buy: safePrice,
+      sell: safePrice,
+      changePct: Number(c.changePct || 0)
+    };
+  }
   return merged;
 }
 
@@ -1090,21 +1119,217 @@ function populatePortfolioAssetSelect() {
   const sel = $('pfAsset');
   if (!sel) return;
   const prev = sel.value || 'GRAM24';
-  const goldFxOpts = state.quotes.map((q) => `<option value="${q.id}">${q.name}</option>`).join('');
+  const goldFxOpts = state.quotes.map((q) => `<option value="${q.id}">${escapeHtml(q.name)}</option>`).join('');
   const bistOpts = (state.bist?.stocks || [])
-    .map((s) => `<option value="${s.id}">${s.id} — ${s.name} (BIST)</option>`)
+    .map((s) => `<option value="${s.id}">${escapeHtml(s.id)} — ${escapeHtml(s.name)} (BIST)</option>`)
     .join('');
   const fundOpts = (state.tefasFunds || [])
-    .map((f) => `<option value="${f.code}">${f.code} — ${f.name} (TEFAS)</option>`)
+    .map((f) => `<option value="${f.code}">${escapeHtml(f.code)} — ${escapeHtml(f.name)} (TEFAS)</option>`)
     .join('');
+  const knownCodes = new Set([
+    ...state.quotes.map((q) => q.id),
+    ...(state.bist?.stocks || []).map((s) => s.id),
+    ...(state.tefasFunds || []).map((f) => f.code)
+  ]);
+  const customOpts = (state.customAssets || [])
+    .filter((c) => c?.code && !knownCodes.has(normalizeCustomCode(c.code)))
+    .map((c) => {
+      const code = normalizeCustomCode(c.code);
+      const label = c.name ? `${code} — ${c.name}` : `${code} (Özel)`;
+      return `<option value="${escapeHtml(code)}">${escapeHtml(label)}</option>`;
+    })
+    .join('');
+
   sel.innerHTML = `
     <optgroup label="Altın & Döviz (Serbest Piyasa)">${goldFxOpts}</optgroup>
     ${bistOpts ? `<optgroup label="Borsa İstanbul (BIST)">${bistOpts}</optgroup>` : ''}
     ${fundOpts ? `<optgroup label="TEFAS Yatırım Fonları">${fundOpts}</optgroup>` : ''}
+    ${customOpts ? `<optgroup label="Özel Eklediklerim">${customOpts}</optgroup>` : ''}
   `;
   if ([...sel.options].some((o) => o.value === prev)) {
     sel.value = prev;
   }
+}
+
+function upsertCustomPortfolioAsset(rawCode, { category = 'fund', name = '', livePrice = 0, changePct = 0 } = {}) {
+  const code = normalizeCustomCode(rawCode);
+  if (!code || code.length < 2) return null;
+
+  const existingIdx = state.customAssets.findIndex((c) => normalizeCustomCode(c.code) === code);
+  const defaultUnit = category === 'bist' ? 'lot' : category === 'fund' ? 'pay' : 'adet';
+  const defaultName =
+    name ||
+    (category === 'fund'
+      ? 'Özel Yatırım Fonu'
+      : category === 'bist'
+        ? 'Özel Hisse Senedi'
+        : 'Özel Varlık');
+
+  if (existingIdx >= 0) {
+    const prev = state.customAssets[existingIdx];
+    state.customAssets[existingIdx] = {
+      ...prev,
+      code,
+      category: category || prev.category || 'fund',
+      unit: defaultUnit || prev.unit || 'pay',
+      name: name || prev.name || defaultName,
+      livePrice: livePrice > 0 ? livePrice : prev.livePrice || 0,
+      changePct: Number.isFinite(changePct) && changePct !== 0 ? changePct : prev.changePct || 0
+    };
+  } else {
+    state.customAssets.push({
+      code,
+      name: defaultName,
+      category,
+      unit: defaultUnit,
+      livePrice: livePrice > 0 ? livePrice : 0,
+      changePct: Number.isFinite(changePct) ? changePct : 0
+    });
+  }
+  saveJson(STORAGE_KEYS.customAssets, state.customAssets);
+  populatePortfolioAssetSelect();
+  return code;
+}
+
+async function selectOrAddCustomPortfolioAsset(rawCode, category = 'fund') {
+  const code = upsertCustomPortfolioAsset(rawCode, { category });
+  if (!code) {
+    showToast('Lütfen en az 2 karakterli geçerli bir varlık/fon kodu yazın.', 'down');
+    return null;
+  }
+  const sel = $('pfAsset');
+  if (sel) sel.value = code;
+  if ($('pfAssetSearch')) $('pfAssetSearch').value = code;
+  $('pfAssetSuggest')?.classList.add('hidden');
+  $('pfAssetSearchClear')?.classList.toggle('hidden', false);
+  if ($('pfTxBsmv')) $('pfTxBsmv').checked = false;
+
+  const hintEl = $('pfDatePriceHint');
+  if (category === 'fund') {
+    if (hintEl) hintEl.textContent = `${code} için TEFAS.gov.tr canlı fiyat sorgulanıyor...`;
+    try {
+      const res = await fetch(`/api/tefas/lookup/${encodeURIComponent(code)}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.found && data.fund) {
+          upsertCustomPortfolioAsset(code, {
+            category: 'fund',
+            name: data.fund.name,
+            livePrice: Number(data.fund.unitPrice || 0),
+            changePct: Number(data.fund.dailyRatePct || 0)
+          });
+          if (sel) sel.value = code;
+          if ($('pfAssetSearch')) $('pfAssetSearch').value = `${code} — ${data.fund.name}`;
+          const todayIso = new Date().toISOString().slice(0, 10);
+          if ($('pfDate')?.value && $('pfDate').value < todayIso) {
+            fetchPortfolioPriceOnDate();
+          } else if ($('pfUnitPrice') && data.fund.unitPrice > 0) {
+            $('pfUnitPrice').value = Number(data.fund.unitPrice.toFixed(4));
+          }
+          if (hintEl) {
+            hintEl.textContent = `${code} TEFAS canlı fiyatı bulundu: ${formatTRY(data.fund.unitPrice, 4)}`;
+          }
+          renderPortfolio();
+          showToast(`${code} TEFAS canlı verisi bulundu ve seçildi!`, 'up');
+          return code;
+        }
+      }
+    } catch {
+      // Fall through cleanly to manual entry
+    }
+  }
+
+  if (hintEl) {
+    hintEl.textContent = `${code} özel varlık olarak eklendi — alış birim fiyatını yazıp Sepete Ekle'ye basabilirsin.`;
+  }
+  if ($('pfUnitPrice')) $('pfUnitPrice').focus();
+  showToast(`${code} özel varlık olarak listeye eklendi. Miktar ve fiyat girerek sepete ekleyebilirsin.`, 'up');
+  return code;
+}
+
+function renderPortfolioAssetSuggest(rawQuery) {
+  const dd = $('pfAssetSuggest');
+  const clearBtn = $('pfAssetSearchClear');
+  if (!dd) return;
+  const qRaw = String(rawQuery || '').trim();
+  clearBtn?.classList.toggle('hidden', !qRaw);
+  if (!qRaw) {
+    dd.classList.add('hidden');
+    dd.innerHTML = '';
+    return;
+  }
+
+  const qNorm = normalizeTr(qRaw);
+  const codeCandidate = normalizeCustomCode(qRaw);
+  const allMap = getAllPortfolioQuotesMap();
+  const matches = [];
+  let hasExactCode = false;
+
+  for (const item of Object.values(allMap)) {
+    const idNorm = normalizeTr(item.id);
+    const nameNorm = normalizeTr(item.name);
+    if (item.id.toUpperCase() === codeCandidate) hasExactCode = true;
+    const isExact = idNorm === qNorm;
+    const isPrefix = idNorm.startsWith(qNorm) || nameNorm.startsWith(qNorm);
+    const isMatch = isExact || isPrefix || idNorm.includes(qNorm) || nameNorm.includes(qNorm);
+    if (!isMatch) continue;
+    const score = isExact ? 100 : idNorm.startsWith(qNorm) ? 80 : isPrefix ? 60 : 40;
+    const catLabel =
+      item.category === 'fund'
+        ? 'TEFAS Fon'
+        : item.category === 'bist'
+          ? 'BIST'
+          : item.category === 'fx'
+            ? 'Döviz'
+            : item.category === 'gold'
+              ? 'Altın'
+              : 'Özel';
+    const priceVal = Number(item.sell || item.buy || 0);
+    const dec = item.category === 'fund' ? 4 : 2;
+    matches.push({
+      score,
+      id: item.id,
+      name: item.name,
+      catLabel,
+      priceText: priceVal > 0 ? formatTRY(priceVal, dec) : 'Elle fiyat'
+    });
+  }
+
+  matches.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id, 'tr'));
+  const top = matches.slice(0, 8);
+
+  const itemsHtml = top
+    .map(
+      (m) => `<button type="button" class="bist-search-item" role="option" data-pf-pick="${escapeHtml(m.id)}">
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:6px">
+            <strong>${escapeHtml(m.id)}</strong>
+            <span class="tag">${escapeHtml(m.catLabel)}</span>
+          </div>
+          <div class="inst-code" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px">${escapeHtml(m.name)}</div>
+        </div>
+        <span class="mono" style="font-weight:700;flex-shrink:0">${escapeHtml(m.priceText)}</span>
+      </button>`
+    )
+    .join('');
+
+  const customAddHtml =
+    !hasExactCode && codeCandidate.length >= 2
+      ? `<div class="pf-custom-add-box">
+          <div class="pf-custom-add-head">"${escapeHtml(codeCandidate)}" listede yok — özel olarak ekle:</div>
+          <div class="pf-custom-add-actions">
+            <button type="button" class="mini-btn" data-pf-custom-code="${escapeHtml(codeCandidate)}" data-pf-custom-cat="fund">+ Fon / PPF (${escapeHtml(codeCandidate)})</button>
+            <button type="button" class="mini-btn" data-pf-custom-code="${escapeHtml(codeCandidate)}" data-pf-custom-cat="bist">+ Hisse (BIST)</button>
+            <button type="button" class="mini-btn" data-pf-custom-code="${escapeHtml(codeCandidate)}" data-pf-custom-cat="other">+ Diğer Varlık</button>
+          </div>
+        </div>`
+      : '';
+
+  dd.innerHTML =
+    itemsHtml +
+    customAddHtml +
+    (!itemsHtml && !customAddHtml ? `<div class="bist-search-empty">Eşleşen varlık bulunamadı. Eklemek için en az 2 karakterli kod yazın.</div>` : '');
+  dd.classList.remove('hidden');
 }
 
 function getAssetLabel(id) {
@@ -1466,11 +1691,15 @@ function renderPortfolio() {
       .map((h) => {
         const cls = h.unrealizedPnl >= 0 ? 'change-up' : 'change-down';
         const priceDec = h.category === 'fund' ? 4 : 2;
+        const customEditBtn = h.isCustom
+          ? `<div><button type="button" class="mini-btn pf-price-edit-btn" data-edit-custom-price="${escapeHtml(h.asset)}">Fiyat Güncelle</button></div>`
+          : '';
         return `<tr>
           <td>
-            <div class="inst-name">${escapeHtml(h.name)}</div>
+            <div class="inst-name">${escapeHtml(h.name)}${h.isCustom ? ' <span class="tag gold">Özel</span>' : ''}</div>
             <div class="inst-code">${h.firstBuyDate ? `Alım: ${escapeHtml(h.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(h.weightPct, 1)}</div>
             <div class="inst-code show-sm-only mono">Ort: ${formatTRY(h.avgCost, priceDec)}</div>
+            ${customEditBtn}
           </td>
           <td class="right mono">${formatNumber(h.qty, h.qty % 1 === 0 ? 0 : 3)} ${escapeHtml(h.unit)}</td>
           <td class="right hide-sm mono">${formatTRY(h.avgCost, priceDec)}</td>
@@ -2900,8 +3129,97 @@ function bindInteractions() {
     recalculateConverter(true);
   });
 
-  // Portfolio form
+  // Portfolio form + Searchable Asset Combobox & Custom Asset Addition
+  const pfSearchInput = $('pfAssetSearch');
+  const pfSuggestDd = $('pfAssetSuggest');
+  if (pfSearchInput) {
+    pfSearchInput.addEventListener('input', (e) => {
+      renderPortfolioAssetSuggest(e.target.value);
+    });
+    pfSearchInput.addEventListener('focus', (e) => {
+      if (String(e.target.value || '').trim()) {
+        renderPortfolioAssetSuggest(e.target.value);
+      }
+    });
+    pfSearchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        pfSuggestDd?.classList.add('hidden');
+      } else if (e.key === 'Enter') {
+        const firstPick = pfSuggestDd?.querySelector('[data-pf-pick]');
+        const firstCustom = pfSuggestDd?.querySelector('[data-pf-custom-code]');
+        if (firstPick || firstCustom) {
+          e.preventDefault();
+          (firstPick || firstCustom).click();
+        }
+      }
+    });
+  }
+  $('pfAssetSearchClear')?.addEventListener('click', () => {
+    if (pfSearchInput) pfSearchInput.value = '';
+    pfSuggestDd?.classList.add('hidden');
+    $('pfAssetSearchClear')?.classList.add('hidden');
+    pfSearchInput?.focus();
+  });
+  pfSuggestDd?.addEventListener('click', (e) => {
+    const pickBtn = e.target.closest('[data-pf-pick]');
+    if (pickBtn) {
+      const code = pickBtn.dataset.pfPick;
+      if ($('pfAsset')) $('pfAsset').value = code;
+      const allMap = getAllPortfolioQuotesMap();
+      if (pfSearchInput) pfSearchInput.value = allMap[code]?.name || code;
+      pfSuggestDd.classList.add('hidden');
+      const todayIso = new Date().toISOString().slice(0, 10);
+      if ($('pfDate')?.value && $('pfDate').value < todayIso) {
+        fetchPortfolioPriceOnDate();
+      } else {
+        syncPortfolioDefaultPrice();
+      }
+      return;
+    }
+    const customBtn = e.target.closest('[data-pf-custom-code]');
+    if (customBtn) {
+      const code = customBtn.dataset.pfCustomCode;
+      const cat = customBtn.dataset.pfCustomCat || 'fund';
+      selectOrAddCustomPortfolioAsset(code, cat);
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (pfSuggestDd && !pfSuggestDd.classList.contains('hidden')) {
+      if (!e.target.closest('.pf-asset-search-wrap')) {
+        pfSuggestDd.classList.add('hidden');
+      }
+    }
+  });
+
+  $('pfHoldingsTbody')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-edit-custom-price]');
+    if (!btn) return;
+    const code = normalizeCustomCode(btn.dataset.editCustomPrice);
+    if (!code) return;
+    const allMap = getAllPortfolioQuotesMap();
+    const curPrice = allMap[code]?.sell || 0;
+    const raw = window.prompt(
+      `${code} güncel birim fiyatını (₺) girin:`,
+      curPrice > 0 ? String(curPrice) : ''
+    );
+    if (raw === null) return;
+    const parsed = Number.parseFloat(String(raw).replace(',', '.'));
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      showToast('Lütfen geçerli bir pozitif birim fiyat girin.', 'down');
+      return;
+    }
+    upsertCustomPortfolioAsset(code, { livePrice: parsed });
+    renderPortfolio();
+    showToast(`${code} güncel fiyatı ${formatTRY(parsed, 4)} olarak güncellendi.`, 'up');
+  });
+
   $('pfAsset').addEventListener('change', () => {
+    const code = $('pfAsset').value;
+    const allMap = getAllPortfolioQuotesMap();
+    if (pfSearchInput) {
+      pfSearchInput.value = allMap[code]?.name || code;
+      $('pfAssetSearchClear')?.classList.toggle('hidden', !pfSearchInput.value);
+    }
     const todayIso = new Date().toISOString().slice(0, 10);
     if ($('pfDate')?.value && $('pfDate').value < todayIso) {
       fetchPortfolioPriceOnDate();
@@ -2937,7 +3255,7 @@ function bindInteractions() {
 
   $('portfolioTxForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    const asset = $('pfAsset').value;
+    let asset = $('pfAsset').value;
     const side = $('pfSide').value;
     const qty = Number.parseFloat($('pfQty').value);
     const unitPrice = Number.parseFloat($('pfUnitPrice').value);
@@ -2947,6 +3265,36 @@ function bindInteractions() {
     if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
       showToast('Lütfen geçerli miktar ve birim fiyat girin.', 'down');
       return;
+    }
+
+    // If user typed a brand-new unlisted code directly into #pfAssetSearch without clicking the dropdown, register it automatically
+    const typedRaw = String($('pfAssetSearch')?.value || '').trim();
+    const typedCode = normalizeCustomCode(typedRaw);
+    const allMap = getAllPortfolioQuotesMap();
+    const currentSelectedName = allMap[asset]?.name || asset;
+    if (
+      typedRaw &&
+      typedRaw !== currentSelectedName &&
+      typedCode.length >= 2 &&
+      !typedRaw.includes('—') &&
+      typedCode !== asset
+    ) {
+      if (allMap[typedCode]) {
+        asset = typedCode;
+        $('pfAsset').value = asset;
+      } else {
+        const added = upsertCustomPortfolioAsset(typedCode, { category: 'fund', livePrice: unitPrice });
+        if (added) {
+          asset = added;
+          $('pfAsset').value = asset;
+        }
+      }
+    }
+
+    // Ensure custom asset has a baseline livePrice if still 0
+    const customRec = state.customAssets.find((c) => normalizeCustomCode(c.code) === asset);
+    if (customRec && !(Number(customRec.livePrice) > 0)) {
+      upsertCustomPortfolioAsset(asset, { livePrice: unitPrice });
     }
 
     state.portfolioTx.push({
@@ -2960,6 +3308,7 @@ function bindInteractions() {
     });
     saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
     $('pfQty').value = '';
+    pfSuggestDd?.classList.add('hidden');
     renderPortfolio();
     showToast(`${getAssetLabel(asset)} ${side === 'buy' ? 'alış' : 'satış'} işlemi portföye eklendi.`, 'up');
   });
@@ -5222,6 +5571,7 @@ function exportPortfolioBackupJson() {
     app: 'piyasa-radar-pwa',
     exportedAt: new Date().toISOString(),
     portfolioTx: state.portfolioTx,
+    customAssets: state.customAssets,
     alerts: state.alerts,
     favorites: state.favorites,
     pfGoalTry: state.pfGoalTry,
@@ -5244,6 +5594,11 @@ function importPortfolioBackupJson(file) {
   reader.onload = () => {
     try {
       const data = JSON.parse(String(reader.result || '{}'));
+      if (Array.isArray(data.customAssets)) {
+        state.customAssets = data.customAssets;
+        saveJson(STORAGE_KEYS.customAssets, state.customAssets);
+        populatePortfolioAssetSelect();
+      }
       if (Array.isArray(data.portfolioTx)) {
         state.portfolioTx = data.portfolioTx;
         saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);

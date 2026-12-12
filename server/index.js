@@ -264,6 +264,24 @@ export function createAppServer({ startFeeds = true } = {}) {
     }
   });
 
+  // On-demand TEFAS single-fund lookup (supports any TEFAS code not in seed list)
+  app.get('/api/tefas/lookup/:code', async (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=180');
+    try {
+      const rawCode = String(req.params.code || '').trim().toUpperCase();
+      if (!rawCode || rawCode.length < 2 || rawCode.length > 16) {
+        return res.status(400).json({ error: 'Geçersiz fon kodu' });
+      }
+      const fund = await tefasFeed.lookupFund(rawCode, { allowNetwork: startFeeds });
+      if (!fund) {
+        return res.status(404).json({ found: false, code: rawCode, error: 'TEFAS verisi bulunamadı' });
+      }
+      return res.json({ found: true, fund });
+    } catch (err) {
+      return res.status(500).json({ error: 'Fon araması başarısız', detail: err.message });
+    }
+  });
+
   // TEFAS Fund Calculator: TL principal + days + fund code (or AUTO for best T+0/T+1 liquid fund)
   app.get('/api/tefas/calculate', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -288,7 +306,7 @@ export function createAppServer({ startFeeds = true } = {}) {
       if (code === 'AUTO' || !code) {
         selected = rec.bestSameDay || rec.topFund;
       } else {
-        const found = data.funds.find((f) => f.code === code);
+        const found = data.funds.find((f) => f.code === code) || (await tefasFeed.lookupFund(code, { allowNetwork: startFeeds }));
         if (!found) {
           return res.status(404).json({ error: 'Fon kodu bulunamadı', code });
         }
@@ -309,7 +327,7 @@ export function createAppServer({ startFeeds = true } = {}) {
     }
   });
 
-  // Historical Price Lookup by Date (Altın / Döviz / BIST / TEFAS) for Fintables-style Portfolio
+  // Historical Price Lookup by Date (Altın / Döviz / BIST / TEFAS) for Portfolio
   app.get('/api/price-on-date', async (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=120');
     try {
@@ -322,9 +340,8 @@ export function createAppServer({ startFeeds = true } = {}) {
       const now = Date.now();
       const daysAgo = Math.max(0, Math.round((now - targetTs) / 86400000));
 
-      // 1. Check TEFAS funds first
-      const tefasData = await tefasFeed.getFunds({ allowNetwork: startFeeds });
-      const fund = tefasData.funds.find((f) => f.code === asset);
+      // 1. Check TEFAS funds first (catalog + live single-fund lookup)
+      const fund = await tefasFeed.lookupFund(asset, { allowNetwork: startFeeds });
       if (fund) {
         const dailyRate = Math.pow(1 + (Number(fund.return1m) || 0) / 100, 1 / 30) - 1;
         const histPrice = daysAgo <= 0 ? fund.unitPrice : fund.unitPrice / Math.pow(1 + dailyRate, Math.min(daysAgo, 1825));
