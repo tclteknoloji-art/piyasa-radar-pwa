@@ -211,25 +211,45 @@
             </div>
 
             <div class="radar-stage">
-              <div class="radar-disc" aria-hidden="true">
-                <div class="radar-ring r1"></div>
-                <div class="radar-ring r2"></div>
-                <div class="radar-ring r3"></div>
-                <div class="radar-crosshair"></div>
-                <div class="radar-sweep"></div>
-                <div class="radar-blip b1"></div>
-                <div class="radar-blip b2"></div>
-                <div class="radar-blip b3"></div>
-                <div class="radar-center-readout">
-                  <span class="radar-center-label" id="radarCenterLabel">EN İYİ FİYAT</span>
-                  <strong class="radar-center-price mono" id="radarBestPrice">—</strong>
-                  <span class="radar-center-sub" id="radarBestSource">Taranıyor...</span>
+              <div class="radar-main-row">
+                <div class="radar-disc" id="radarDisc" aria-hidden="true">
+                  <div class="radar-ticks"></div>
+                  <div class="radar-ring r1"></div>
+                  <div class="radar-ring r2"></div>
+                  <div class="radar-ring r3"></div>
+                  <div class="radar-crosshair"></div>
+                  <div class="radar-pulse-wave"></div>
+                  <div class="radar-sweep"></div>
+                  <div class="radar-core-dot"></div>
+                  <div class="radar-blip b1 is-winner" id="radarBlipStreet">
+                    <span class="radar-blip-tag">SP</span>
+                  </div>
+                  <div class="radar-blip b2" id="radarBlipBestBank">
+                    <span class="radar-blip-tag">B1</span>
+                  </div>
+                  <div class="radar-blip b3" id="radarBlipMyBank">
+                    <span class="radar-blip-tag">BK</span>
+                  </div>
+                </div>
+
+                <div class="radar-side-readout" id="radarSideReadout">
+                  <div class="radar-scan-pill">
+                    <span class="radar-scan-dot" aria-hidden="true"></span>
+                    <span id="radarScanCount">13 kanal taranıyor</span>
+                  </div>
+                  <div class="radar-best-block">
+                    <span class="radar-center-label" id="radarCenterLabel">EN UYGUN FİYAT</span>
+                    <strong class="radar-center-price mono" id="radarBestPrice">—</strong>
+                    <span class="radar-center-sub" id="radarBestSource">Taranıyor...</span>
+                  </div>
+                  <div class="radar-savings-pill" id="radarSavingsPill">En avantajlı kanal kilitleniyor...</div>
+                  <div class="radar-live-ticker" id="radarScanTicker">Canlı fiyat taraması başlatılıyor...</div>
                 </div>
               </div>
 
               <div class="radar-pins-grid">
                 <div class="radar-pin winner" id="radarPinStreet">
-                  <span class="radar-pin-tag">Serbest Piyasa</span>
+                  <span class="radar-pin-tag"><span class="radar-pin-dot sp"></span>Serbest Piyasa</span>
                   <strong class="mono" id="radarStreetVal">—</strong>
                   <span class="radar-pin-sub" id="radarStreetSub">Kapalıçarşı / Dövizci</span>
                 </div>

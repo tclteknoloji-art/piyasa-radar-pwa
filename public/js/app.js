@@ -45,6 +45,8 @@ const state = {
   marketFilter: 'all',
   selectedSymbol: 'HAS',
   radarAsset: 'GRAM24',
+  radarScanChannels: [],
+  radarScanIdx: 0,
   execMode: 'try',
   preferredBank: loadJson(STORAGE_KEYS.preferredBank, 'yapikredi'),
   capitalTierTry: normalizeCapitalTier(loadJson(STORAGE_KEYS.capitalTier, 100000)),
@@ -2604,6 +2606,7 @@ function bindInteractions() {
     const btn = e.target.closest('[data-radar-asset]');
     if (!btn) return;
     state.radarAsset = btn.dataset.radarAsset;
+    state.radarScanIdx = 0;
     setActiveChip($('radarAssetGroup'), btn);
     renderOpportunityRadar();
   });
@@ -3349,9 +3352,61 @@ function renderOpportunityRadar() {
   if ($('radarMyBankName')) $('radarMyBankName').textContent = prefBank?.name || 'Yapı Kredi';
   if ($('radarMyBankVal')) $('radarMyBankVal').textContent = formatTRY(prefSellWithBsmv, dec);
 
+  const myBankWins = !streetWins && prefBank?.id === bestBank?.id;
   $('radarPinStreet')?.classList.toggle('winner', streetWins);
   $('radarPinBestBank')?.classList.toggle('winner', !streetWins);
-  $('radarPinMyBank')?.classList.toggle('winner', !streetWins && prefBank?.id === bestBank?.id);
+  $('radarPinMyBank')?.classList.toggle('winner', myBankWins);
+
+  // Sync unobstructed radar disc target blips
+  $('radarBlipStreet')?.classList.toggle('is-winner', streetWins);
+  $('radarBlipBestBank')?.classList.toggle('is-winner', !streetWins);
+  $('radarBlipMyBank')?.classList.toggle('is-winner', myBankWins);
+
+  const totalChannels = banks.length + 1;
+  if ($('radarScanCount')) {
+    $('radarScanCount').textContent =
+      banks.length > 0 ? `${totalChannels} kanal canlı taranıyor` : 'Serbest piyasa taranıyor';
+  }
+
+  // Savings pill at selected capital tier
+  const savingsEl = $('radarSavingsPill');
+  if (savingsEl) {
+    const compareSell = prefBank ? prefSellWithBsmv : bestSellWithBsmv;
+    const tierDiff = Math.max(0, (compareSell - bestPrice) * sampleUnits);
+    if (tierDiff >= 1 && prefBank) {
+      savingsEl.textContent = `${unitLabel}'de ${prefBank.name}'ye göre +${formatTRY(tierDiff, 0)} avantaj`;
+    } else {
+      savingsEl.textContent = `En dar makas kilitlendi • ${bestSource}`;
+    }
+  }
+
+  // Build continuous scan queue across Serbest Piyasa + all live banks
+  const scanQueue = [
+    {
+      label: asset === 'GRAM24' ? 'Kapalıçarşı Spot' : 'Serbest Piyasa',
+      price: streetSell,
+      dec,
+      isWinner: streetWins,
+      blipId: 'radarBlipStreet',
+      pinId: 'radarPinStreet'
+    },
+    ...banks.map((b) => {
+      const eff = Number((b.sell * (1 + BSMV_RATE)).toFixed(dec));
+      const isBestB = bestBank && b.id === bestBank.id;
+      const isPrefB = prefBank && b.id === prefBank.id;
+      return {
+        label: b.name,
+        price: eff,
+        dec,
+        isWinner: !streetWins && isBestB,
+        blipId: isPrefB && !isBestB ? 'radarBlipMyBank' : 'radarBlipBestBank',
+        pinId: isPrefB && !isBestB ? 'radarPinMyBank' : 'radarPinBestBank'
+      };
+    })
+  ];
+  state.radarScanChannels = scanQueue;
+  if (state.radarScanIdx >= scanQueue.length) state.radarScanIdx = 0;
+  advanceRadarScanStep(false);
 
   // Live 3D Speedometer Gauge needle (-60 deg Strong Sell to +60 deg Strong Buy)
   const chg = Number(quote.changePct || 0);
@@ -3420,6 +3475,41 @@ function renderOpportunityRadar() {
       )}) en avantajlı kurda — doğrudan kendi bankandan alabilirsin.`;
     }
   }
+}
+
+let radarScanTimer = null;
+
+function advanceRadarScanStep(increment = true) {
+  const queue = state.radarScanChannels;
+  const tickerEl = $('radarScanTicker');
+  if (!queue || !queue.length || !tickerEl) return;
+
+  if (increment) {
+    state.radarScanIdx = (state.radarScanIdx + 1) % queue.length;
+  }
+  const item = queue[state.radarScanIdx];
+  if (!item) return;
+
+  const prefix = item.isWinner ? '✓ En uygun yakalandı:' : 'Taranıyor:';
+  tickerEl.textContent = `${prefix} ${item.label} (${formatTRY(item.price, item.dec)})`;
+
+  const blipIds = ['radarBlipStreet', 'radarBlipBestBank', 'radarBlipMyBank'];
+  const pinIds = ['radarPinStreet', 'radarPinBestBank', 'radarPinMyBank'];
+  for (const id of blipIds) {
+    $(id)?.classList.toggle('is-scanning', id === item.blipId);
+  }
+  for (const id of pinIds) {
+    $(id)?.classList.toggle('is-scanning-pin', id === item.pinId);
+  }
+}
+
+function startRadarLiveScanner() {
+  if (radarScanTimer) clearInterval(radarScanTimer);
+  radarScanTimer = setInterval(() => {
+    if (document.hidden || state.view !== 'markets') return;
+    if (!state.radarScanChannels.length) return;
+    advanceRadarScanStep(true);
+  }, 1500);
 }
 
 async function runBestExecution() {
@@ -5140,6 +5230,7 @@ function boot() {
   renderPulseCommandCard();
   renderCapitalPlanner();
   loadDailyDigestAndCalendar();
+  startRadarLiveScanner();
 
   mainChart = new RadarChart($('mainChartCanvas'), $('mainChartTooltip'));
   bistChart = new RadarChart($('bistChartCanvas'), $('bistChartTooltip'));

@@ -1655,6 +1655,36 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         page.click('#radarAssetGroup [data-radar-asset="USDTRY"]')
         page.wait_for_timeout(150)
         kicker_usd = page.locator("#karmaGaugeKicker").inner_text()
+        radar_layout = page.evaluate("""() => {
+            const disc = document.getElementById('radarDisc');
+            const side = document.getElementById('radarSideReadout');
+            const price = document.getElementById('radarBestPrice');
+            const ticker = document.getElementById('radarScanTicker');
+            if (!disc || !side || !price || !ticker) return { ok: false, reason: 'missing_el' };
+            const insideDisc = disc.contains(price);
+            const dr = disc.getBoundingClientRect();
+            const sr = side.getBoundingClientRect();
+            const sideBySide = sr.left >= dr.right - 2;
+            const noOverlap = !(dr.right > sr.left + 1 && dr.left < sr.right - 1 && dr.bottom > sr.top + 1 && dr.top < sr.bottom - 1);
+            return {
+                ok: !insideDisc && sideBySide && noOverlap && price.textContent.includes('₺') && ticker.textContent.length > 8,
+                insideDisc,
+                sideBySide,
+                noOverlap,
+                price: price.textContent,
+                ticker: ticker.textContent
+            };
+        }""")
+        state.record(
+            "e2e",
+            "radar_unobstructed_side_readout",
+            bool(radar_layout.get("ok")),
+            viewport="390x844",
+            view="markets",
+            selector="#radarDisc, #radarSideReadout, #radarBestPrice, #radarScanTicker",
+            actual=json.dumps(radar_layout, ensure_ascii=False),
+            expected="radar disc unobstructed, best price readout beside radar with live scan ticker",
+        )
 
         navigate_to_view(page, "bist")
         page.wait_for_selector('#bistStocksTbody tr[data-bist-sym="THYAO"]', timeout=10000)
