@@ -1855,47 +1855,22 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="touchstart on #mainChartCanvas shows #mainChartTooltip.visible with price/date",
         )
 
-        # 8. Universal Free Amount Input, Equal-Access Instrument Comparison, Density Toggle, Privacy Mask, Bank TL Impact & Jargon Modal
+        # 8. Streamlined Home Screen (No Redundant Amount Panels), Portfolio Privacy Mask, Bank TL Impact & Jargon Modal
         navigate_to_view(page, "markets")
-        page.wait_for_timeout(250)
-        page.fill("#heroCapitalInput", "15000")
-        page.wait_for_timeout(150)
-        planner_15k = page.locator("#plannerResult").inner_text()
-        page.locator("#capitalTierGroup button[data-capital-tier='1000']").click()
-        page.wait_for_timeout(150)
-        planner_1k = page.locator("#plannerResult").inner_text()
-        page.locator("#capitalTierGroup button[data-capital-tier='5000000']").click()
-        page.wait_for_timeout(150)
-        planner_5m = page.locator("#plannerResult").inner_text()
-        radar_5m = page.locator("#karmaAliCahitAlert").inner_text()
-        compare_cards = page.locator("#plannerResult .instrument-compare-card").count()
-        no_tier_jargon = (
-            ("Başlangıç Ölçeği" not in planner_1k)
-            and ("Varlık Yönetimi" not in planner_5m)
-            and ("Öne Çıkan Enstrüman" in planner_15k)
-        )
-        tier_ok = (
-            no_tier_jargon
-            and compare_cards == 5
-            and ("15.000" in planner_15k)
-            and ("1.000" in planner_1k)
-            and ("5.000.000" in radar_5m)
-        )
+        page.wait_for_timeout(200)
+        home_clean = page.evaluate("""() => {
+            const noPulse = !document.getElementById('pulseCommandCard');
+            const noPlanner = !document.getElementById('capitalPlannerCard');
+            const radarEl = document.getElementById('radarHeroCockpit');
+            const alertTxt = document.getElementById('karmaAliCahitAlert')?.textContent || '';
+            return Boolean(noPulse && noPlanner && radarEl && alertTxt.includes('₺'));
+        }""")
 
-        # Density toggle (Özet <-> Detay)
-        page.locator("#uiDensityGroup button[data-ui-density='summary']").click()
-        page.wait_for_timeout(120)
-        compact_on = page.evaluate("() => document.body.classList.contains('ui-compact')")
-        page.locator("#uiDensityGroup button[data-ui-density='detail']").click()
-        page.wait_for_timeout(120)
-        compact_off = page.evaluate("() => !document.body.classList.contains('ui-compact')")
-        density_ok = bool(compact_on and compact_off)
-
-        # Privacy Mask on Portfolio
-        page.locator("#privacyMaskBtn").click()
-        page.wait_for_timeout(120)
+        # Privacy Mask on Portfolio (#pfPrivacyMaskBtn)
         navigate_to_view(page, "portfolio")
         page.wait_for_timeout(200)
+        page.locator("#pfPrivacyMaskBtn").click()
+        page.wait_for_timeout(120)
         pf_masked_val = page.locator("#pfTotalValue").inner_text().strip()
         pf_health_txt = page.locator("#pfHealthStrip").inner_text().strip()
         page.locator("#pfPrivacyMaskBtn").click()
@@ -1903,11 +1878,16 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         pf_unmasked_val = page.locator("#pfTotalValue").inner_text().strip()
         privacy_ok = ("••••" in pf_masked_val) and ("••••" not in pf_unmasked_val) and ("Varlık Sınıfı" in pf_health_txt)
 
-        # Bank Spread TL Impact
+        # Bank Spread TL Impact (inside #view-banks where user compares bank spreads)
         navigate_to_view(page, "banks")
-        page.wait_for_timeout(300)
-        bank_impact_txt = page.locator("#bankSpreadImpactCallout").inner_text().strip()
-        bank_impact_ok = ("5.000.000" in bank_impact_txt) and ("fark var" in bank_impact_txt)
+        page.wait_for_timeout(250)
+        page.fill("#bankAmountInput", "15000")
+        page.wait_for_timeout(120)
+        bank_15k_txt = page.locator("#bankSpreadImpactCallout").inner_text().strip()
+        page.locator("#bankTierGroup button[data-bank-tier='5000000']").click()
+        page.wait_for_timeout(150)
+        bank_5m_txt = page.locator("#bankSpreadImpactCallout").inner_text().strip()
+        bank_impact_ok = ("15.000" in bank_15k_txt) and ("5.000.000" in bank_5m_txt) and ("fark var" in bank_5m_txt)
 
         # Plain-Turkish Jargon Modal open & close
         page.locator("#view-banks [data-jargon='bsmv']").first.click()
@@ -1919,16 +1899,16 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         jargon_closed = page.evaluate("() => document.getElementById('jargonBackdrop')?.classList.contains('open') === false")
         jargon_ok = bool(jargon_opened and jargon_closed and "BSMV" in jargon_title)
 
-        m1_ok = tier_ok and density_ok and privacy_ok and bank_impact_ok and jargon_ok
+        m1_ok = bool(home_clean) and privacy_ok and bank_impact_ok and jargon_ok
         state.record(
             "e2e",
-            "m1_multitier_density_privacy_bank_jargon_flow",
+            "m1_clean_home_privacy_bank_jargon_flow",
             m1_ok,
             viewport="390x844",
             view="markets/portfolio/banks",
-            selector="#capitalTierGroup, #uiDensityGroup, #privacyMaskBtn, #bankSpreadImpactCallout, #jargonModal",
-            actual=f"tier={tier_ok}, density={density_ok}, privacy={privacy_ok}, bankImpact={bank_impact_ok}, jargon={jargon_ok}",
-            expected="Capital tiers (1K->5M), density toggle, privacy mask, bank TL spread impact, and jargon modal all work cleanly",
+            selector="#radarHeroCockpit, #pfPrivacyMaskBtn, #bankAmountInput, #bankSpreadImpactCallout, #jargonModal",
+            actual=f"homeClean={home_clean}, privacy={privacy_ok}, bankImpact={bank_impact_ok}, jargon={jargon_ok}",
+            expected="Home opens directly to Radar without amount panels; portfolio privacy, bank TL impact, and jargon modal work cleanly",
         )
 
         state.record(

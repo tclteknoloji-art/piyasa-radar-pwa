@@ -142,76 +142,6 @@
 
       <!-- ===================== 1. PİYASALAR (KARMA A RADAR KOKPİTİ) ===================== -->
       <section class="view-section active" id="view-markets">
-        <!-- Her Bütçeye Eşit Yatırım Tutarı Girişi + 5-Sn Piyasa Nabzı & Gizlilik Maskesi -->
-        <div class="card pulse-command-card" id="pulseCommandCard">
-          <div class="pulse-command-top">
-            <div class="pulse-tier-block">
-              <div class="pulse-tier-head">
-                <label for="heroCapitalInput" class="exec-kicker" style="margin: 0">YATIRIM TUTARIN (₺)</label>
-                <span class="tag gold" id="capitalTierLabel">100.000 ₺ • Tüm Enstrümanlar</span>
-              </div>
-              <div class="hero-amount-row">
-                <div class="hero-amount-input-wrap">
-                  <input
-                    type="number"
-                    id="heroCapitalInput"
-                    class="input-control mono hero-amount-input"
-                    value="100000"
-                    min="100"
-                    step="any"
-                    inputmode="decimal"
-                    aria-label="Yatırım tutarınız TL"
-                    placeholder="Örn: 15000"
-                  />
-                  <span class="hero-amount-unit" aria-hidden="true">₺</span>
-                </div>
-                <div class="chip-group" id="capitalTierGroup" aria-label="Hızlı tutar kısayolları">
-                  <button type="button" class="chip" data-capital-tier="1000" aria-pressed="false">1.000 ₺</button>
-                  <button type="button" class="chip" data-capital-tier="25000" aria-pressed="false">25.000 ₺</button>
-                  <button type="button" class="chip active" data-capital-tier="100000" aria-pressed="true">100.000 ₺</button>
-                  <button type="button" class="chip" data-capital-tier="5000000" aria-pressed="false">5.000.000 ₺</button>
-                </div>
-              </div>
-            </div>
-            <div class="pulse-controls-right">
-              <div class="chip-group" id="uiDensityGroup" aria-label="Görünüm yoğunluğu">
-                <button type="button" class="chip active" data-ui-density="detail" aria-pressed="true">Detay</button>
-                <button type="button" class="chip" data-ui-density="summary" aria-pressed="false">Özet</button>
-              </div>
-              <button
-                type="button"
-                class="mini-btn privacy-mask-btn"
-                id="privacyMaskBtn"
-                aria-pressed="false"
-                title="Hassas TL bakiyelerini gizle veya göster"
-              >
-                Gizle
-              </button>
-            </div>
-          </div>
-
-          <div class="pulse-kpi-grid" id="pulseKpiGrid">
-            <div class="pulse-kpi-item" id="pulsePortfolioTile">
-              <span class="kpi-label">Portföy Özeti</span>
-              <strong class="pulse-kpi-val mono" id="pulsePortfolioVal">Sepet Henüz Boş</strong>
-              <span class="pulse-kpi-sub" id="pulsePortfolioSub">Aşağıdan enstrümanları karşılaştır veya sepet oluştur</span>
-            </div>
-            <div class="pulse-kpi-item" id="pulseSpreadTile">
-              <span class="kpi-label">
-                Doğru Kanal Avantajı
-                <span class="jargon-chip" role="button" tabindex="0" data-jargon="makas" aria-label="Makas nedir?">?</span>
-              </span>
-              <strong class="pulse-kpi-val mono change-up" id="pulseSpreadVal">Hesaplanıyor...</strong>
-              <span class="pulse-kpi-sub" id="pulseSpreadSub">100.000 ₺ alımda serbest piyasa farkı</span>
-            </div>
-            <div class="pulse-kpi-item" id="pulseTopMoverTile">
-              <span class="kpi-label">Günün En Güçlü Hareketi</span>
-              <strong class="pulse-kpi-val mono" id="pulseTopMoverVal">—</strong>
-              <span class="pulse-kpi-sub" id="pulseTopMoverSub">Canlı piyasa verisi bekleniyor</span>
-            </div>
-          </div>
-        </div>
-
         <!-- Karma A: Animated Opportunity Radar + Action Keys + Gauge / Ali Cahit Live Alert -->
         <div class="karma-cockpit" id="radarHeroCockpit">
           <div class="card radar-hero-card">
@@ -354,52 +284,6 @@
             <span class="fund-3d-chevron" id="dailyDigestChevron">▾</span>
           </button>
           <div class="digest-body hidden" id="dailyDigestBody"></div>
-        </div>
-
-        <!-- Her Bütçe İçin Doğru Yatırım Enstrümanı Karşılaştırma & Akıllı Sepet -->
-        <div class="card capital-planner-card" id="capitalPlannerCard" style="margin-top: 14px">
-          <div class="card-header">
-            <div>
-              <span class="exec-kicker" style="margin-bottom: 2px">DOĞRU YATIRIM ENSTRÜMANI • CANLI KARŞILAŞTIRMA</span>
-              <h2 class="card-title">Paran Hangi Enstrümanda Ne Kazandırır?</h2>
-            </div>
-            <button type="button" class="mini-btn" id="plannerToAdvisorBtn">Ali Cahit ile Detaylandır →</button>
-          </div>
-
-          <div class="planner-controls-grid">
-            <div class="field">
-              <label for="plannerAmount">Yatırım Tutarın (₺)</label>
-              <input
-                type="number"
-                id="plannerAmount"
-                class="input-control mono"
-                value="100000"
-                min="100"
-                step="any"
-                inputmode="decimal"
-              />
-            </div>
-            <div class="field">
-              <label>Risk Profili</label>
-              <div class="chip-group" id="plannerRiskGroup" aria-label="Risk profili">
-                <button type="button" class="chip" data-planner-risk="cautious" aria-pressed="false">Temkinli</button>
-                <button type="button" class="chip active" data-planner-risk="balanced" aria-pressed="true">Dengeli</button>
-                <button type="button" class="chip" data-planner-risk="growth" aria-pressed="false">Büyüme</button>
-              </div>
-            </div>
-            <div class="field">
-              <label>Vade</label>
-              <div class="chip-group" id="plannerHorizonGroup" aria-label="Yatırım vadesi">
-                <button type="button" class="chip" data-planner-horizon="30" aria-pressed="false">30 Gün</button>
-                <button type="button" class="chip active" data-planner-horizon="90" aria-pressed="true">90 Gün</button>
-                <button type="button" class="chip" data-planner-horizon="365" aria-pressed="false">1 Yıl</button>
-              </div>
-            </div>
-          </div>
-
-          <div id="plannerResult" class="planner-result" aria-live="polite">
-            <div class="empty-state" style="padding: 14px">Sermaye dağılımı hesaplanıyor...</div>
-          </div>
         </div>
 
         <div class="section-head" style="margin-top: 16px">

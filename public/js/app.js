@@ -3340,9 +3340,9 @@ function renderOpportunityRadar() {
 
   const streetWins = streetSell <= bestSellWithBsmv;
   const bestPrice = streetWins ? streetSell : bestSellWithBsmv;
-  const capitalTry = normalizeCapitalTier(state.capitalTierTry);
-  const sampleUnits = bestPrice > 0 ? capitalTry / bestPrice : 1;
-  const unitLabel = `${formatTRY(capitalTry, 0)}`;
+  const sampleUnits = asset === 'GRAM24' ? 1 : 100;
+  const unitLabel = asset === 'GRAM24' ? '1 gr' : asset === 'USDTRY' ? '100 $' : '100 €';
+  const unitPerLabel = asset === 'GRAM24' ? 'Gram başına' : asset === 'USDTRY' ? '100 $ başına' : '100 € başına';
   const bestSource = streetWins
     ? asset === 'GRAM24'
       ? 'Kapalıçarşı / Serbest Piyasa'
@@ -3375,13 +3375,14 @@ function renderOpportunityRadar() {
       banks.length > 0 ? `${totalChannels} kanal canlı taranıyor` : 'Serbest piyasa taranıyor';
   }
 
-  // Savings pill at selected capital tier
+  // Universal unit + percentage savings pill
   const savingsEl = $('radarSavingsPill');
   if (savingsEl) {
     const compareSell = prefBank ? prefSellWithBsmv : bestSellWithBsmv;
-    const tierDiff = Math.max(0, (compareSell - bestPrice) * sampleUnits);
-    if (tierDiff >= 1 && prefBank) {
-      savingsEl.textContent = `${unitLabel}'de ${prefBank.name}'ye göre +${formatTRY(tierDiff, 0)} avantaj`;
+    const unitDiff = Math.max(0, (compareSell - bestPrice) * sampleUnits);
+    const pctDiff = bestPrice > 0 ? Math.max(0, ((compareSell - bestPrice) / bestPrice) * 100) : 0;
+    if (unitDiff >= 0.5 && prefBank) {
+      savingsEl.textContent = `${unitPerLabel} +${formatTRY(unitDiff, 2)} (%${formatNumber(pctDiff, 2)}) daha uygun`;
     } else {
       savingsEl.textContent = `En dar makas kilitlendi • ${bestSource}`;
     }
@@ -3457,28 +3458,32 @@ function renderOpportunityRadar() {
     $('karmaGaugeSub').textContent = `${quote.shortName} • ${formatPct(chg)} (Detay →)`;
   }
 
-  // Ali Cahit live Banka vs Serbest Piyasa warning
+  // Ali Cahit live Banka vs Serbest Piyasa warning (unit & percentage based)
   const alertEl = $('karmaAliCahitAlert');
   if (alertEl && prefBank) {
     const prefTotal = prefSellWithBsmv * sampleUnits;
     const winTotal = bestPrice * sampleUnits;
     const diff = Math.max(0, prefTotal - winTotal);
+    const pctDiff = winTotal > 0 ? Math.max(0, (diff / winTotal) * 100) : 0;
     const bestBankTotal = bestSellWithBsmv * sampleUnits;
     const bankDiff = Math.max(0, prefTotal - bestBankTotal);
 
-    if (diff >= 1) {
+    if (diff >= 0.5) {
       alertEl.textContent = `${unitLabel} alımda ${prefBank.name} (${formatTRY(
         prefTotal,
-        0
-      )}) yerine ${bestSource} (${formatTRY(winTotal, 0)}) ile anında +${formatTRY(diff, 0)} kârdasın.${
-        bestBank && bestBank.id !== prefBank.id && bankDiff >= 1
-          ? ` Bankada ise ${bestBank.name} +${formatTRY(bankDiff, 0)} daha ucuz.`
+        2
+      )}) yerine ${bestSource} (${formatTRY(winTotal, 2)}) ile +${formatTRY(diff, 2)} (%${formatNumber(
+        pctDiff,
+        2
+      )}) daha avantajlı.${
+        bestBank && bestBank.id !== prefBank.id && bankDiff >= 0.5
+          ? ` Bankada ise ${bestBank.name} +${formatTRY(bankDiff, 2)} daha ucuz.`
           : ''
       }`;
     } else {
       alertEl.textContent = `${unitLabel} için şu an ${prefBank.name} (${formatTRY(
         prefTotal,
-        0
+        2
       )}) en avantajlı kurda — doğrudan kendi bankandan alabilirsin.`;
     }
   }
