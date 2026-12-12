@@ -1693,6 +1693,48 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="50+ BIST stocks, 3D detail drawer with F/K + weekly range + 5-level depth, date price fetch & AI X-Ray",
         )
 
+        # 6e. BIST Turkish diacritic-insensitive instant autocomplete dropdown right under input
+        navigate_to_view(page, "bist")
+        page.fill("#bistSearchInput", "turk hava")
+        page.wait_for_selector('#bistSearchDropdown [data-dd-bist="THYAO"]', timeout=5000)
+        dd_geom = page.evaluate(
+            """() => {
+                const inp = document.querySelector('#bistSearchInput')?.getBoundingClientRect();
+                const dd = document.querySelector('#bistSearchDropdown')?.getBoundingClientRect();
+                const firstCode = document.querySelector('#bistSearchDropdown [data-dd-bist]')?.dataset?.ddBist || '';
+                return {
+                    attachedRightUnder: Boolean(inp && dd && dd.top >= inp.bottom - 2 && dd.top <= inp.bottom + 14),
+                    fitsViewport: Boolean(dd && dd.left >= -1 && dd.right <= window.innerWidth + 1),
+                    firstCode
+                };
+            }"""
+        )
+        page.fill("#bistSearchInput", "tupras")
+        page.wait_for_selector('#bistSearchDropdown [data-dd-bist="TUPRS"]', timeout=5000)
+        page.click('#bistSearchDropdown [data-dd-bist="TUPRS"]')
+        page.wait_for_selector("#bistDetailBackdrop.open", timeout=8000)
+        tuprs_title = page.locator("#bistDrawerTitle").inner_text()
+        page.click("#bistDrawerCloseBtn")
+        page.click("#bistSearchClearBtn")
+        page.wait_for_timeout(150)
+
+        bist_search_ok = (
+            dd_geom["attachedRightUnder"]
+            and dd_geom["fitsViewport"]
+            and dd_geom["firstCode"] == "THYAO"
+            and tuprs_title == "TUPRS"
+        )
+        state.record(
+            "e2e",
+            "bist_instant_fuzzy_search_dropdown_ux",
+            bist_search_ok,
+            viewport="390x844",
+            view="bist",
+            selector="#bistSearchInput, #bistSearchDropdown",
+            actual=f"geom={json.dumps(dd_geom)}, tuprsTitle={tuprs_title}",
+            expected="Turkish-fuzzy search ('turk hava'->THYAO, 'tupras'->TUPRS) pops directly under input and opens 3D drawer",
+        )
+
         # 7. Chart touch interaction (touchstart on #mainChartCanvas) shows tooltip
         navigate_to_view(page, "markets")
         page.wait_for_timeout(300)

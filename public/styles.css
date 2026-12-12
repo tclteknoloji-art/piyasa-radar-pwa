@@ -3022,3 +3022,87 @@ select,
     border-radius: 18px;
   }
 }
+
+/* =========================================================================
+   Instant Floating BIST Search Dropdown (Attached Right Under Search Input)
+   ========================================================================= */
+.bist-search-wrap {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.bist-search-wrap .bist-search-input {
+  width: 100%;
+  padding-right: 36px;
+}
+
+.bist-search-clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+}
+
+.bist-search-clear.hidden,
+.bist-search-dropdown.hidden {
+  display: none;
+}
+
+.bist-search-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 80;
+  max-height: 320px;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: var(--surface, #141922);
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  box-shadow:
+    0 22px 44px -10px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  padding: 6px;
+}
+
+.bist-search-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px;
+  border-radius: 10px;
+  text-align: left;
+  font: inherit;
+  transition: background 0.14s ease;
+}
+
+.bist-search-item:hover,
+.bist-search-item:focus-visible {
+  background: rgba(212, 175, 55, 0.14);
+  outline: none;
+}
+
+.bist-search-empty {
+  padding: 12px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  text-align: center;
+}

@@ -1558,11 +1558,148 @@ function renderBanksView() {
 // =========================================================================
 // BIST View & Chart (Delegated clicks bound once in bindInteractions)
 // =========================================================================
+const BIST_SEARCH_ALIASES = {
+  THYAO: 'thy turk hava yollari havayolu ucak',
+  PGSUS: 'pegasus havayolu ucak',
+  TAVHL: 'tav havalimani havalimanlari',
+  ASELS: 'aselsan savunma radar',
+  GARAN: 'garanti bbva banka',
+  AKBNK: 'akbank banka',
+  YKBNK: 'ykb yapi kredi banka',
+  ISCTR: 'is bankasi isbank banka',
+  VAKBN: 'vakifbank vakif banka',
+  HALKB: 'halkbank halk banka',
+  TSKB: 'tskb kalkinma banka',
+  KCHOL: 'koc holding',
+  SAHOL: 'sabanci holding',
+  TUPRS: 'tupras rafineri petrol akaryakit',
+  BIMAS: 'bim market magaza',
+  MGROS: 'migros market',
+  SOKM: 'sok market',
+  SISE: 'sisecam cam',
+  EREGL: 'erdemir eregli demir celik',
+  KRDMD: 'kardemir demir celik',
+  FROTO: 'ford otosan oto araba',
+  TOASO: 'tofas fiat oto araba',
+  DOAS: 'dogus oto vw volkswagen',
+  TTRAK: 'turk traktor',
+  ARCLK: 'arcelik beyaz esya',
+  VESTL: 'vestel beyaz esya',
+  TCELL: 'turkcell gsm telekom',
+  TTKOM: 'turk telekom',
+  EKGYO: 'emlak konut gyo',
+  CCOLA: 'coca cola icecek',
+  AEFES: 'anadolu efes',
+  ULKER: 'ulker biskuvi gida',
+  KOZAL: 'koza altin maden',
+  SASA: 'sasa polyester',
+  PETKM: 'petkim petrokimya',
+  ASTOR: 'astor enerji trafo',
+  ENJSA: 'enerjisa elektrik',
+  TURSG: 'turkiye sigorta',
+  ANSGR: 'anadolu sigorta'
+};
+
+function normalizeTr(str) {
+  return String(str || '')
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .replace(/ı/g, 'i')
+    .replace(/Ş/g, 's')
+    .replace(/ş/g, 's')
+    .replace(/Ğ/g, 'g')
+    .replace(/ğ/g, 'g')
+    .replace(/Ü/g, 'u')
+    .replace(/ü/g, 'u')
+    .replace(/Ö/g, 'o')
+    .replace(/ö/g, 'o')
+    .replace(/Ç/g, 'c')
+    .replace(/ç/g, 'c')
+    .toLowerCase()
+    .trim();
+}
+
+function matchBistStocks(stocks, rawQuery) {
+  const qNorm = normalizeTr(rawQuery);
+  if (!qNorm) return stocks;
+  const tokens = qNorm.split(/\s+/).filter(Boolean);
+
+  const scored = [];
+  for (const s of stocks) {
+    const idNorm = normalizeTr(s.id);
+    const nameNorm = normalizeTr(s.name);
+    const secNorm = normalizeTr(s.sector);
+    const aliasNorm = BIST_SEARCH_ALIASES[s.id] || '';
+    const hay = `${idNorm} ${nameNorm} ${secNorm} ${aliasNorm}`;
+
+    const allMatch = tokens.every((tok) => hay.includes(tok));
+    if (!allMatch) continue;
+
+    let rank = 10;
+    if (idNorm === qNorm) rank = 100;
+    else if (idNorm.startsWith(qNorm)) rank = 85;
+    else if (nameNorm.startsWith(qNorm)) rank = 75;
+    else if (aliasNorm.startsWith(qNorm)) rank = 70;
+    else if (nameNorm.includes(qNorm)) rank = 55;
+    else if (aliasNorm.includes(qNorm)) rank = 45;
+    scored.push({ s, rank });
+  }
+
+  scored.sort((a, b) => b.rank - a.rank);
+  return scored.map((x) => x.s);
+}
+
+function renderBistSearchDropdown() {
+  const dd = $('bistSearchDropdown');
+  const clearBtn = $('bistSearchClearBtn');
+  if (!dd) return;
+  const q = state.bistSearch.trim();
+  if (clearBtn) clearBtn.classList.toggle('hidden', q.length === 0);
+
+  if (!q) {
+    dd.classList.add('hidden');
+    dd.innerHTML = '';
+    return;
+  }
+
+  const matches = matchBistStocks(state.bist?.stocks || [], q).slice(0, 8);
+  dd.classList.remove('hidden');
+
+  if (!matches.length) {
+    dd.innerHTML = `<div class="bist-search-empty">"${escapeHtml(q)}" için eşleşen BIST hissesi bulunamadı.</div>`;
+    return;
+  }
+
+  dd.innerHTML = matches
+    .map((s) => {
+      const cls = s.changePct >= 0 ? 'change-up' : 'change-down';
+      return `<button type="button" class="bist-search-item" role="option" data-dd-bist="${escapeHtml(s.id)}">
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <strong class="mono">${escapeHtml(s.id)}</strong>
+            <span class="tag">${escapeHtml(s.sector)}</span>
+          </div>
+          <div class="inst-code">${escapeHtml(s.name)}</div>
+        </div>
+        <div style="text-align:right;flex-shrink:0">
+          <div class="mono" style="font-weight:700">${formatTRY(s.price, 2)}</div>
+          <div class="mono ${cls}" style="font-size:0.76rem;font-weight:700">${formatPct(s.changePct)}</div>
+        </div>
+      </button>`;
+    })
+    .join('');
+}
+
 function renderBistView() {
   const { indices = [], stocks = [], source } = state.bist;
   $('bistSourceTag').textContent = source === 'yahoo-live' ? 'Borsa İstanbul Canlı' : 'BIST Önbellek';
 
-  if (indices.length > 0) {
+  const hasSearch = state.bistSearch.trim().length > 0;
+  if ($('bistIndexGrid')) {
+    $('bistIndexGrid').style.display = hasSearch ? 'none' : '';
+  }
+
+  if (indices.length > 0 && !hasSearch) {
     $('bistIndexGrid').innerHTML = indices
       .map((idx) => {
         const cls = idx.changePct >= 0 ? 'change-up' : 'change-down';
@@ -1581,12 +1718,11 @@ function renderBistView() {
       .join('');
   }
 
-  const q = state.bistSearch.trim().toLowerCase();
   const sectorFilter = state.bistSector || 'all';
-  const filtered = stocks.filter((s) => {
-    if (sectorFilter !== 'all' && s.sector !== sectorFilter) return false;
-    return !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.sector.toLowerCase().includes(q);
-  });
+  // When searching by text, search across ALL sectors so user never hits a false empty list!
+  const filtered = hasSearch
+    ? matchBistStocks(stocks, state.bistSearch)
+    : stocks.filter((s) => sectorFilter === 'all' || s.sector === sectorFilter);
 
   if ($('bistCountTag')) {
     $('bistCountTag').textContent = `${filtered.length} Hisse`;
@@ -2149,6 +2285,16 @@ function bindInteractions() {
     runAliCahitAnalysis();
   });
 
+  $('chartToPortfolioBtn')?.addEventListener('click', () => {
+    const sym = state.selectedSymbol || 'GRAM24';
+    switchView('portfolio');
+    setTimeout(() => {
+      populatePortfolioAssetSelect();
+      if ($('pfAsset')) $('pfAsset').value = sym;
+      syncPortfolioDefaultPrice();
+      $('pfQty')?.focus();
+    }, 80);
+  });
   $('chartToConvertBtn').addEventListener('click', () => {
     state.conv.fromAsset = 'TRY';
     state.conv.toAsset = state.selectedSymbol;
@@ -2376,11 +2522,19 @@ function bindInteractions() {
     runAliCahitAnalysis();
   });
 
+  const syncAdvisorIntentFields = () => {
+    const showDeposit = state.advisorIntent === 'compare';
+    if ($('advisorBankRow')) $('advisorBankRow').style.display = showDeposit ? '' : 'none';
+    if ($('advisorCompareFields')) $('advisorCompareFields').style.display = showDeposit ? '' : 'none';
+  };
+  syncAdvisorIntentFields();
+
   $('advisorIntentGroup')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-intent]');
     if (!btn) return;
     state.advisorIntent = btn.dataset.intent;
     setActiveChip($('advisorIntentGroup'), btn);
+    syncAdvisorIntentFields();
     runAliCahitAnalysis();
   });
 
@@ -2398,6 +2552,7 @@ function bindInteractions() {
       state.advisorIntent = btn.dataset.promptIntent;
       const chip = $('advisorIntentGroup')?.querySelector(`[data-intent="${state.advisorIntent}"]`);
       if (chip) setActiveChip($('advisorIntentGroup'), chip);
+      syncAdvisorIntentFields();
     }
     runAliCahitAnalysis();
   });
@@ -2540,10 +2695,36 @@ function bindInteractions() {
     renderBanksView();
   });
 
-  // BIST controls
+  // BIST controls + instant floating autocomplete search
   $('bistSearchInput').addEventListener('input', (e) => {
     state.bistSearch = e.target.value;
+    renderBistSearchDropdown();
     renderBistView();
+  });
+  $('bistSearchInput').addEventListener('focus', () => {
+    if (state.bistSearch.trim()) renderBistSearchDropdown();
+  });
+  $('bistSearchClearBtn')?.addEventListener('click', () => {
+    state.bistSearch = '';
+    if ($('bistSearchInput')) $('bistSearchInput').value = '';
+    renderBistSearchDropdown();
+    renderBistView();
+    $('bistSearchInput')?.focus();
+  });
+  $('bistSearchDropdown')?.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-dd-bist]');
+    if (!item) return;
+    const sym = item.dataset.ddBist;
+    state.bistSelectedSymbol = sym;
+    $('bistSearchDropdown')?.classList.add('hidden');
+    renderBistView();
+    loadBistChart();
+    openBistDetailDrawer(sym);
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.bist-search-wrap')) {
+      $('bistSearchDropdown')?.classList.add('hidden');
+    }
   });
   $('refreshBistBtn').addEventListener('click', async () => {
     try {

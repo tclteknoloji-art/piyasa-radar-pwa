@@ -370,6 +370,7 @@
 
             <div class="chart-cta-row">
               <button class="btn btn-primary" id="chartToAdvisorBtn">Ali Cahit'e Sor</button>
+              <button class="btn" id="chartToPortfolioBtn">+ Sepet</button>
               <button class="btn" id="chartToConvertBtn">Çevir</button>
               <button class="btn" id="chartToAlertBtn">Alarm</button>
             </div>
@@ -703,13 +704,18 @@
             <p class="section-subtitle">50+ ana BIST hissesi — hisseye dokun: 3D detay ekranında F/K, PD/DD, ROE, haftalık aralık ve anlık alım/satım adetlerini gör</p>
           </div>
           <div class="bist-controls">
-            <input
-              type="search"
-              id="bistSearchInput"
-              class="input-control bist-search-input"
-              placeholder="Hisse veya sektör ara (THYAO, SASA, Banka)"
-              aria-label="BIST hisse ara"
-            />
+            <div class="bist-search-wrap">
+              <input
+                type="search"
+                id="bistSearchInput"
+                class="input-control bist-search-input"
+                placeholder="Şirket adı veya kod yaz (Örn: Türk Hava, Koç, Tüpraş, Garanti)"
+                aria-label="BIST hisse ara"
+                autocomplete="off"
+              />
+              <button type="button" class="bist-search-clear hidden" id="bistSearchClearBtn" aria-label="Aramayı temizle">✕</button>
+              <div class="bist-search-dropdown hidden" id="bistSearchDropdown" role="listbox" aria-label="Hisse arama sonuçları"></div>
+            </div>
             <button class="btn" id="refreshBistBtn">Canlı Yenile</button>
           </div>
         </div>
@@ -965,7 +971,7 @@
               </div>
             </div>
 
-            <div class="advisor-controls-row">
+            <div class="advisor-controls-row" id="advisorBankRow">
               <div class="field">
                 <label for="advisorDepositBank">Mevduat Bankası (Canlı Güncel Faiz)</label>
                 <select class="select-control" id="advisorDepositBank" aria-label="Mevduat bankası seçin">
