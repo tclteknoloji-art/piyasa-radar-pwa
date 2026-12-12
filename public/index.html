@@ -616,9 +616,13 @@
               <span>Altın/Döviz %0,2 BSMV</span>
             </label>
           </div>
+          <div id="pfEditBanner" class="pf-edit-banner hidden" role="status">
+            <span id="pfEditBannerText">Düzenleme Modu</span>
+            <button type="button" class="mini-btn" id="pfCancelEditTopBtn">Vazgeç</button>
+          </div>
           <form id="portfolioTxForm" class="form-grid">
             <div class="field pf-asset-field">
-              <label for="pfAssetSearch">Varlık Ara veya Listede Olmayan Kodu Yaz (Örn: YFBL1, PPN, THYAO)</label>
+              <label for="pfAssetSearch">Varlık Ara veya Listede Olmayan Kodu Yaz (Örn: YFBL1, YLB, THYAO)</label>
               <div class="pf-asset-search-wrap">
                 <input
                   type="search"
@@ -642,8 +646,8 @@
               </select>
             </div>
             <div class="field">
-              <label for="pfQty">Miktar (Gr / Lot / Pay / Döviz)</label>
-              <input type="number" step="any" min="0.0001" class="input-control mono" id="pfQty" placeholder="Örn: 5" required />
+              <label for="pfQty">Miktar (Adet / Pay / Gr / Lot)</label>
+              <input type="text" inputmode="decimal" class="input-control mono" id="pfQty" placeholder="Örn: 112934 veya 5" autocomplete="off" required />
             </div>
             <div class="field">
               <label for="pfDate">Alış / Satış Tarihi</label>
@@ -651,11 +655,13 @@
             </div>
             <div class="field">
               <label for="pfUnitPrice">Tarihteki Birim Fiyat (₺)</label>
-              <input type="number" step="any" min="0.0001" class="input-control mono" id="pfUnitPrice" placeholder="Otomatik getirilir" required />
+              <input type="text" inputmode="decimal" class="input-control mono" id="pfUnitPrice" placeholder="Örn: 2,0247" autocomplete="off" required />
             </div>
+            <div id="pfTxPreview" class="pf-tx-preview hidden" aria-live="polite"></div>
             <div class="field field-submit" style="display: flex; gap: 6px; flex-wrap: wrap">
               <button type="button" class="btn" id="pfFetchDatePriceBtn" title="Seçili tarihteki piyasa fiyatını otomatik getir">Tarihteki Fiyatı Getir</button>
-              <button type="submit" class="btn btn-primary">Sepete Ekle</button>
+              <button type="submit" class="btn btn-primary" id="pfSubmitBtn">Sepete Ekle</button>
+              <button type="button" class="btn hidden" id="pfCancelEditBtn">İptal</button>
             </div>
           </form>
         </div>

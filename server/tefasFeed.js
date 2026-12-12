@@ -162,58 +162,76 @@ export const SEED_TEFAS_FUNDS = [
     note: 'Türkiye\'nin en yüksek hacimli PPF\'lerinden • T+0 aynı gün'
   },
   {
-    code: 'YAC',
-    name: 'Yapı Kredi Portföy Para Piyasası (TL) Fonu',
+    code: 'YLB',
+    name: 'Yapı Kredi Portföy Para Piyasası Fonu (YFBL1 / YLB)',
     founder: 'Yapı Kredi Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 5.7418,
-    return1m: 3.61,
-    return3m: 11.34,
-    return1y: 50.6,
+    unitPrice: 2.024708,
+    return1m: 2.8,
+    return3m: 8.97,
+    return1y: 44.45,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
     stopajPct: 17.5,
     risk: 1,
     isKatilim: false,
-    note: 'Yapı Kredi müşterileri için 7/24 hızlı bozma imkânı • T+0'
+    note: 'Yapı Kredi banka kodu YFBL1 / TEFAS kodu YLB • 7/24 T+0 aynı gün nakit'
   },
   {
     code: 'YFBL1',
-    name: 'Yapı Kredi Portföy Para Piyasası (TL) Fonu (YFBL1)',
+    name: 'Yapı Kredi Portföy Para Piyasası Fonu (YFBL1 / YLB)',
     founder: 'Yapı Kredi Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 5.7418,
-    return1m: 3.61,
-    return3m: 11.34,
-    return1y: 50.6,
+    unitPrice: 2.024708,
+    return1m: 2.8,
+    return3m: 8.97,
+    return1y: 44.45,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
     stopajPct: 17.5,
     risk: 1,
     isKatilim: false,
-    note: 'Yapı Kredi banka kodu (YFBL1 / YL1) • 7/24 T+0 aynı gün nakit'
+    note: 'Yapı Kredi banka kodu YFBL1 (TEFAS: YLB) • 7/24 T+0 aynı gün nakit'
   },
   {
-    code: 'YLY',
-    name: 'Yapı Kredi Portföy İkinci Para Piyasası (TL) Fonu',
+    code: 'YVD',
+    name: 'Yapı Kredi Portföy İkinci Para Piyasası (TL) Fonu (YFBL7 / YVD)',
     founder: 'Yapı Kredi Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 2.8645,
-    return1m: 3.63,
-    return3m: 11.38,
-    return1y: 50.8,
+    unitPrice: 4.910099,
+    return1m: 2.74,
+    return3m: 8.82,
+    return1y: 43.64,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
     stopajPct: 17.5,
     risk: 1,
     isKatilim: false,
-    note: 'Yapı Kredi Portföy • T+0 aynı gün nakit'
+    note: 'Yapı Kredi Portföy (YFBL7 / YVD) • T+0 aynı gün nakit'
+  },
+  {
+    code: 'PPI',
+    name: 'Yapı Kredi Portföy Üçüncü Para Piyasası (TL) Fonu (YFPPI / PPI)',
+    founder: 'Yapı Kredi Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 2.544222,
+    return1m: 2.74,
+    return3m: 8.91,
+    return1y: 44.45,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: false,
+    note: 'Yapı Kredi Portföy (YFPPI / PPI) • T+0 aynı gün nakit'
   },
   {
     code: 'FIL',
@@ -670,30 +688,40 @@ export class TefasFeed {
   }
 
   async lookupFund(rawCode, { allowNetwork = true } = {}) {
-    const code = String(rawCode || '')
+    const BANK_FUND_ALIASES = {
+      YFBL1: 'YLB',
+      YFBL7: 'YVD',
+      YFPPI: 'PPI',
+      YFBL2: 'YHT',
+      YFBL5: 'YDK'
+    };
+    const cleaned = String(rawCode || '')
       .trim()
       .toUpperCase()
       .replace(/[^A-Z0-9._-]/g, '')
       .slice(0, 16);
-    if (!code) return null;
+    if (!cleaned) return null;
+    const tefasCode = BANK_FUND_ALIASES[cleaned] || cleaned;
 
-    // 1. Check main catalog first
+    // 1. Check main catalog first (exact code or resolved TEFAS alias)
     const catalog = await this.getFunds({ allowNetwork });
-    const inCatalog = catalog.funds.find((f) => f.code === code);
+    const inCatalog =
+      catalog.funds.find((f) => f.code === cleaned) ||
+      catalog.funds.find((f) => f.code === tefasCode);
     if (inCatalog) return inCatalog;
 
     // 2. Check cached liveMap from bulk TEFAS pull
-    const fromBulk = this.liveMap?.get(code);
+    const fromBulk = this.liveMap?.get(tefasCode);
     if (fromBulk && fromBulk.last.price > 0) {
       const calc1m =
         fromBulk.first.price > 0 && fromBulk.last.ts > fromBulk.first.ts
           ? Number((((fromBulk.last.price - fromBulk.first.price) / fromBulk.first.price) * 100).toFixed(2))
-          : 3.4;
+          : 2.8;
       const isHisse = /hisse/i.test(fromBulk.name || '');
       return enrichFund(
         {
-          code,
-          name: fromBulk.name || `${code} Yatırım Fonu`,
+          code: tefasCode,
+          name: fromBulk.name || `${tefasCode} Yatırım Fonu`,
           founder: 'TEFAS',
           category: isHisse ? 'hisse' : 'ppf',
           categoryLabel: isHisse ? 'Hisse Fonu' : 'TEFAS Fonu',
@@ -714,26 +742,26 @@ export class TefasFeed {
     }
 
     // 3. Check per-code lookup cache
-    const cached = this.lookupCache.get(code);
+    const cached = this.lookupCache.get(tefasCode);
     if (cached && Date.now() - cached.ts < TEFAS_CACHE_TTL_MS) {
       return cached.fund;
     }
 
     // 4. Query tefas.gov.tr live for this specific code
     if (!allowNetwork) return null;
-    const liveSingle = await this.tryFetchTefasLive(code);
-    const live = liveSingle?.get(code);
+    const liveSingle = await this.tryFetchTefasLive(tefasCode);
+    const live = liveSingle?.get(tefasCode);
     let resolved = null;
     if (live && live.last.price > 0) {
       const calc1m =
         live.first.price > 0 && live.last.ts > live.first.ts
           ? Number((((live.last.price - live.first.price) / live.first.price) * 100).toFixed(2))
-          : 3.4;
+          : 2.8;
       const isHisse = /hisse/i.test(live.name || '');
       resolved = enrichFund(
         {
-          code,
-          name: live.name || `${code} Yatırım Fonu`,
+          code: tefasCode,
+          name: live.name || `${tefasCode} Yatırım Fonu`,
           founder: 'TEFAS',
           category: isHisse ? 'hisse' : 'ppf',
           categoryLabel: isHisse ? 'Hisse Fonu' : 'TEFAS Fonu',
@@ -757,7 +785,7 @@ export class TefasFeed {
       const oldestKey = this.lookupCache.keys().next().value;
       if (oldestKey) this.lookupCache.delete(oldestKey);
     }
-    this.lookupCache.set(code, { ts: Date.now(), fund: resolved });
+    this.lookupCache.set(tefasCode, { ts: Date.now(), fund: resolved });
     return resolved;
   }
 
@@ -771,7 +799,7 @@ export class TefasFeed {
       }
 
       const funds = SEED_TEFAS_FUNDS.map((seed) => {
-        const live = liveMap?.get(seed.code) || (seed.code === 'YFBL1' ? liveMap?.get('YAC') : null);
+        const live = liveMap?.get(seed.code) || (seed.code === 'YFBL1' ? liveMap?.get('YLB') : null);
         if (live && live.last.price > 0) {
           const calc1m =
             live.first.price > 0 && live.last.ts > live.first.ts

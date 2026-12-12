@@ -3471,6 +3471,64 @@ select,
   min-height: 24px;
 }
 
+.pf-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.pf-row-actions .mini-btn {
+  padding: 3px 8px;
+  font-size: 0.69rem;
+  min-height: 26px;
+}
+
+.pf-tx-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.pf-edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(212, 175, 55, 0.14);
+  border: 1px solid var(--gold-border);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--gold-bright);
+}
+
+.pf-edit-banner.hidden,
+.pf-tx-preview.hidden,
+#pfCancelEditBtn.hidden {
+  display: none;
+}
+
+.pf-tx-preview {
+  grid-column: 1 / -1;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(22, 199, 132, 0.1);
+  border: 1px solid rgba(22, 199, 132, 0.34);
+  font-size: 0.82rem;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* =========================================================================
    Executive Investment Presentation Drawer Styles (Boardroom Clarity)
    ========================================================================= */

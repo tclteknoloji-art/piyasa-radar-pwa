@@ -1870,7 +1870,7 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         navigate_to_view(page, "portfolio")
         page.wait_for_timeout(200)
 
-        # 8a. Search YFBL1 in #pfAssetSearch and confirm match appears in #pfAssetSuggest
+        # 8a. Search YFBL1 in #pfAssetSearch, pick it, test Turkish thousands (112.934) + live preview + in-place edit
         page.fill("#pfAssetSearch", "YFBL1")
         page.wait_for_timeout(150)
         yfbl1_match = page.locator("#pfAssetSuggest [data-pf-pick='YFBL1']").count()
@@ -1878,24 +1878,43 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             page.locator("#pfAssetSuggest [data-pf-pick='YFBL1']").click()
             page.wait_for_timeout(120)
         yfbl1_selected = page.locator("#pfAsset").input_value()
+        page.fill("#pfQty", "112.934")
+        page.wait_for_timeout(100)
+        preview_txt = page.locator("#pfTxPreview").inner_text()
+        preview_ok = ("112.934" in preview_txt) and ("228." in preview_txt or "20" in preview_txt)
 
-        # 8b. Type an unlisted custom fund code (OZELPPF9), add it as custom fund, submit tx, verify in holdings
+        # 8b. Type an unlisted custom fund code (OZELPPF9), add it, submit tx, then edit it in place via Düzenle
         page.fill("#pfAssetSearch", "OZELPPF9")
         page.wait_for_timeout(150)
         page.locator("#pfAssetSuggest [data-pf-custom-code='OZELPPF9'][data-pf-custom-cat='fund']").click()
         page.wait_for_timeout(200)
         page.fill("#pfQty", "1000")
-        page.fill("#pfUnitPrice", "2.5")
+        page.fill("#pfUnitPrice", "2,5")
         page.locator("#portfolioTxForm button[type='submit']").click()
         page.wait_for_timeout(200)
         holdings_txt = page.locator("#pfHoldingsTbody").inner_text()
         custom_edit_count = page.locator("#pfHoldingsTbody [data-edit-custom-price='OZELPPF9']").count()
+        add_more_count = page.locator("#pfHoldingsTbody [data-pf-add-more='OZELPPF9']").count()
+
+        # Click Düzenle on the OZELPPF9 holding, change qty to 2000, click İşlemi Güncelle (no delete needed!)
+        page.locator("#pfHoldingsTbody [data-pf-edit-asset='OZELPPF9']").click()
+        page.wait_for_timeout(150)
+        edit_banner_vis = page.evaluate("() => !document.getElementById('pfEditBanner')?.classList.contains('hidden')")
+        page.fill("#pfQty", "2000")
+        page.locator("#pfSubmitBtn").click()
+        page.wait_for_timeout(200)
+        holdings_after_edit = page.locator("#pfHoldingsTbody").inner_text()
+
         custom_pf_ok = (
             yfbl1_match >= 1
             and yfbl1_selected == "YFBL1"
+            and preview_ok
             and ("OZELPPF9" in holdings_txt)
             and ("2.500" in holdings_txt)
             and custom_edit_count >= 1
+            and add_more_count >= 1
+            and bool(edit_banner_vis)
+            and ("5.000" in holdings_after_edit)
         )
         state.record(
             "e2e",
@@ -1903,9 +1922,9 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             custom_pf_ok,
             viewport="390x844",
             view="portfolio",
-            selector="#pfAssetSearch, #pfAssetSuggest, #pfHoldingsTbody",
-            actual=f"yfbl1Match={yfbl1_match}, yfbl1Sel={yfbl1_selected}, hasCustom={'OZELPPF9' in holdings_txt}, editBtn={custom_edit_count}",
-            expected="YFBL1 found via search and unlisted custom fund OZELPPF9 added to portfolio holdings with valuation and price edit button",
+            selector="#pfAssetSearch, #pfAssetSuggest, #pfTxPreview, #pfHoldingsTbody, #pfEditBanner",
+            actual=f"yfbl1={yfbl1_selected}, previewOk={preview_ok}, editBanner={edit_banner_vis}, afterEdit5k={'5.000' in holdings_after_edit}",
+            expected="YFBL1 found with live Turkish thousands preview, unlisted OZELPPF9 added, and in-place Düzenle updates 2.500 -> 5.000 TL without deleting",
         )
 
         page.locator("#pfPrivacyMaskBtn").click()

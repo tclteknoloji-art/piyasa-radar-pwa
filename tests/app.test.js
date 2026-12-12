@@ -839,7 +839,7 @@ test('computeSpreadCostTry handles valid & invalid inputs and branding metadata 
   assert.ok(!/harem|fintables|yönetici/i.test(pkgText), 'package.json must not contain third-party names or Yönetici');
 });
 
-test('TEFAS lookup resolves YFBL1 and calculatePortfolio values unlisted custom assets without -100% drop', async () => {
+test('TEFAS lookup resolves YFBL1/YLB at official price and calculatePortfolio values unlisted custom assets safely', async () => {
   const { server } = createAppServer({ startFeeds: false });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
@@ -850,19 +850,39 @@ test('TEFAS lookup resolves YFBL1 and calculatePortfolio values unlisted custom 
     const data = await res.json();
     assert.equal(data.found, true);
     assert.equal(data.fund.code, 'YFBL1');
-    assert.ok(data.fund.unitPrice > 0);
+    assert.ok(Math.abs(data.fund.unitPrice - 2.024708) < 0.01, `Expected YFBL1 ~2.024708, got ${data.fund.unitPrice}`);
 
-    const dateRes = await fetch(`${base}/api/price-on-date?asset=YFBL1&date=2026-10-01`);
+    const ylbRes = await fetch(`${base}/api/tefas/lookup/YLB`);
+    assert.equal(ylbRes.status, 200);
+    const ylbData = await ylbRes.json();
+    assert.equal(ylbData.found, true);
+    assert.equal(ylbData.fund.code, 'YLB');
+    assert.equal(ylbData.fund.unitPrice, data.fund.unitPrice);
+
+    const dateRes = await fetch(`${base}/api/price-on-date?asset=YFBL1&date=2026-08-20`);
     assert.equal(dateRes.status, 200);
     const dateData = await dateRes.json();
     assert.equal(dateData.asset, 'YFBL1');
-    assert.ok(dateData.price > 0);
+    assert.ok(dateData.price > 1.7 && dateData.price < 2.0, `Expected Aug 2026 price ~1.82, got ${dateData.price}`);
 
     const missingRes = await fetch(`${base}/api/tefas/lookup/NONEXISTENT99`);
     assert.equal(missingRes.status, 404);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+
+  // Verify user's real 2 lots (112,934 + 66,503 = 179,437 shares) at official YLB price (~363,308 TL)
+  const ylbQuotes = { YLB: { id: 'YLB', name: 'YLB', shortName: 'YLB', category: 'fund', currency: 'TRY', unit: 'pay', buy: 2.024708, sell: 2.024708, changePct: 0.1 } };
+  const ylbPort = calculatePortfolio(
+    [
+      { asset: 'YLB', side: 'buy', qty: 112934, unitPrice: 1.82, date: '2026-08-20', includeBsmv: false },
+      { asset: 'YLB', side: 'buy', qty: 66503, unitPrice: 1.82, date: '2026-08-20', includeBsmv: false }
+    ],
+    ylbQuotes,
+    'buy'
+  );
+  assert.equal(ylbPort.holdings[0].qty, 179437);
+  assert.ok(Math.abs(ylbPort.summary.totalValue - 363307.53) < 2, `Expected ~363307.53, got ${ylbPort.summary.totalValue}`);
 
   // Custom unlisted asset with no live feed quote falls back safely to avgCost (never 0 / -100% loss)
   const { holdings, summary } = calculatePortfolio(

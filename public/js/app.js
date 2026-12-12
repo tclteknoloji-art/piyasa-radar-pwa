@@ -84,6 +84,7 @@ const state = {
   },
   portfolioTx: loadJsonArray(STORAGE_KEYS.portfolio, []),
   customAssets: loadJsonArray(STORAGE_KEYS.customAssets, []),
+  pfEditingTxId: null,
   pfValuationMode: 'buy',
   pfCurrency: 'TRY',
   pfGoalTry: loadJson(STORAGE_KEYS.portfolioGoal, 500000),
@@ -1430,6 +1431,134 @@ function recalculateConverter(updateOppositeInput = true) {
 // =========================================================================
 // Weighted Average Cost Portfolio Tracker
 // =========================================================================
+function parsePortfolioNumber(raw, { integerLikely = false } = {}) {
+  const s = String(raw ?? '')
+    .trim()
+    .replace(/\s+/g, '');
+  if (!s) return NaN;
+  const hasDot = s.includes('.');
+  const hasComma = s.includes(',');
+  let normalized = s;
+  if (hasDot && hasComma) {
+    // e.g. 112.934,50 -> 112934.50
+    normalized = s.replace(/\./g, '').replace(',', '.');
+  } else if (hasComma) {
+    // e.g. 2,0247 -> 2.0247
+    normalized = s.replace(',', '.');
+  } else if (hasDot) {
+    const dotCount = (s.match(/\./g) || []).length;
+    if (dotCount > 1) {
+      // e.g. 1.125.000 -> 1125000
+      normalized = s.replace(/\./g, '');
+    } else if (integerLikely && /^[1-9]\d{0,2}\.\d{3}$/.test(s)) {
+      // Turkish thousands separator on fund pay / BIST lot counts (e.g. 112.934 -> 112934)
+      normalized = s.replace(/\./g, '');
+    }
+  }
+  const num = Number.parseFloat(normalized);
+  return Number.isFinite(num) ? num : NaN;
+}
+
+function isIntegerQtyAsset(assetCode) {
+  const allMap = getAllPortfolioQuotesMap();
+  const q = allMap[assetCode];
+  return Boolean(!q || q.category === 'fund' || q.category === 'bist');
+}
+
+function updatePortfolioTxPreview() {
+  const box = $('pfTxPreview');
+  if (!box) return;
+  const asset = $('pfAsset')?.value || '';
+  const side = $('pfSide')?.value || 'buy';
+  const includeBsmv = Boolean($('pfTxBsmv')?.checked);
+  const integerLikely = isIntegerQtyAsset(asset);
+  const qty = parsePortfolioNumber($('pfQty')?.value, { integerLikely });
+  const unitPrice = parsePortfolioNumber($('pfUnitPrice')?.value, { integerLikely: false });
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
+    box.classList.add('hidden');
+    return;
+  }
+  const allMap = getAllPortfolioQuotesMap();
+  const q = allMap[asset];
+  const unit = q?.unit || (q?.category === 'bist' ? 'lot' : q?.category === 'fund' ? 'pay' : 'adet');
+  const priceDec = q?.category === 'fund' ? 4 : 2;
+  const effUnit = side === 'buy' && includeBsmv ? unitPrice * (1 + BSMV_RATE) : unitPrice;
+  const totalTry = qty * effUnit;
+  const livePrice = getUnitTryPrice(asset, allMap, side === 'sell' ? 'sell' : 'buy');
+  const liveNowHtml =
+    livePrice > 0 && Math.abs(livePrice - unitPrice) / unitPrice > 0.002
+      ? `<span class="inst-code mono">Bugünkü değer: <strong>${formatTRY(qty * livePrice, 2)}</strong></span>`
+      : '';
+  box.innerHTML = `
+    <span class="mono">İşlem Özeti: <strong>${formatNumber(qty, qty % 1 === 0 ? 0 : 3)} ${escapeHtml(unit)}</strong> × ${formatTRY(
+      unitPrice,
+      priceDec
+    )}${side === 'buy' && includeBsmv ? ' (+BSMV)' : ''} = <strong class="change-up">${formatTRY(totalTry, 2)}</strong></span>
+    ${liveNowHtml}
+  `;
+  box.classList.remove('hidden');
+}
+
+function cancelEditPortfolioTx() {
+  state.pfEditingTxId = null;
+  $('pfEditBanner')?.classList.add('hidden');
+  $('pfCancelEditBtn')?.classList.add('hidden');
+  if ($('pfSubmitBtn')) $('pfSubmitBtn').textContent = 'Sepete Ekle';
+  if ($('pfQty')) $('pfQty').value = '';
+  updatePortfolioTxPreview();
+}
+
+function startEditPortfolioTx(txId) {
+  const tx = state.portfolioTx.find((t) => t.id === txId);
+  if (!tx) return;
+  state.pfEditingTxId = tx.id;
+  populatePortfolioAssetSelect();
+  const allMap = getAllPortfolioQuotesMap();
+  if ($('pfAsset')) {
+    if (![...$('pfAsset').options].some((o) => o.value === tx.asset)) {
+      upsertCustomPortfolioAsset(tx.asset, { category: 'fund', livePrice: tx.unitPrice });
+    }
+    $('pfAsset').value = tx.asset;
+  }
+  if ($('pfAssetSearch')) {
+    $('pfAssetSearch').value = allMap[tx.asset]?.name || tx.asset;
+    $('pfAssetSearchClear')?.classList.remove('hidden');
+  }
+  if ($('pfSide')) $('pfSide').value = tx.side || 'buy';
+  if ($('pfQty')) $('pfQty').value = String(tx.qty);
+  if ($('pfDate')) $('pfDate').value = tx.date || new Date().toISOString().slice(0, 10);
+  if ($('pfUnitPrice')) $('pfUnitPrice').value = String(tx.unitPrice);
+  if ($('pfTxBsmv')) $('pfTxBsmv').checked = Boolean(tx.includeBsmv);
+
+  if ($('pfEditBannerText')) {
+    $('pfEditBannerText').textContent = `Düzenleme Modu: ${getAssetLabel(tx.asset)} • ${tx.date} işlemini güncelliyorsun`;
+  }
+  $('pfEditBanner')?.classList.remove('hidden');
+  $('pfCancelEditBtn')?.classList.remove('hidden');
+  if ($('pfSubmitBtn')) $('pfSubmitBtn').textContent = 'İşlemi Güncelle';
+  updatePortfolioTxPreview();
+  $('portfolioTxForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  $('pfQty')?.focus();
+}
+
+function prefillAddMoreForAsset(assetCode) {
+  cancelEditPortfolioTx();
+  populatePortfolioAssetSelect();
+  const allMap = getAllPortfolioQuotesMap();
+  if ($('pfAsset')) $('pfAsset').value = assetCode;
+  if ($('pfAssetSearch')) {
+    $('pfAssetSearch').value = allMap[assetCode]?.name || assetCode;
+    $('pfAssetSearchClear')?.classList.remove('hidden');
+  }
+  if ($('pfSide')) $('pfSide').value = 'buy';
+  if ($('pfDate')) $('pfDate').value = new Date().toISOString().slice(0, 10);
+  syncPortfolioDefaultPrice();
+  updatePortfolioTxPreview();
+  $('portfolioTxForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  $('pfQty')?.focus();
+  showToast(`${getAssetLabel(assetCode)} seçildi — yeni alım/satım miktarını girebilirsin.`, 'up');
+}
+
 function syncPortfolioDefaultPrice() {
   const asset = $('pfAsset')?.value;
   if (!asset) return;
@@ -1443,6 +1572,7 @@ function syncPortfolioDefaultPrice() {
     const dec = q?.category === 'fund' ? 4 : 2;
     $('pfUnitPrice').value = Number(price.toFixed(dec));
   }
+  updatePortfolioTxPreview();
 }
 
 async function fetchPortfolioPriceOnDate() {
@@ -1473,6 +1603,7 @@ async function fetchPortfolioPriceOnDate() {
           data.category === 'fund' ? 4 : 2
         )} • O günden bugüne ${pctCls}%${formatNumber(data.changeSincePct, 2)}`;
       }
+      updatePortfolioTxPreview();
     }
   } catch {
     if (hintEl) hintEl.textContent = 'Seçilen tarih için fiyat bulunamadı, birim fiyatı elle girebilirsiniz.';
@@ -1692,14 +1823,18 @@ function renderPortfolio() {
         const cls = h.unrealizedPnl >= 0 ? 'change-up' : 'change-down';
         const priceDec = h.category === 'fund' ? 4 : 2;
         const customEditBtn = h.isCustom
-          ? `<div><button type="button" class="mini-btn pf-price-edit-btn" data-edit-custom-price="${escapeHtml(h.asset)}">Fiyat Güncelle</button></div>`
+          ? `<button type="button" class="mini-btn" data-edit-custom-price="${escapeHtml(h.asset)}">Fiyat Güncelle</button>`
           : '';
         return `<tr>
           <td>
             <div class="inst-name">${escapeHtml(h.name)}${h.isCustom ? ' <span class="tag gold">Özel</span>' : ''}</div>
             <div class="inst-code">${h.firstBuyDate ? `Alım: ${escapeHtml(h.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(h.weightPct, 1)}</div>
             <div class="inst-code show-sm-only mono">Ort: ${formatTRY(h.avgCost, priceDec)}</div>
-            ${customEditBtn}
+            <div class="pf-row-actions">
+              <button type="button" class="mini-btn" data-pf-add-more="${escapeHtml(h.asset)}">+ Ekle</button>
+              <button type="button" class="mini-btn" data-pf-edit-asset="${escapeHtml(h.asset)}">Düzenle</button>
+              ${customEditBtn}
+            </div>
           </td>
           <td class="right mono">${formatNumber(h.qty, h.qty % 1 === 0 ? 0 : 3)} ${escapeHtml(h.unit)}</td>
           <td class="right hide-sm mono">${formatTRY(h.avgCost, priceDec)}</td>
@@ -1714,7 +1849,7 @@ function renderPortfolio() {
       .join('');
   }
 
-  // Transactions ledger (delegated delete click listener bound once in bindInteractions)
+  // Transactions ledger (delegated edit & delete click listener bound once in bindInteractions)
   const tBody = $('pfTxTbody');
   if (state.portfolioTx.length === 0) {
     tBody.innerHTML = `<tr><td colspan="7" class="empty-state">Henüz işlem kaydı bulunmuyor.</td></tr>`;
@@ -1725,6 +1860,7 @@ function renderPortfolio() {
         const effPrice = tx.side === 'buy' && tx.includeBsmv ? tx.unitPrice * (1 + BSMV_RATE) : tx.unitPrice;
         const total = tx.qty * effPrice;
         const qtyStr = formatNumber(tx.qty, tx.qty % 1 === 0 ? 0 : 3);
+        const txDec = allMap[tx.asset]?.category === 'fund' ? 4 : 2;
         return `<tr>
           <td class="hide-sm mono" style="font-size:0.8rem">${tx.date}</td>
           <td>
@@ -1735,9 +1871,14 @@ function renderPortfolio() {
             tx.side === 'buy' && tx.includeBsmv ? ' +BSMV' : ''
           }</span></td>
           <td class="right hide-sm mono">${qtyStr}</td>
-          <td class="right hide-sm mono">${formatTRY(tx.unitPrice, 2)}</td>
+          <td class="right hide-sm mono">${formatTRY(tx.unitPrice, txDec)}</td>
           <td class="right mono">${masked ? MASK_STR : formatTRY(total, 2)}</td>
-          <td class="right"><button class="mini-btn danger" data-del-tx="${tx.id}">Sil</button></td>
+          <td class="right">
+            <span class="pf-tx-actions">
+              <button type="button" class="mini-btn" data-edit-tx="${tx.id}">Düzenle</button>
+              <button type="button" class="mini-btn danger" data-del-tx="${tx.id}">Sil</button>
+            </span>
+          </td>
         </tr>`;
       })
       .join('');
@@ -2591,8 +2732,16 @@ function bindInteractions() {
 
   // Delegated click handler on pfTxTbody (bound once!)
   $('pfTxTbody').addEventListener('click', (e) => {
+    const editBtn = e.target.closest('[data-edit-tx]');
+    if (editBtn) {
+      startEditPortfolioTx(editBtn.dataset.editTx);
+      return;
+    }
     const btn = e.target.closest('[data-del-tx]');
     if (!btn) return;
+    if (state.pfEditingTxId === btn.dataset.delTx) {
+      cancelEditPortfolioTx();
+    }
     state.portfolioTx = state.portfolioTx.filter((t) => t.id !== btn.dataset.delTx);
     saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
     renderPortfolio();
@@ -3192,6 +3341,25 @@ function bindInteractions() {
   });
 
   $('pfHoldingsTbody')?.addEventListener('click', (e) => {
+    const addMoreBtn = e.target.closest('[data-pf-add-more]');
+    if (addMoreBtn) {
+      prefillAddMoreForAsset(addMoreBtn.dataset.pfAddMore);
+      return;
+    }
+    const editAssetBtn = e.target.closest('[data-pf-edit-asset]');
+    if (editAssetBtn) {
+      const code = editAssetBtn.dataset.pfEditAsset;
+      const matching = [...state.portfolioTx]
+        .filter((t) => t.asset === code)
+        .sort((a, b) => new Date(b.date) - new Date(a.date));
+      if (matching.length > 0) {
+        startEditPortfolioTx(matching[0].id);
+        if (matching.length > 1) {
+          showToast(`${getAssetLabel(code)} için son işlem açıldı. Diğer alımları aşağıdaki İşlem Geçmişi'nden de düzenleyebilirsin.`);
+        }
+      }
+      return;
+    }
     const btn = e.target.closest('[data-edit-custom-price]');
     if (!btn) return;
     const code = normalizeCustomCode(btn.dataset.editCustomPrice);
@@ -3203,7 +3371,7 @@ function bindInteractions() {
       curPrice > 0 ? String(curPrice) : ''
     );
     if (raw === null) return;
-    const parsed = Number.parseFloat(String(raw).replace(',', '.'));
+    const parsed = parsePortfolioNumber(raw, { integerLikely: false });
     if (!Number.isFinite(parsed) || parsed <= 0) {
       showToast('Lütfen geçerli bir pozitif birim fiyat girin.', 'down');
       return;
@@ -3212,6 +3380,12 @@ function bindInteractions() {
     renderPortfolio();
     showToast(`${code} güncel fiyatı ${formatTRY(parsed, 4)} olarak güncellendi.`, 'up');
   });
+
+  $('pfCancelEditBtn')?.addEventListener('click', cancelEditPortfolioTx);
+  $('pfCancelEditTopBtn')?.addEventListener('click', cancelEditPortfolioTx);
+  $('pfQty')?.addEventListener('input', updatePortfolioTxPreview);
+  $('pfUnitPrice')?.addEventListener('input', updatePortfolioTxPreview);
+  $('pfTxBsmv')?.addEventListener('change', updatePortfolioTxPreview);
 
   $('pfAsset').addEventListener('change', () => {
     const code = $('pfAsset').value;
@@ -3257,21 +3431,15 @@ function bindInteractions() {
     e.preventDefault();
     let asset = $('pfAsset').value;
     const side = $('pfSide').value;
-    const qty = Number.parseFloat($('pfQty').value);
-    const unitPrice = Number.parseFloat($('pfUnitPrice').value);
     const date = $('pfDate').value;
     const includeBsmv = $('pfTxBsmv').checked;
 
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
-      showToast('Lütfen geçerli miktar ve birim fiyat girin.', 'down');
-      return;
-    }
-
-    // If user typed a brand-new unlisted code directly into #pfAssetSearch without clicking the dropdown, register it automatically
+    // Resolve custom typed code BEFORE parsing qty so integerLikely reflects the right asset class
     const typedRaw = String($('pfAssetSearch')?.value || '').trim();
     const typedCode = normalizeCustomCode(typedRaw);
     const allMap = getAllPortfolioQuotesMap();
     const currentSelectedName = allMap[asset]?.name || asset;
+    let pendingCustomCode = null;
     if (
       typedRaw &&
       typedRaw !== currentSelectedName &&
@@ -3283,11 +3451,24 @@ function bindInteractions() {
         asset = typedCode;
         $('pfAsset').value = asset;
       } else {
-        const added = upsertCustomPortfolioAsset(typedCode, { category: 'fund', livePrice: unitPrice });
-        if (added) {
-          asset = added;
-          $('pfAsset').value = asset;
-        }
+        pendingCustomCode = typedCode;
+      }
+    }
+
+    const integerLikely = pendingCustomCode ? true : isIntegerQtyAsset(asset);
+    const qty = parsePortfolioNumber($('pfQty').value, { integerLikely });
+    const unitPrice = parsePortfolioNumber($('pfUnitPrice').value, { integerLikely: false });
+
+    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
+      showToast('Lütfen geçerli miktar ve birim fiyat girin.', 'down');
+      return;
+    }
+
+    if (pendingCustomCode) {
+      const added = upsertCustomPortfolioAsset(pendingCustomCode, { category: 'fund', livePrice: unitPrice });
+      if (added) {
+        asset = added;
+        $('pfAsset').value = asset;
       }
     }
 
@@ -3295,6 +3476,29 @@ function bindInteractions() {
     const customRec = state.customAssets.find((c) => normalizeCustomCode(c.code) === asset);
     if (customRec && !(Number(customRec.livePrice) > 0)) {
       upsertCustomPortfolioAsset(asset, { livePrice: unitPrice });
+    }
+
+    const editingId = state.pfEditingTxId;
+    if (editingId) {
+      const idx = state.portfolioTx.findIndex((t) => t.id === editingId);
+      if (idx >= 0) {
+        state.portfolioTx[idx] = {
+          ...state.portfolioTx[idx],
+          asset,
+          side,
+          qty,
+          unitPrice,
+          date,
+          includeBsmv
+        };
+        saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
+        cancelEditPortfolioTx();
+        pfSuggestDd?.classList.add('hidden');
+        renderPortfolio();
+        showToast(`${getAssetLabel(asset)} işlemi güncellendi.`, 'up');
+        return;
+      }
+      cancelEditPortfolioTx();
     }
 
     state.portfolioTx.push({
@@ -3309,6 +3513,7 @@ function bindInteractions() {
     saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
     $('pfQty').value = '';
     pfSuggestDd?.classList.add('hidden');
+    updatePortfolioTxPreview();
     renderPortfolio();
     showToast(`${getAssetLabel(asset)} ${side === 'buy' ? 'alış' : 'satış'} işlemi portföye eklendi.`, 'up');
   });
