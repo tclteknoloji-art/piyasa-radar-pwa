@@ -698,3 +698,27 @@ test('BIST Fintables fundamentals, /api/price-on-date (Gold/BIST/TEFAS), and Ali
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Expanded BIST 100 catalog (50+ stocks) and /api/bist/detail/:symbol live depth & weekly range', async () => {
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const bistRes = await fetch(`${baseUrl}/api/bist`);
+    assert.equal(bistRes.status, 200);
+    const bistData = await bistRes.json();
+    assert.ok(bistData.stocks.length >= 50, `Expected >= 50 BIST stocks, got ${bistData.stocks.length}`);
+
+    const detRes = await fetch(`${baseUrl}/api/bist/detail/THYAO`);
+    assert.equal(detRes.status, 200);
+    const d = await detRes.json();
+    assert.equal(d.id, 'THYAO');
+    assert.ok(d.prevClose > 0 && d.open > 0 && d.weekHigh >= d.weekLow && d.high52w >= d.low52w);
+    assert.ok(d.fundamentals?.fk > 0 && d.fundamentals?.roe > 0 && d.fundamentals?.mcapBn > 0);
+    assert.ok(d.orderBook?.bids?.length === 5 && d.orderBook?.asks?.length === 5);
+    assert.ok(d.orderBook.buyPressurePct + d.orderBook.sellPressurePct === 100);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

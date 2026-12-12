@@ -1604,20 +1604,22 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="shows exact gr Altın for 5.000 ₺, proper Turkish suffix, and subtitle fits inside card",
         )
 
-        # 6c. TEFAS Fonlar calculator (40.000 TL / 11 gün) + Ali Cahit fund advice
+        # 6c. TEFAS Fonlar calculator (40.000 TL / 11 gün) + 3D expandable cards + Ali Cahit fund advice
         navigate_to_view(page, "funds")
         page.wait_for_selector("#fundCalcResult .fund-calc-summary", timeout=10000)
-        page.wait_for_selector("#fundsTbody tr", timeout=10000)
+        page.wait_for_selector("#fundsAccordionList .fund-3d-card", timeout=10000)
         fund_check = page.evaluate(
             """() => {
                 const resText = document.querySelector('#fundCalcResult')?.innerText || '';
-                const rowCount = document.querySelectorAll('#fundsTbody tr').length;
+                const cardCount = document.querySelectorAll('#fundsAccordionList .fund-3d-card').length;
+                const expandedCount = document.querySelectorAll('#fundsAccordionList .fund-3d-card.expanded').length;
                 return {
                     has40k: resText.includes('40.000'),
                     has11g: resText.includes('11 gün'),
                     hasNet: resText.includes('Net Kazanç'),
                     hasT0: resText.includes('T+0'),
-                    rowCount
+                    cardCount,
+                    expandedCount
                 };
             }"""
         )
@@ -1629,7 +1631,8 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             and fund_check["has11g"]
             and fund_check["hasNet"]
             and fund_check["hasT0"]
-            and fund_check["rowCount"] >= 10
+            and fund_check["cardCount"] >= 10
+            and fund_check["expandedCount"] >= 1
             and ("40.000" in adv_fund_text)
             and ("11 Gün" in adv_fund_text)
         )
@@ -1639,12 +1642,12 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             tefas_e2e_ok,
             viewport="390x844",
             view="funds",
-            selector="#fundCalcResult, #fundsTbody, #advisorFundCard",
+            selector="#fundCalcResult, #fundsAccordionList, #advisorFundCard",
             actual=f"fund={json.dumps(fund_check)}, advCardLen={len(adv_fund_text)}",
-            expected="40.000 TL / 11 gün TEFAS T+0 net gain calculated and Ali Cahit fund card rendered",
+            expected="40.000 TL / 11 gün TEFAS T+0 net gain, 3D expandable fund cards, and Ali Cahit fund card rendered",
         )
 
-        # 6d. Home Gauge explicit asset label + BIST Fintables scorecard + Portfolio date price & AI X-Ray
+        # 6d. Home Gauge explicit asset label + BIST 3D Detail Drawer (F/K, depth, weekly range) + Portfolio date price & AI X-Ray
         navigate_to_view(page, "markets")
         kicker_gold = page.locator("#karmaGaugeKicker").inner_text()
         page.click('#radarAssetGroup [data-radar-asset="USDTRY"]')
@@ -1653,9 +1656,12 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
 
         navigate_to_view(page, "bist")
         page.wait_for_selector('#bistStocksTbody tr[data-bist-sym="THYAO"]', timeout=10000)
+        bist_count = page.locator('#bistStocksTbody tr[data-bist-sym]').count()
         page.click('#bistStocksTbody tr[data-bist-sym="THYAO"]')
-        page.wait_for_selector("#bistScorecard .bist-scorecard-grid", timeout=8000)
-        sc_text = page.locator("#bistScorecard").inner_text()
+        page.wait_for_selector("#bistDetailBackdrop.open .bist-depth-box", timeout=10000)
+        drawer_text = page.locator("#bistDetailDrawer").inner_text()
+        page.click("#bistDrawerCloseBtn")
+        page.wait_for_timeout(200)
 
         navigate_to_view(page, "portfolio")
         page.fill("#pfDate", "2026-06-15")
@@ -1671,7 +1677,8 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         ux_pro_ok = (
             ("GRAM ALTIN" in kicker_gold)
             and ("USD/TL" in kicker_usd)
-            and ("F/K" in sc_text and "Temettü" in sc_text)
+            and bist_count >= 50
+            and ("F/K" in drawer_text and "Haftalık" in drawer_text and "ALIŞ KADEMESİ" in drawer_text)
             and ("fiyatı getirildi" in date_hint)
             and ("Skoru:" in xray_text)
         )
@@ -1680,10 +1687,10 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             "gauge_bist_scorecard_and_portfolio_xray",
             ux_pro_ok,
             viewport="390x844",
-            view="portfolio",
-            selector="#karmaGaugeKicker, #bistScorecard, #pfAiXrayCard",
-            actual=f"kickerGold={kicker_gold}, kickerUsd={kicker_usd}, dateHint={date_hint[:45]}, xrayLen={len(xray_text)}",
-            expected="explicit gauge asset label, BIST Fintables scorecard, historical date price fetch, and AI X-Ray card",
+            view="bist",
+            selector="#karmaGaugeKicker, #bistDetailDrawer, #pfAiXrayCard",
+            actual=f"bistCount={bist_count}, kickerGold={kicker_gold}, drawerHasDepth={'ALIŞ KADEMESİ' in drawer_text}, xrayLen={len(xray_text)}",
+            expected="50+ BIST stocks, 3D detail drawer with F/K + weekly range + 5-level depth, date price fetch & AI X-Ray",
         )
 
         # 7. Chart touch interaction (touchstart on #mainChartCanvas) shows tooltip

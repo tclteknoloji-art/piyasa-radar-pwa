@@ -55,6 +55,8 @@ const state = {
   bistMap: {},
   bistSearch: '',
   bistSort: 'default',
+  bistSector: 'all',
+  expandedFundCode: null,
   session: null,
   status: { connected: false, source: 'seed' },
   conv: {
@@ -1580,9 +1582,15 @@ function renderBistView() {
   }
 
   const q = state.bistSearch.trim().toLowerCase();
-  const filtered = stocks.filter(
-    (s) => !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.sector.toLowerCase().includes(q)
-  );
+  const sectorFilter = state.bistSector || 'all';
+  const filtered = stocks.filter((s) => {
+    if (sectorFilter !== 'all' && s.sector !== sectorFilter) return false;
+    return !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.sector.toLowerCase().includes(q);
+  });
+
+  if ($('bistCountTag')) {
+    $('bistCountTag').textContent = `${filtered.length} Hisse`;
+  }
 
   if (state.bistSort === 'change') {
     filtered.sort((a, b) => (b.changePct || 0) - (a.changePct || 0));
@@ -2056,11 +2064,30 @@ function bindInteractions() {
   $('bistStocksTbody').addEventListener('click', (e) => {
     const row = e.target.closest('tr[data-bist-sym]');
     if (!row) return;
-    state.bistSelectedSymbol = row.dataset.bistSym;
+    const sym = row.dataset.bistSym;
+    state.bistSelectedSymbol = sym;
     renderBistView();
     loadBistChart();
-    if (window.innerWidth < 1040) {
-      $('bistChartPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    openBistDetailDrawer(sym);
+  });
+
+  // BIST sector filter chips
+  $('bistSectorGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-bist-sector]');
+    if (!btn) return;
+    state.bistSector = btn.dataset.bistSector;
+    setActiveChip($('bistSectorGroup'), btn);
+    renderBistView();
+  });
+
+  // 3D BIST Detail Drawer close interactions
+  $('bistDrawerCloseBtn')?.addEventListener('click', closeBistDetailDrawer);
+  $('bistDetailBackdrop')?.addEventListener('click', (e) => {
+    if (e.target === $('bistDetailBackdrop')) closeBistDetailDrawer();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('bistDetailBackdrop')?.classList.contains('open')) {
+      closeBistDetailDrawer();
     }
   });
 
@@ -2220,13 +2247,32 @@ function bindInteractions() {
     setActiveChip($('fundFilterGroup'), btn);
     renderFundsTable();
   });
-  $('fundsTbody')?.addEventListener('click', (e) => {
+  $('fundsAccordionList')?.addEventListener('click', (e) => {
+    const toggleBtn = e.target.closest('[data-toggle-fund]');
+    if (toggleBtn) {
+      const code = toggleBtn.dataset.toggleFund;
+      state.expandedFundCode = state.expandedFundCode === code ? null : code;
+      renderFundsTable();
+      return;
+    }
     const selectBtn = e.target.closest('[data-select-fund]');
     if (selectBtn) {
       const code = selectBtn.dataset.selectFund;
       if ($('fundCalcSelect')) $('fundCalcSelect').value = code;
       recalculateFundCalculator();
       $('fundCalcForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    const pfBtn = e.target.closest('[data-fund-to-pf]');
+    if (pfBtn) {
+      const code = pfBtn.dataset.fundToPf;
+      switchView('portfolio');
+      setTimeout(() => {
+        populatePortfolioAssetSelect();
+        if ($('pfAsset')) $('pfAsset').value = code;
+        syncPortfolioDefaultPrice();
+        $('pfQty')?.focus();
+      }, 80);
     }
   });
   $('fundAskAliCahitBtn')?.addEventListener('click', () => {
@@ -3501,16 +3547,167 @@ async function recalculateFundCalculator() {
   }
 }
 
+function closeBistDetailDrawer() {
+  const backdrop = $('bistDetailBackdrop');
+  if (!backdrop) return;
+  backdrop.classList.remove('open');
+  backdrop.setAttribute('aria-hidden', 'true');
+}
+
+async function openBistDetailDrawer(symbol) {
+  const backdrop = $('bistDetailBackdrop');
+  const bodyEl = $('bistDrawerBody');
+  if (!backdrop || !bodyEl) return;
+
+  const cached = state.bistMap[symbol];
+  if ($('bistDrawerTitle')) $('bistDrawerTitle').textContent = symbol;
+  if ($('bistDrawerSector')) $('bistDrawerSector').textContent = cached?.sector || 'BIST';
+  if ($('bistDrawerName')) $('bistDrawerName').textContent = cached?.name || symbol;
+  if ($('bistDrawerSource')) $('bistDrawerSource').textContent = 'Canlı Çekiliyor...';
+  bodyEl.innerHTML = `<div class="empty-state" style="padding:20px">Canlı fiyat, haftalık aralık ve 5 kademe alım/satım adetleri yükleniyor...</div>`;
+  backdrop.classList.add('open');
+  backdrop.setAttribute('aria-hidden', 'false');
+
+  try {
+    const res = await fetch(`/api/bist/detail/${encodeURIComponent(symbol)}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const d = await res.json();
+    const cls = d.changePct >= 0 ? 'change-up' : 'change-down';
+    const f = d.fundamentals || {};
+    const ob = d.orderBook;
+
+    if ($('bistDrawerSource')) {
+      $('bistDrawerSource').textContent = d.source === 'yahoo-live' ? 'BIST Canlı' : 'BIST Anlık';
+    }
+
+    const bidsHtml = (ob?.bids || [])
+      .map(
+        (b) => `<div class="depth-row">
+          <span class="mono change-up" style="font-weight:700">${formatTRY(b.price, 2)}</span>
+          <span class="mono">${formatNumber(b.qty, 0)} adet</span>
+        </div>`
+      )
+      .join('');
+    const asksHtml = (ob?.asks || [])
+      .map(
+        (a) => `<div class="depth-row">
+          <span class="mono change-down" style="font-weight:700">${formatTRY(a.price, 2)}</span>
+          <span class="mono">${formatNumber(a.qty, 0)} adet</span>
+        </div>`
+      )
+      .join('');
+
+    bodyEl.innerHTML = `
+      <div class="bist-detail-hero">
+        <div>
+          <span class="inst-code">Canlı Hisse Fiyatı</span>
+          <div class="mono" style="font-size:1.65rem;font-weight:800;line-height:1.15">${formatTRY(d.price, 2)}</div>
+        </div>
+        <div style="text-align:right">
+          <span class="tag ${d.changePct >= 0 ? 'up' : 'down'} mono" style="font-size:0.9rem">${formatPct(d.changePct)}</span>
+          <div class="inst-code mono ${cls}" style="margin-top:4px">${d.change >= 0 ? '+' : ''}${formatTRY(d.change, 2)} (Önceki: ${formatTRY(d.prevClose, 2)})</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="kpi-label" style="margin-bottom:6px">Fiyat Aralıkları & Hacim</div>
+        <div class="bist-detail-grid">
+          <div class="level-box"><span>Önceki Kapanış</span><strong class="mono">${formatTRY(d.prevClose, 2)}</strong></div>
+          <div class="level-box"><span>Gün Açılış</span><strong class="mono">${formatTRY(d.open || d.prevClose, 2)}</strong></div>
+          <div class="level-box"><span>Gün Düşük / Yüksek</span><strong class="mono">${formatNumber(d.low, 2)} - ${formatNumber(d.high, 2)}</strong></div>
+          <div class="level-box"><span>Haftalık Düşük / Yüksek</span><strong class="mono">${formatNumber(d.weekLow || d.low, 2)} - ${formatNumber(d.weekHigh || d.high, 2)}</strong></div>
+          <div class="level-box"><span>52H Dip / Zirve</span><strong class="mono">${formatNumber(d.low52w || d.low, 2)} - ${formatNumber(d.high52w || d.high, 2)}</strong></div>
+          <div class="level-box"><span>İşlem Adedi / Hacim</span><strong class="mono">${formatCompactVolume(d.volume)} • ${formatCompactVolume(d.turnoverTry || 0)} ₺</strong></div>
+        </div>
+      </div>
+
+      ${
+        f.fk
+          ? `<div>
+              <div class="kpi-label" style="margin-bottom:6px">Temel Analiz Karnesi (Fintables Tarzı)</div>
+              <div class="bist-detail-grid">
+                <div class="level-box"><span>F/K Oranı</span><strong class="mono">${formatNumber(f.fk, 1)}x</strong></div>
+                <div class="level-box"><span>PD / DD</span><strong class="mono">${formatNumber(f.pddd, 2)}x</strong></div>
+                <div class="level-box"><span>Özsermaye (ROE)</span><strong class="mono change-up">%${formatNumber(f.roe, 1)}</strong></div>
+                <div class="level-box"><span>Temettü Verimi</span><strong class="mono">%${formatNumber(f.temettu, 1)}</strong></div>
+                <div class="level-box"><span>Piyasa Değeri</span><strong class="mono">${formatNumber(f.mcapBn || 0, 0)} Mlr ₺</strong></div>
+                <div class="level-box" style="border-color:rgba(212,175,55,0.4)"><span>Temel Skor</span><strong class="mono change-up">${formatNumber(f.score, 1)} / 5</strong></div>
+              </div>
+            </div>`
+          : ''
+      }
+
+      ${
+        ob
+          ? `<div class="bist-depth-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <span class="kpi-label">Anlık 5 Kademe Alım / Satım Adetleri</span>
+                <span class="inst-code mono">Alıcı %${ob.buyPressurePct} • Satıcı %${ob.sellPressurePct}</span>
+              </div>
+              <div class="depth-pressure-bar">
+                <div class="depth-pressure-buy" style="width:${ob.buyPressurePct}%"></div>
+                <div class="depth-pressure-sell" style="width:${ob.sellPressurePct}%"></div>
+              </div>
+              <div class="depth-grid">
+                <div>
+                  <div class="inst-code" style="margin-bottom:4px;color:#16c784">ALIŞ KADEMESİ (${formatCompactVolume(ob.totalBidQty)} adet)</div>
+                  ${bidsHtml}
+                </div>
+                <div>
+                  <div class="inst-code" style="margin-bottom:4px;color:#ea3943">SATIŞ KADEMESİ (${formatCompactVolume(ob.totalAskQty)} adet)</div>
+                  ${asksHtml}
+                </div>
+              </div>
+            </div>`
+          : ''
+      }
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-primary" id="bistDrawerAddPfBtn">+ Sepete Ekle</button>
+        <button type="button" class="btn" id="bistDrawerAskAiBtn">Ali Cahit'e Sor (5Y YZ) →</button>
+        <button type="button" class="btn" id="bistDrawerChartBtn">Grafiği Gör ↓</button>
+      </div>
+    `;
+
+    $('bistDrawerAddPfBtn')?.addEventListener('click', () => {
+      closeBistDetailDrawer();
+      switchView('portfolio');
+      setTimeout(() => {
+        populatePortfolioAssetSelect();
+        if ($('pfAsset')) $('pfAsset').value = symbol;
+        syncPortfolioDefaultPrice();
+        $('pfQty')?.focus();
+      }, 80);
+    });
+    $('bistDrawerAskAiBtn')?.addEventListener('click', () => {
+      closeBistDetailDrawer();
+      state.advisorSymbol = symbol;
+      state.advisorIntent = 'buy';
+      if ($('advisorSymbol')) $('advisorSymbol').value = symbol;
+      const chip = $('advisorIntentGroup')?.querySelector('[data-intent="buy"]');
+      if (chip) setActiveChip($('advisorIntentGroup'), chip);
+      switchView('advisor');
+      runAliCahitAnalysis();
+    });
+    $('bistDrawerChartBtn')?.addEventListener('click', () => {
+      closeBistDetailDrawer();
+      $('bistChartPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  } catch {
+    bodyEl.innerHTML = `<div class="empty-state">Hisse detayı şu an yüklenemedi.</div>`;
+  }
+}
+
 function renderFundsTable() {
-  const tbody = $('fundsTbody');
-  if (!tbody || !state.tefasFunds.length) return;
+  const container = $('fundsAccordionList');
+  if (!container || !state.tefasFunds.length) return;
   const amount = Math.max(100, Number($('fundCalcAmount')?.value) || 40000);
   const days = Math.max(1, Math.min(3650, Math.round(Number($('fundCalcDays')?.value) || 11)));
   const filter = state.tefasFilter || 'liquid';
   const onlyKatilim = $('fundCalcKatilim')?.value === 'katilim';
 
   if ($('tefasTableSub')) {
-    $('tefasTableSub').textContent = `${formatTRY(amount, 0)} için ${days} günlük stopaj sonrası net kazanç sıralaması`;
+    $('tefasTableSub').textContent = `${formatTRY(amount, 0)} için ${days} günlük stopaj sonrası net kazanç — fona dokunarak 3D detayı aç`;
   }
 
   const list = state.tefasFunds.filter((f) => {
@@ -3525,29 +3722,52 @@ function renderFundsTable() {
     .map((f) => {
       const dailyRate = Math.pow(1 + (Number(f.return1m) || 0) / 100, 1 / 30) - 1;
       const gross = amount * (Math.pow(1 + dailyRate, days) - 1);
-      const net = gross * (1 - (Number(f.stopajPct) || 0) / 100);
-      return { f, net };
+      const stopajTax = gross * ((Number(f.stopajPct) || 0) / 100);
+      const net = gross - stopajTax;
+      const units = Math.floor(amount / Math.max(0.0001, f.unitPrice));
+      return { f, gross, stopajTax, net, units };
     })
     .sort((a, b) => b.net - a.net);
 
-  tbody.innerHTML = rows
-    .map(({ f, net }) => {
+  // Auto-expand top fund on first render so user immediately sees the 3D expandable card show
+  if (!state.expandedFundCode && rows.length > 0) {
+    state.expandedFundCode = rows[0].f.code;
+  }
+
+  container.innerHTML = rows
+    .map(({ f, gross, stopajTax, net, units }) => {
       const valorTone = f.sellValor === 0 ? 'up' : f.sellValor === 1 ? 'gold' : 'down';
-      return `<tr>
-        <td>
-          <div class="inst-name">
-            ${escapeHtml(f.code)}
-            <span class="tag ${valorTone}" style="margin-left:4px">${escapeHtml(f.valorTag)}</span>
+      const isExpanded = state.expandedFundCode === f.code;
+      return `<article class="fund-3d-card ${isExpanded ? 'expanded' : ''}" data-fund-card="${escapeHtml(f.code)}">
+        <button type="button" class="fund-3d-summary" data-toggle-fund="${escapeHtml(f.code)}" aria-expanded="${isExpanded ? 'true' : 'false'}">
+          <div style="min-width:0;flex:1">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong class="mono" style="font-size:0.98rem">${escapeHtml(f.code)}</strong>
+              <span class="tag ${valorTone}">${escapeHtml(f.valorTag)}</span>
+              <span class="tag">Risk ${f.risk}/7</span>
+            </div>
+            <div class="inst-code" style="margin-top:3px">${escapeHtml(f.name)}</div>
           </div>
-          <div class="inst-code">${escapeHtml(f.name)}</div>
-        </td>
-        <td class="right mono price-cell">${escapeHtml(formatNumber(f.unitPrice, 4))} ₺</td>
-        <td class="right hide-sm mono change-up">%${escapeHtml(formatNumber(f.return1m, 2))}</td>
-        <td class="right mono change-up" style="font-weight:700">+${escapeHtml(formatTRY(net, 2))}</td>
-        <td class="right">
-          <button type="button" class="mini-btn" data-select-fund="${escapeHtml(f.code)}">Hesapla</button>
-        </td>
-      </tr>`;
+          <div style="text-align:right;flex-shrink:0">
+            <div class="mono change-up" style="font-weight:800;font-size:0.98rem">+${escapeHtml(formatTRY(net, 2))}</div>
+            <div class="inst-code mono">${escapeHtml(formatNumber(f.unitPrice, 4))} ₺ <span class="fund-3d-chevron">▾</span></div>
+          </div>
+        </button>
+        <div class="fund-3d-detail">
+          <div class="advisor-levels-grid" style="margin-top:10px">
+            <div class="level-box"><span>1 Ay / 3 Ay / 1 Yıl</span><strong class="mono">%${formatNumber(f.return1m, 2)} / %${formatNumber(f.return3m, 1)} / %${formatNumber(f.return1y, 1)}</strong></div>
+            <div class="level-box"><span>Alınacak Pay Adedi</span><strong class="mono">${formatNumber(units, 0)} pay</strong></div>
+            <div class="level-box"><span>Brüt / Stopaj (%${formatNumber(f.stopajPct, 1)})</span><strong class="mono">+${formatTRY(gross, 2)} / -${formatTRY(stopajTax, 2)}</strong></div>
+            <div class="level-box"><span>Valör Saati</span><strong class="mono">${escapeHtml(f.cutoffTime || '13:30')} öncesi T+${f.sellValor}</strong></div>
+          </div>
+          <p class="inst-code" style="margin:8px 0 10px">${escapeHtml(f.note || '')}</p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="mini-btn" data-select-fund="${escapeHtml(f.code)}">Hesaplayıcıya Seç</button>
+            <button type="button" class="mini-btn" data-fund-to-pf="${escapeHtml(f.code)}">+ Sepete Ekle</button>
+            <a href="${escapeHtml(f.tefasUrl)}" target="_blank" rel="noopener noreferrer" class="mini-btn">TEFAS.gov.tr ↗</a>
+          </div>
+        </div>
+      </article>`;
     })
     .join('');
 }

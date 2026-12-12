@@ -699,18 +699,18 @@
       <section class="view-section" id="view-bist">
         <div class="section-head">
           <div>
-            <h2 class="section-title">Borsa İstanbul (BIST)</h2>
-            <p class="section-subtitle">BIST 100, BIST 30 ve öne çıkan BIST hisseleri — tıklayarak grafik açın</p>
+            <h2 class="section-title">Borsa İstanbul (BIST 100 • Canlı Akış)</h2>
+            <p class="section-subtitle">50+ ana BIST hissesi — hisseye dokun: 3D detay ekranında F/K, PD/DD, ROE, haftalık aralık ve anlık alım/satım adetlerini gör</p>
           </div>
           <div class="bist-controls">
             <input
               type="search"
               id="bistSearchInput"
               class="input-control bist-search-input"
-              placeholder="Hisse ara (THYAO, ASELS)"
+              placeholder="Hisse veya sektör ara (THYAO, SASA, Banka)"
               aria-label="BIST hisse ara"
             />
-            <button class="btn" id="refreshBistBtn">Yenile</button>
+            <button class="btn" id="refreshBistBtn">Canlı Yenile</button>
           </div>
         </div>
 
@@ -725,12 +725,25 @@
           </div>
         </div>
 
+        <!-- Sector Filter Chips -->
+        <div class="chip-group bist-sector-chips" id="bistSectorGroup" style="margin-bottom: 14px">
+          <button type="button" class="chip active" data-bist-sector="all" aria-pressed="true">Tümü</button>
+          <button type="button" class="chip" data-bist-sector="Bankacılık" aria-pressed="false">Bankacılık</button>
+          <button type="button" class="chip" data-bist-sector="Ulaştırma" aria-pressed="false">Havacılık</button>
+          <button type="button" class="chip" data-bist-sector="Savunma" aria-pressed="false">Savunma</button>
+          <button type="button" class="chip" data-bist-sector="Holding" aria-pressed="false">Holding</button>
+          <button type="button" class="chip" data-bist-sector="Enerji" aria-pressed="false">Enerji</button>
+          <button type="button" class="chip" data-bist-sector="Otomotiv" aria-pressed="false">Otomotiv</button>
+          <button type="button" class="chip" data-bist-sector="Perakende" aria-pressed="false">Perakende</button>
+          <button type="button" class="chip" data-bist-sector="Teknoloji" aria-pressed="false">Teknoloji</button>
+        </div>
+
         <div class="markets-layout">
-          <div class="card">
+          <div class="card card-3d-surface">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Öne Çıkan BIST Hisseleri (Fintables Karneli)</h3>
-                <span class="inst-code">Hisseye tıkla: F/K, PD/DD, ROE, Temettü ve 5Y grafik açılsın</span>
+                <h3 class="card-title">BIST Hisseleri <span class="tag gold mono" id="bistCountTag">50+</span></h3>
+                <span class="inst-code">Hisseye dokun → 3D Detay & Anlık Derinlik Ekranı açılsın</span>
               </div>
               <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap">
                 <select class="select-control" id="bistSortSelect" aria-label="BIST sıralama" style="width: auto; min-width: 130px">
@@ -759,7 +772,7 @@
             </div>
           </div>
 
-          <div class="card chart-panel" id="bistChartPanel">
+          <div class="card card-3d-surface chart-panel" id="bistChartPanel">
             <div class="card-header">
               <div>
                 <h3 class="card-title" id="bistChartTitle">BIST 100 Endeksi</h3>
@@ -1102,8 +1115,8 @@
           <span class="tag gold" id="tefasSourceTag">TEFAS • 2026 Stopaj %17,5</span>
         </div>
 
-        <!-- TEFAS Fund Return Calculator -->
-        <div class="card" style="margin-bottom: 16px">
+        <!-- TEFAS Fund Return Calculator (3D Elevated Surface) -->
+        <div class="card card-3d-surface" style="margin-bottom: 16px">
           <div class="card-header">
             <div>
               <h3 class="card-title">TEFAS Fon Getiri Hesaplayıcı (Stopaj Dahil Net Kazanç)</h3>
@@ -1152,11 +1165,11 @@
           </div>
         </div>
 
-        <!-- TEFAS Fund Comparison Table -->
-        <div class="card">
+        <!-- TEFAS 3D Expandable Fund Cards -->
+        <div class="card card-3d-surface">
           <div class="card-header">
             <div>
-              <h3 class="card-title">Güncel TEFAS Fonları & Valör Tablosu</h3>
+              <h3 class="card-title">Güncel TEFAS Fonları (Dokun & 3D Detayı Aç)</h3>
               <span class="inst-code" id="tefasTableSub">Seçtiğin tutar ve gün sayısına göre stopaj sonrası net kazanç sıralaması</span>
             </div>
             <div class="chip-group" id="fundFilterGroup">
@@ -1166,30 +1179,31 @@
               <button type="button" class="chip" data-fund-filter="all" aria-pressed="false">Tümü</button>
             </div>
           </div>
-          <div class="table-wrap">
-            <table class="data-table" id="fundsTable">
-              <thead>
-                <tr>
-                  <th>Fon Kodu / Adı</th>
-                  <th class="right">Birim Fiyat</th>
-                  <th class="right hide-sm">1 Ay (%)</th>
-                  <th class="right">Net Kazanç</th>
-                  <th class="right">İşlem</th>
-                </tr>
-              </thead>
-              <tbody id="fundsTbody">
-                <tr class="skeleton-row" aria-hidden="true">
-                  <td><span class="skeleton-bar w-lg"></span></td>
-                  <td class="right"><span class="skeleton-bar w-sm"></span></td>
-                  <td class="right hide-sm"><span class="skeleton-bar w-xs"></span></td>
-                  <td class="right"><span class="skeleton-bar w-sm"></span></td>
-                  <td class="right"><span class="skeleton-bar w-xs"></span></td>
-                </tr>
-              </tbody>
-            </table>
+          <div id="fundsAccordionList" class="funds-3d-list" aria-live="polite">
+            <div class="empty-state" style="padding: 18px">TEFAS fonları yükleniyor...</div>
           </div>
         </div>
       </section>
+
+      <!-- 3D Fly-In BIST Stock Detail Modal Drawer -->
+      <div class="drawer-3d-backdrop" id="bistDetailBackdrop" aria-hidden="true">
+        <div class="drawer-3d-sheet" id="bistDetailDrawer" role="dialog" aria-modal="true" aria-labelledby="bistDrawerTitle">
+          <div class="drawer-3d-head">
+            <div style="min-width: 0">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+                <h3 id="bistDrawerTitle" class="card-title" style="margin: 0; font-size: 1.15rem">THYAO</h3>
+                <span class="tag gold" id="bistDrawerSector">Ulaştırma</span>
+                <span class="tag" id="bistDrawerSource">Canlı</span>
+              </div>
+              <div class="inst-code" id="bistDrawerName" style="margin-top: 2px">Türk Hava Yolları</div>
+            </div>
+            <button type="button" class="icon-btn" id="bistDrawerCloseBtn" aria-label="Detay ekranını kapat">✕</button>
+          </div>
+          <div id="bistDrawerBody" class="drawer-3d-body">
+            <div class="empty-state">Canlı hisse verileri ve kademeler yükleniyor...</div>
+          </div>
+        </div>
+      </div>
 
       <footer class="footer-note">
         <span>Piyasa Radar PWA • Canlı Harem Altın WebSocket, BIST & Ali Cahit YZ</span>

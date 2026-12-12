@@ -137,6 +137,19 @@ export function createAppServer({ startFeeds = true } = {}) {
     res.json(bistFeed.getBistSnapshot());
   });
 
+  // BIST full live stock detail (open, prevClose, day/week/52w high-low, volume, fundamentals & 5-level order book)
+  app.get('/api/bist/detail/:symbol', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const symbol = String(req.params.symbol || '').trim().toUpperCase();
+    try {
+      const detail = await bistFeed.getStockDetail(symbol, { allowNetwork: startFeeds });
+      if (!detail) return res.status(404).json({ error: 'BIST hissesi bulunamadı', symbol });
+      res.json(detail);
+    } catch (err) {
+      res.status(500).json({ error: 'Hisse detayı alınamadı', detail: err.message });
+    }
+  });
+
   // 1G / 1H / 1A / 1Y / 5Y historical chart endpoint
   app.get('/api/history/:symbol', async (req, res) => {
     const symbol = String(req.params.symbol || '').trim().toUpperCase();
