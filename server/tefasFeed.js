@@ -687,6 +687,71 @@ export class TefasFeed {
     }
   }
 
+  /**
+   * Official TEFAS price for a fund on (or just before) a given date.
+   * Returns { price, date } or null when TEFAS is unreachable / no data.
+   */
+  async fetchFundPriceOnDate(tefasCode, isoDate) {
+    const code = String(tefasCode || '').trim().toUpperCase();
+    const targetTs = Date.parse(`${isoDate}T12:00:00Z`);
+    if (!code || !Number.isFinite(targetTs)) return null;
+    const key = `${code}|${isoDate}`;
+    if (this.lookupCache.has(key)) return this.lookupCache.get(key);
+
+    const start = new Date(targetTs - 7 * 86400000);
+    const end = new Date(Math.min(targetTs, Date.now()));
+    const body = new URLSearchParams({
+      fontip: 'YAT',
+      sfontur: '',
+      fonkod: code,
+      fongrup: '',
+      bastarih: formatTefasDate(start),
+      bittarih: formatTefasDate(end),
+      fonturkod: '',
+      fonunvantip: ''
+    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch(TEFAS_API_URL, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'application/json, text/javascript, */*; q=0.01',
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest',
+          Referer: 'https://www.tefas.gov.tr/TarihselVeriler.aspx',
+          Origin: 'https://www.tefas.gov.tr'
+        },
+        body: body.toString()
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      const rows = (json?.data || []).filter(
+        (r) => String(r.FONKODU || '').toUpperCase() === code && Number(r.FIYAT) > 0
+      );
+      if (!rows.length) return null;
+      // closest trading day on/before target (fallback: closest overall)
+      let best = null;
+      for (const r of rows) {
+        const ts = Number(r.TARIH);
+        const before = ts <= targetTs + 86400000;
+        const diff = Math.abs(ts - targetTs);
+        if (!best || (before && !best.before) || (before === best.before && diff < best.diff)) {
+          best = { price: Number(r.FIYAT), ts, diff, before };
+        }
+      }
+      const out = { price: best.price, date: new Date(best.ts).toISOString().slice(0, 10) };
+      this.lookupCache.set(key, out);
+      return out;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async lookupFund(rawCode, { allowNetwork = true } = {}) {
     const BANK_FUND_ALIASES = {
       YFBL1: 'YLB',

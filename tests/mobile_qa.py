@@ -1927,6 +1927,31 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="YFBL1 found with live Turkish thousands preview, unlisted OZELPPF9 added, and in-place Düzenle updates 2.500 -> 5.000 TL without deleting",
         )
 
+        # 8c. Second lot for same asset -> "Lotlar (2)" expands per-lot Düzenle/Sil list
+        page.locator("#pfHoldingsTbody [data-pf-add-more='OZELPPF9']").click()
+        page.wait_for_timeout(150)
+        page.fill("#pfQty", "500")
+        page.fill("#pfUnitPrice", "2,4")
+        page.locator("#portfolioTxForm button[type='submit']").click()
+        page.wait_for_timeout(250)
+        lots_btn_txt = page.locator("#pfHoldingsTbody [data-pf-edit-asset='OZELPPF9']").inner_text()
+        page.locator("#pfHoldingsTbody [data-pf-edit-asset='OZELPPF9']").click()
+        page.wait_for_timeout(200)
+        lot_items = page.locator("#pfHoldingsTbody .pf-lot-item").count()
+        page.locator("#pfHoldingsTbody .pf-lot-item [data-del-tx]").first.click()
+        page.wait_for_timeout(200)
+        lots_after_del = page.locator("#pfHoldingsTbody [data-pf-edit-asset='OZELPPF9']").inner_text()
+        state.record(
+            "e2e",
+            "portfolio_multi_lot_expand_edit_delete",
+            ("Lotlar (2)" in lots_btn_txt) and lot_items == 2 and ("Lotlar" not in lots_after_del),
+            viewport="390x844",
+            view="portfolio",
+            selector="#pfHoldingsTbody .pf-lot-item",
+            actual=f"btn='{lots_btn_txt}', lots={lot_items}, afterDel='{lots_after_del}'",
+            expected="two lots show Lotlar (2), expand lists 2 lots with Düzenle/Sil, delete leaves single-lot Düzenle",
+        )
+
         page.locator("#pfPrivacyMaskBtn").click()
         page.wait_for_timeout(120)
         pf_masked_val = page.locator("#pfTotalValue").inner_text().strip()

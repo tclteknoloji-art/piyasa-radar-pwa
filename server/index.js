@@ -343,19 +343,21 @@ export function createAppServer({ startFeeds = true } = {}) {
       // 1. Check TEFAS funds first (catalog + live single-fund lookup)
       const fund = await tefasFeed.lookupFund(asset, { allowNetwork: startFeeds });
       if (fund) {
+        const official = startFeeds && daysAgo > 0 ? await tefasFeed.fetchFundPriceOnDate(fund.code, requestedDate) : null;
         const dailyRate = Math.pow(1 + (Number(fund.return1m) || 0) / 100, 1 / 30) - 1;
-        const histPrice = daysAgo <= 0 ? fund.unitPrice : fund.unitPrice / Math.pow(1 + dailyRate, Math.min(daysAgo, 1825));
-        const roundedPrice = Number(histPrice.toFixed(5));
+        const estPrice = daysAgo <= 0 ? fund.unitPrice : fund.unitPrice / Math.pow(1 + dailyRate, Math.min(daysAgo, 1825));
+        const roundedPrice = Number((official ? official.price : estPrice).toFixed(5));
         const changeSincePct = roundedPrice > 0 ? Number((((fund.unitPrice - roundedPrice) / roundedPrice) * 100).toFixed(2)) : 0;
         return res.json({
           asset,
           category: 'fund',
           requestedDate,
-          matchedDate: requestedDate,
+          matchedDate: official ? official.date : requestedDate,
           price: roundedPrice,
           livePrice: fund.unitPrice,
           changeSincePct,
-          source: 'tefas-history'
+          estimated: !official && daysAgo > 0,
+          source: official ? 'tefas-official' : 'tefas-history'
         });
       }
 

@@ -85,6 +85,7 @@ const state = {
   portfolioTx: loadJsonArray(STORAGE_KEYS.portfolio, []),
   customAssets: loadJsonArray(STORAGE_KEYS.customAssets, []),
   pfEditingTxId: null,
+  pfExpandedAsset: null,
   pfValuationMode: 'buy',
   pfCurrency: 'TRY',
   pfGoalTry: loadJson(STORAGE_KEYS.portfolioGoal, 500000),
@@ -1598,10 +1599,11 @@ async function fetchPortfolioPriceOnDate() {
       $('pfUnitPrice').value = data.price;
       const pctCls = data.changeSincePct >= 0 ? '+' : '';
       if (hintEl) {
+        const tag = data.source === 'tefas-official' ? ' ✓ resmi TEFAS fiyatı' : data.estimated ? ' ⚠ tahmini — gerçek alış fiyatını elle girin' : '';
         hintEl.textContent = `${data.matchedDate} fiyatı getirildi: ${formatTRY(
           data.price,
           data.category === 'fund' ? 4 : 2
-        )} • O günden bugüne ${pctCls}%${formatNumber(data.changeSincePct, 2)}`;
+        )} • O günden bugüne ${pctCls}%${formatNumber(data.changeSincePct, 2)}${tag}`;
       }
       updatePortfolioTxPreview();
     }
@@ -1658,6 +1660,30 @@ function formatPortfolioUnit(tryValue, signed = false) {
     return `${prefix}${formatNumber(grVal, 2)} gr`;
   }
   return `${prefix}${formatTRY(val, 2)}`;
+}
+
+function renderPortfolioLots(h, priceDec, masked) {
+  const lots = state.portfolioTx
+    .filter((t) => t.asset === h.asset)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+  const items = lots
+    .map((tx) => {
+      const effPrice = tx.side === 'buy' && tx.includeBsmv ? tx.unitPrice * (1 + BSMV_RATE) : tx.unitPrice;
+      const total = tx.qty * effPrice;
+      return `<div class="pf-lot-item">
+        <div class="pf-lot-info">
+          <strong>${tx.side === 'buy' ? 'Alış' : 'Satış'} • ${escapeHtml(tx.date)}</strong>
+          <span class="inst-code mono">${formatNumber(tx.qty, tx.qty % 1 === 0 ? 0 : 3)} × ${formatTRY(tx.unitPrice, priceDec)} = ${masked ? '•••• ₺' : formatTRY(total, 2)}</span>
+        </div>
+        <span class="pf-tx-actions">
+          <button type="button" class="mini-btn" data-edit-tx="${tx.id}">Düzenle</button>
+          <button type="button" class="mini-btn danger" data-del-tx="${tx.id}">Sil</button>
+        </span>
+      </div>`;
+    })
+    .join('');
+  return `<div class="pf-lots" data-pf-lots="${escapeHtml(h.asset)}">
+    <div class="pf-lots-head">${escapeHtml(h.shortName || h.name)} — ${lots.length} işlem (lot)</div>${items}</div>`;
 }
 
 function renderPortfolio() {
@@ -1832,7 +1858,11 @@ function renderPortfolio() {
             <div class="inst-code show-sm-only mono">Ort: ${formatTRY(h.avgCost, priceDec)}</div>
             <div class="pf-row-actions">
               <button type="button" class="mini-btn" data-pf-add-more="${escapeHtml(h.asset)}">+ Ekle</button>
-              <button type="button" class="mini-btn" data-pf-edit-asset="${escapeHtml(h.asset)}">Düzenle</button>
+              <button type="button" class="mini-btn" data-pf-edit-asset="${escapeHtml(h.asset)}" aria-expanded="${state.pfExpandedAsset === h.asset}">${
+                state.portfolioTx.filter((t) => t.asset === h.asset).length > 1
+                  ? `Lotlar (${state.portfolioTx.filter((t) => t.asset === h.asset).length})`
+                  : 'Düzenle'
+              }</button>
               ${customEditBtn}
             </div>
           </td>
@@ -1844,7 +1874,11 @@ function renderPortfolio() {
             ${masked ? MASK_STR : `${h.unrealizedPnl >= 0 ? '+' : ''}${formatTRY(h.unrealizedPnl, 2)}`}
             <div style="font-size:0.72rem">${formatPct(h.unrealizedPnlPct)}</div>
           </td>
-        </tr>`;
+        </tr>${
+          state.pfExpandedAsset === h.asset
+            ? `<tr class="pf-lots-row"><td colspan="6">${renderPortfolioLots(h, priceDec, masked)}</td></tr>`
+            : ''
+        }`;
       })
       .join('');
   }
@@ -2731,7 +2765,7 @@ function bindInteractions() {
   });
 
   // Delegated click handler on pfTxTbody (bound once!)
-  $('pfTxTbody').addEventListener('click', (e) => {
+  const onPortfolioTxClick = (e) => {
     const editBtn = e.target.closest('[data-edit-tx]');
     if (editBtn) {
       startEditPortfolioTx(editBtn.dataset.editTx);
@@ -2743,10 +2777,15 @@ function bindInteractions() {
       cancelEditPortfolioTx();
     }
     state.portfolioTx = state.portfolioTx.filter((t) => t.id !== btn.dataset.delTx);
+    if (state.pfExpandedAsset && !state.portfolioTx.some((t) => t.asset === state.pfExpandedAsset)) {
+      state.pfExpandedAsset = null;
+    }
     saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
     renderPortfolio();
     showToast('İşlem portföyden silindi.');
-  });
+  };
+  $('pfTxTbody').addEventListener('click', onPortfolioTxClick);
+  $('pfHoldingsTbody').addEventListener('click', onPortfolioTxClick);
 
   // Delegated click handler on bistIndexGrid (bound once!)
   $('bistIndexGrid').addEventListener('click', (e) => {
@@ -3352,11 +3391,11 @@ function bindInteractions() {
       const matching = [...state.portfolioTx]
         .filter((t) => t.asset === code)
         .sort((a, b) => new Date(b.date) - new Date(a.date));
-      if (matching.length > 0) {
+      if (matching.length > 1) {
+        state.pfExpandedAsset = state.pfExpandedAsset === code ? null : code;
+        renderPortfolio();
+      } else if (matching.length === 1) {
         startEditPortfolioTx(matching[0].id);
-        if (matching.length > 1) {
-          showToast(`${getAssetLabel(code)} için son işlem açıldı. Diğer alımları aşağıdaki İşlem Geçmişi'nden de düzenleyebilirsin.`);
-        }
       }
       return;
     }
