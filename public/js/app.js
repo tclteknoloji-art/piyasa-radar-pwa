@@ -664,26 +664,59 @@ function updateOfflineBanner() {
 // =========================================================================
 // Surgical Keyed Ticker Strip & Markets Table (0 childList teardown on ticks)
 // =========================================================================
-function createTickerNode(key, name, attrName, attrVal) {
+function makeTickerItemEl(name, attrName, attrVal) {
   const root = document.createElement('div');
   root.className = 'ticker-item';
   root.setAttribute(attrName, attrVal);
-
   const nameEl = document.createElement('span');
   nameEl.className = 'ticker-name';
   nameEl.textContent = name;
-
   const valEl = document.createElement('span');
   valEl.className = 'ticker-val';
-
   const chgEl = document.createElement('span');
   chgEl.className = 'ticker-chg';
-
   root.append(nameEl, valEl, chgEl);
-  const rec = { root, valEl, chgEl, lastVal: '', lastChg: '', lastCls: '' };
+  return { root, valEl, chgEl };
+}
+
+function createTickerNode(key, name, attrName, attrVal) {
+  const primary = makeTickerItemEl(name, attrName, attrVal);
+  const mirror = makeTickerItemEl(name, attrName, attrVal);
+  const rec = {
+    root: primary.root,
+    valEl: primary.valEl,
+    chgEl: primary.chgEl,
+    mirrorRoot: mirror.root,
+    mirrorValEl: mirror.valEl,
+    mirrorChgEl: mirror.chgEl,
+    lastVal: '',
+    lastChg: '',
+    lastCls: ''
+  };
   tickerNodes.set(key, rec);
   return rec;
 }
+
+function updateTickerRecord(rec, valStr, chgStr, cls) {
+  if (rec.lastVal !== valStr) {
+    rec.valEl.textContent = valStr;
+    rec.mirrorValEl.textContent = valStr;
+    rec.lastVal = valStr;
+  }
+  if (rec.lastChg !== chgStr) {
+    rec.chgEl.textContent = chgStr;
+    rec.mirrorChgEl.textContent = chgStr;
+    rec.lastChg = chgStr;
+  }
+  if (rec.lastCls !== cls) {
+    rec.chgEl.className = cls;
+    rec.mirrorChgEl.className = cls;
+    rec.lastCls = cls;
+  }
+}
+
+let tickerGroupPrimary = null;
+let tickerGroupMirror = null;
 
 function renderTickerStrip() {
   const container = $('tickerStrip');
@@ -691,9 +724,12 @@ function renderTickerStrip() {
 
   const ids = ['HAS', 'GRAM24', 'CEYREK', 'ONS', 'USDTRY', 'EURTRY'];
   const needsInit = tickerNodes.size === 0;
-  let frag = null;
   if (needsInit) {
-    frag = document.createDocumentFragment();
+    tickerGroupPrimary = document.createElement('div');
+    tickerGroupPrimary.className = 'ticker-group';
+    tickerGroupMirror = document.createElement('div');
+    tickerGroupMirror.className = 'ticker-group';
+    tickerGroupMirror.setAttribute('aria-hidden', 'true');
   }
 
   for (const id of ids) {
@@ -702,27 +738,15 @@ function renderTickerStrip() {
     let rec = tickerNodes.get(id);
     if (!rec) {
       rec = createTickerNode(id, q.shortName, 'data-pick-symbol', q.id);
-      if (frag) frag.appendChild(rec.root);
-      else container.appendChild(rec.root);
+      tickerGroupPrimary?.appendChild(rec.root);
+      tickerGroupMirror?.appendChild(rec.mirrorRoot);
     }
     const valStr = formatCurrency(q.sell, q.currency, q.decimals);
     const chgStr = formatPct(q.changePct);
     const cls = `ticker-chg ${
       q.changePct > 0.005 ? 'change-up' : q.changePct < -0.005 ? 'change-down' : 'change-flat'
     }`;
-
-    if (rec.lastVal !== valStr) {
-      rec.valEl.textContent = valStr;
-      rec.lastVal = valStr;
-    }
-    if (rec.lastChg !== chgStr) {
-      rec.chgEl.textContent = chgStr;
-      rec.lastChg = chgStr;
-    }
-    if (rec.lastCls !== cls) {
-      rec.chgEl.className = cls;
-      rec.lastCls = cls;
-    }
+    updateTickerRecord(rec, valStr, chgStr, cls);
   }
 
   const xu100 = state.bistMap.XU100;
@@ -730,30 +754,18 @@ function renderTickerStrip() {
     let rec = tickerNodes.get('XU100');
     if (!rec) {
       rec = createTickerNode('XU100', 'BIST 100', 'data-go-bist', '1');
-      if (frag) frag.appendChild(rec.root);
-      else container.appendChild(rec.root);
+      tickerGroupPrimary?.appendChild(rec.root);
+      tickerGroupMirror?.appendChild(rec.mirrorRoot);
     }
     const valStr = formatNumber(xu100.price, 2);
     const chgStr = formatPct(xu100.changePct);
     const cls = `ticker-chg ${xu100.changePct >= 0 ? 'change-up' : 'change-down'}`;
-
-    if (rec.lastVal !== valStr) {
-      rec.valEl.textContent = valStr;
-      rec.lastVal = valStr;
-    }
-    if (rec.lastChg !== chgStr) {
-      rec.chgEl.textContent = chgStr;
-      rec.lastChg = chgStr;
-    }
-    if (rec.lastCls !== cls) {
-      rec.chgEl.className = cls;
-      rec.lastCls = cls;
-    }
+    updateTickerRecord(rec, valStr, chgStr, cls);
   }
 
-  if (needsInit && frag && frag.childNodes.length > 0) {
+  if (needsInit && tickerGroupPrimary && tickerGroupPrimary.childNodes.length > 0) {
     container.textContent = '';
-    container.appendChild(frag);
+    container.append(tickerGroupPrimary, tickerGroupMirror);
   }
 }
 

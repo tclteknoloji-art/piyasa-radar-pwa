@@ -273,10 +273,17 @@ select,
   align-items: center;
   gap: 2px;
   background: var(--bg-input);
-  padding: 4px;
+  padding: 3px;
   border-radius: 10px;
   border: 1px solid var(--border);
   min-width: 0;
+  flex: 0 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.desktop-nav::-webkit-scrollbar {
+  display: none;
 }
 
 @media (min-width: 900px) {
@@ -285,9 +292,10 @@ select,
   }
 }
 
-@media (min-width: 1120px) {
+@media (min-width: 1280px) {
   .desktop-nav {
-    gap: 4px;
+    gap: 3px;
+    padding: 4px;
   }
 }
 
@@ -297,22 +305,23 @@ select,
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: 0.79rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  padding: 6px 8px;
+  padding: 6px 7px;
   border-radius: 7px;
   cursor: pointer;
   transition: background-color 0.16s ease, color 0.16s ease;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
-@media (min-width: 1120px) {
+@media (min-width: 1280px) {
   .nav-btn {
-    font-size: 0.84rem;
-    padding: 7px 12px;
+    font-size: 0.8rem;
+    padding: 6px 10px;
   }
 }
 
@@ -336,7 +345,7 @@ select,
 
 @media (min-width: 900px) {
   .topbar-actions {
-    gap: 8px;
+    gap: 6px;
   }
 }
 
@@ -414,29 +423,70 @@ select,
   padding: 0 4px;
 }
 
-/* Ticker Strip */
+/* Seamless Live Marquee Ticker Strip (Mobile & Desktop) */
 .ticker-strip {
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: hidden;
+  position: relative;
   contain: layout style;
+  width: 100%;
   max-width: 100%;
-}
-
-.ticker-strip::-webkit-scrollbar {
-  display: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
 }
 
 .ticker-inner {
-  max-width: 1320px;
-  margin: 0 auto;
-  padding: 4px max(12px, env(safe-area-inset-right, 0px)) 4px max(12px, env(safe-area-inset-left, 0px));
   display: flex;
   align-items: center;
-  gap: 14px;
-  white-space: nowrap;
+  width: max-content;
   min-height: 44px;
+  padding: 4px 0;
+  white-space: nowrap;
+  will-change: transform;
+  animation: tickerMarquee 32s linear infinite;
+}
+
+.ticker-strip:hover .ticker-inner,
+.ticker-strip:focus-within .ticker-inner,
+.ticker-strip:active .ticker-inner {
+  animation-play-state: paused;
+}
+
+.ticker-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  padding-right: 16px;
+  flex-shrink: 0;
+}
+
+@keyframes tickerMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-strip {
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .ticker-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .ticker-inner {
+    animation: none;
+    padding: 4px 12px;
+  }
+  .ticker-group[aria-hidden='true'] {
+    display: none;
+  }
 }
 
 .ticker-item {
