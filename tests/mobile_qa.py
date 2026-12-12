@@ -1686,7 +1686,7 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             ("GRAM ALTIN" in kicker_gold)
             and ("USD/TL" in kicker_usd)
             and bist_count >= 50
-            and ("Haftalık Aralık" in overview_text and "YÖNETİCİ ÖZETİ" in overview_text)
+            and ("Haftalık Aralık" in overview_text and "YATIRIM ÖZETİ" in overview_text)
             and ("F/K" in fund_tab_text and "ÖZSERMAYE" in fund_tab_text)
             and ("ALIŞ KADEMESİ" in depth_tab_text)
             and ("fiyatı getirildi" in date_hint)
@@ -1699,7 +1699,7 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             viewport="390x844",
             view="bist",
             selector="#karmaGaugeKicker, #bistDetailDrawer, #pfAiXrayCard",
-            actual=f"bistCount={bist_count}, hasOverview={'YÖNETİCİ ÖZETİ' in overview_text}, hasFund={'F/K' in fund_tab_text}, hasDepth={'ALIŞ KADEMESİ' in depth_tab_text}",
+            actual=f"bistCount={bist_count}, hasOverview={'YATIRIM ÖZETİ' in overview_text}, hasFund={'F/K' in fund_tab_text}, hasDepth={'ALIŞ KADEMESİ' in depth_tab_text}",
             expected="50+ BIST stocks, 3-tab Executive Investment Brief drawer, date price fetch & AI X-Ray",
         )
 

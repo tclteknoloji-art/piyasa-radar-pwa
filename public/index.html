@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0b0e11" />
     <meta
       name="description"
-      content="Piyasa Radar PWA: Canlı Harem Altın WebSocket fiyatları, USD/EUR, %0,2 BSMV çift yönlü çevirici, ağırlıklı ortalama maliyetli portföy takibi, canlı Türkiye banka makasları, BIST ve fiyat alarmları."
+      content="Piyasa Radar PWA: Canlı serbest piyasa altın ve döviz fiyatları, USD/EUR, %0,2 BSMV çift yönlü çevirici, ağırlıklı ortalama maliyetli portföy takibi, canlı Türkiye banka makasları, BIST ve fiyat alarmları."
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Piyasa Radar" />
 
-    <title>Piyasa Radar — Canlı Harem Altın, Döviz, Banka Makasları ve BIST</title>
+    <title>Piyasa Radar — Canlı Altın, Döviz, Banka Makasları, BIST & TEFAS</title>
 
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
@@ -172,7 +172,7 @@
                 <div class="radar-pin winner" id="radarPinStreet">
                   <span class="radar-pin-tag">Serbest Piyasa</span>
                   <strong class="mono" id="radarStreetVal">—</strong>
-                  <span class="radar-pin-sub" id="radarStreetSub">Harem / Dövizci</span>
+                  <span class="radar-pin-sub" id="radarStreetSub">Kapalıçarşı / Dövizci</span>
                 </div>
                 <div class="radar-pin" id="radarPinBestBank">
                   <span class="radar-pin-tag" id="radarBestBankName">En İyi Banka</span>
@@ -250,9 +250,9 @@
 
         <div class="section-head" style="margin-top: 16px">
           <div>
-            <h2 class="section-title">Canlı Harem Altın & Döviz Piyasası</h2>
+            <h2 class="section-title">Canlı Altın & Döviz Piyasası</h2>
             <p class="section-subtitle">
-              Gerçek zamanlı Harem Altın WebSocket akışı, anlık makas ve 1G / 1H / 1A / 1Y / 5Y grafikleri
+              Gerçek zamanlı serbest piyasa akışı, anlık makas ve 1G / 1H / 1A / 1Y / 5Y grafikleri
             </p>
           </div>
           <div class="chip-group" id="marketFilterGroup">
@@ -267,7 +267,7 @@
           <!-- Live Quotes Table -->
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">Harem Altın Canlı Fiyat Listesi</h2>
+              <h2 class="card-title">Canlı Serbest Piyasa Fiyat Listesi</h2>
               <span class="tag gold" id="lastTickTag">Son güncelleme: —</span>
             </div>
             <div class="table-wrap">
@@ -327,7 +327,7 @@
                 <button type="button" class="mini-btn fav-star-btn" id="chartFavBtn" title="Favorilere Ekle/Çıkar" aria-label="Favorilere Ekle">☆</button>
                 <div style="min-width: 0">
                   <h2 class="card-title" id="chartSymbolTitle">Has Altın</h2>
-                  <span class="inst-code" id="chartSymbolSub">Harem Altın • 999.9</span>
+                  <span class="inst-code" id="chartSymbolSub">Serbest Piyasa • 999.9</span>
                 </div>
               </div>
               <div class="chip-group" id="chartRangeGroup">
@@ -618,7 +618,7 @@
           <div>
             <h2 class="section-title">Canlı Türkiye Banka Makasları</h2>
             <p class="section-subtitle">
-              12 büyük Türkiye bankasının anlık alış-satış makasları ve Kapalıçarşı / Harem Altın farkı
+              12 büyük Türkiye bankasının anlık alış-satış makasları ve serbest piyasa spot farkı
             </p>
           </div>
           <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
@@ -661,7 +661,7 @@
           <div class="card-header">
             <h3 class="card-title">Banka Karşılaştırma Tablosu</h3>
             <div class="bank-header-tools">
-              <span class="tag gold mono wrap-mobile" id="bankHaremSpotTag">Harem Spot: —</span>
+              <span class="tag gold mono wrap-mobile" id="bankHaremSpotTag">Serbest Piyasa Spot: —</span>
               <select class="select-control bank-sort-select" id="bankSortSelect" aria-label="Banka sıralama">
                 <option value="spreadPct">Sırala: En Dar Makas</option>
                 <option value="sell">Sırala: En Ucuz Satış</option>
@@ -678,7 +678,7 @@
                   <th class="right">Satış</th>
                   <th class="right hide-sm">Makas (₺)</th>
                   <th class="right">Makas (%)</th>
-                  <th class="right hide-sm">Harem Farkı</th>
+                  <th class="right hide-sm">Spot Farkı</th>
                 </tr>
               </thead>
               <tbody id="banksTbody">
@@ -944,11 +944,11 @@
             <div class="advisor-avatar" aria-hidden="true">AC</div>
             <div style="min-width: 0; flex: 1">
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-                <h2 class="section-title" style="margin: 0">Ali Cahit — Yönetici Yatırım Danışmanı</h2>
-                <span class="tag gold">YZ Brifing</span>
+                <h2 class="section-title" style="margin: 0">Ali Cahit — Yapay Zekâ Yatırım Danışmanı</h2>
+                <span class="tag gold">YZ Analiz</span>
               </div>
               <p class="section-subtitle" style="margin-top: 3px">
-                Sorunu yaz, net yönetici kararını tek ekranda al — detaylar alttaki 4 sekmeye tertemiz ayrılır.
+                Sorunu yaz, net yatırım kararını tek ekranda al — detaylar alttaki 4 sekmeye tertemiz ayrılır.
               </p>
             </div>
           </div>
@@ -1040,7 +1040,7 @@
 
         <!-- 4-Tab Executive Briefing Switcher (Eliminates Long Vertical Clutter) -->
         <div class="exec-tabs exec-tabs-4" id="advisorExecTabs" role="tablist" style="margin-bottom: 14px">
-          <button type="button" class="exec-tab active" data-adv-tab="decision" role="tab" aria-selected="true">Yönetici Kararı</button>
+          <button type="button" class="exec-tab active" data-adv-tab="decision" role="tab" aria-selected="true">Yatırım Kararı</button>
           <button type="button" class="exec-tab" data-adv-tab="plan" role="tab" aria-selected="false">Alım / Satım Planı</button>
           <button type="button" class="exec-tab" data-adv-tab="exec" role="tab" aria-selected="false">Banka vs Dövizci</button>
           <button type="button" class="exec-tab" data-adv-tab="macro" role="tab" aria-selected="false">5Y Veri & Haberler</button>
@@ -1049,7 +1049,7 @@
         <!-- Dynamic Ali Cahit Report Panes (Decision / Plan / Macro) -->
         <div id="advisorResult" class="advisor-result">
           <div class="card card-3d-surface">
-            <div class="empty-state">Ali Cahit yönetici brifingini hazırlıyor...</div>
+            <div class="empty-state">Ali Cahit yatırım analizini hazırlıyor...</div>
           </div>
         </div>
 
@@ -1223,7 +1223,7 @@
       </div>
 
       <footer class="footer-note">
-        <span>Piyasa Radar PWA • Canlı Harem Altın WebSocket, BIST & Ali Cahit YZ</span>
+        <span>Piyasa Radar PWA • Canlı Altın, Döviz, BIST, TEFAS & Ali Cahit YZ</span>
         <span id="appVersionFooter" class="mono">v1.0.0</span>
       </footer>
     </main>

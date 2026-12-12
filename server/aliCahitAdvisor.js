@@ -750,9 +750,9 @@ export function computeBestExecution({
   const spot = bankData.haremSpot;
   const unitLabel = cleanAsset === 'GRAM24' ? 'gr Altın' : cleanAsset === 'USDTRY' ? 'USD' : 'EUR';
   const unitDecimals = cleanAsset === 'GRAM24' ? 4 : 2;
-  const streetLabel = cleanAsset === 'GRAM24' ? 'Kapalıçarşı / Harem Spot' : 'Serbest Piyasa / Dövizci';
-  const streetFromSuffix = cleanAsset === 'GRAM24' ? `${streetLabel}'tan` : `${streetLabel}'den`;
-  const streetAtSuffix = cleanAsset === 'GRAM24' ? `${streetLabel}'ta` : `${streetLabel}'de`;
+  const streetLabel = cleanAsset === 'GRAM24' ? 'Kapalıçarşı / Serbest Piyasa' : 'Serbest Piyasa / Dövizci';
+  const streetFromSuffix = cleanAsset === 'GRAM24' ? `${streetLabel}'dan` : `${streetLabel}'den`;
+  const streetAtSuffix = cleanAsset === 'GRAM24' ? `${streetLabel}'da` : `${streetLabel}'de`;
 
   const streetUnitPrice = cleanSide === 'buy' ? spot.sell : spot.buy;
   const preferredBank =
@@ -1405,7 +1405,7 @@ export class AliCahitAdvisor {
       );
     } else {
       paragraphs.push(
-        `Merhaba, ben Ali Cahit. ${name} için son 5 yılın haftalık veri setini (${hist5Y.points.length} dönem), 10/15/30/50/180 günlük yakın dönem performansını, güncel Harem/piyasa makasını ve Türkiye + Dünya ekonomi/siyaset başlıklarını birlikte taradım.`
+        `Merhaba, ben Ali Cahit. ${name} için son 5 yılın haftalık veri setini (${hist5Y.points.length} dönem), 10/15/30/50/180 günlük yakın dönem performansını, güncel serbest piyasa makasını ve Türkiye + Dünya ekonomi/siyaset başlıklarını birlikte taradım.`
       );
       paragraphs.push(
         `5 yıllık tabloda ${name} toplam %${fmtTR(tech.return5YPct, 1)} (son 1 yılda %${fmtTR(

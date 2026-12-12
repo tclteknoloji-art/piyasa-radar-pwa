@@ -597,7 +597,7 @@ function updateConnectionBadge() {
     txt.textContent = 'Çevrimdışı';
   } else if (wsOpen && state.status?.connected && state.status?.source === 'harem-ws') {
     dot.className = 'live-dot';
-    txt.textContent = 'Harem Altın Canlı WS';
+    txt.textContent = 'Canlı Piyasa Akışı';
   } else if (wsOpen) {
     dot.className = 'live-dot warn';
     txt.textContent = state.status?.source === 'yahoo-fallback' ? 'Canlı Yedek Akış' : 'WS Bağlı';
@@ -933,7 +933,7 @@ function updateChartHeaderLive() {
   const q = state.quotesMap[state.selectedSymbol];
   if (!q) return;
   $('chartSymbolTitle').textContent = q.name;
-  $('chartSymbolSub').textContent = `Harem Altın • ${q.haremCode}`;
+  $('chartSymbolSub').textContent = `Serbest Piyasa • ${q.haremCode}`;
   $('chartLivePrice').textContent = formatCurrency(q.sell, q.currency, q.decimals);
   $('statSpread').textContent = `${formatCurrency(q.spread, q.currency, q.decimals)} (%${formatNumber(q.spreadPct, 2)})`;
   const favBtn = $('chartFavBtn');
@@ -995,7 +995,7 @@ function populateAssetSelectors() {
   syncPortfolioDefaultPrice();
 
   const alertOptions = [
-    ...state.quotes.map((q) => `<option value="${q.id}">${q.name} (Harem)</option>`),
+    ...state.quotes.map((q) => `<option value="${q.id}">${q.name} (Spot)</option>`),
     ...(state.bist.indices || []).map((b) => `<option value="${b.id}">${b.name} (BIST)</option>`),
     ...(state.bist.stocks || []).map((b) => `<option value="${b.id}">${b.id} — ${b.name}</option>`)
   ].join('');
@@ -1054,7 +1054,7 @@ function populatePortfolioAssetSelect() {
     .map((f) => `<option value="${f.code}">${f.code} — ${f.name} (TEFAS)</option>`)
     .join('');
   sel.innerHTML = `
-    <optgroup label="Altın & Döviz (Harem)">${goldFxOpts}</optgroup>
+    <optgroup label="Altın & Döviz (Serbest Piyasa)">${goldFxOpts}</optgroup>
     ${bistOpts ? `<optgroup label="Borsa İstanbul (BIST)">${bistOpts}</optgroup>` : ''}
     ${fundOpts ? `<optgroup label="TEFAS Yatırım Fonları">${fundOpts}</optgroup>` : ''}
   `;
@@ -1127,7 +1127,7 @@ function recalculateConverter(updateOppositeInput = true) {
   taxBadge.textContent = result.taxApplied ? '%0,2 BSMV Uygulandı' : 'BSMV Muaf / Kapalı';
   taxBadge.className = `tag ${result.taxApplied ? 'gold' : ''}`;
 
-  const modeNames = { sell: 'Harem Satış Kuru', buy: 'Harem Alış Kuru', mid: 'Orta Kur' };
+  const modeNames = { sell: 'Serbest Piyasa Satış', buy: 'Serbest Piyasa Alış', mid: 'Orta Kur' };
   $('convReceipt').innerHTML = `
     <div class="receipt-row">
       <span>Kur Bazı</span>
@@ -1490,7 +1490,7 @@ function renderBanksView() {
 
   $('bankSessionState').textContent = data.session?.sessionLabel || '—';
   $('bankSessionTime').textContent = `İstanbul: ${data.session?.istanbulTime || '—'} TRT`;
-  $('bankHaremSpotTag').textContent = `Harem Spot: ${formatTRY(data.haremSpot.buy, dec)} / ${formatTRY(
+  $('bankHaremSpotTag').textContent = `Serbest Piyasa Spot: ${formatTRY(data.haremSpot.buy, dec)} / ${formatTRY(
     data.haremSpot.sell,
     dec
   )} (%${formatNumber(data.haremSpot.spreadPct, 2)})`;
@@ -1791,7 +1791,7 @@ async function loadBistChart() {
           <div class="level-box"><span>Temettü Verimi</span><strong class="mono">%${formatNumber(f.temettu, 1)}</strong></div>
         </div>
         <div class="bist-scorecard-actions">
-          <span class="tag ${f.score >= 4.5 ? 'up' : 'gold'} mono">Fintables Temel Skor: ${formatNumber(f.score, 1)} / 5</span>
+          <span class="tag ${f.score >= 4.5 ? 'up' : 'gold'} mono">Temel Skor: ${formatNumber(f.score, 1)} / 5</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button type="button" class="mini-btn" id="bistAddToPortfolioBtn" data-bist-add="${escapeHtml(item.id)}">+ Sepete Ekle</button>
             <button type="button" class="mini-btn" id="bistAskAdvisorBtn" data-bist-ask="${escapeHtml(item.id)}">Ali Cahit'e Sor →</button>
@@ -1989,10 +1989,10 @@ function renderVipView() {
   if (lockedOverlay) {
     arbBox.innerHTML = `
       <p style="color:var(--text-secondary);font-size:0.86rem;margin-top:0">
-        12 Türkiye bankası ile Harem Altın Kapalıçarşı spot fiyatları arasındaki anlık makas ve arbitraj fırsatlarını tarar.
+        12 Türkiye bankası ile serbest piyasa spot fiyatları arasındaki anlık makas ve arbitraj fırsatlarını tarar.
       </p>
       <div class="signal-item">
-        <span>Gram 24K En İyi Banka ↔ Harem Farkı</span>
+        <span>Gram 24K En İyi Banka ↔ Spot Farkı</span>
         <span class="tag gold">VIP Demo ile Aç</span>
       </div>
       <div class="signal-item">
@@ -2024,8 +2024,8 @@ function renderVipView() {
       </div>
       <div class="signal-item">
         <div>
-          <strong>Harem Spot ↔ En Ucuz Banka (Gram)</strong>
-          <div class="inst-code">Harem ${formatTRY(goldBanks.haremSpot.sell, 2)} • ${gBest.name} ${formatTRY(gBest.sell, 2)}</div>
+          <strong>Serbest Piyasa ↔ En Ucuz Banka (Gram)</strong>
+          <div class="inst-code">Spot ${formatTRY(goldBanks.haremSpot.sell, 2)} • ${gBest.name} ${formatTRY(gBest.sell, 2)}</div>
         </div>
         <span class="tag gold mono">${formatTRY(gBest.sell - goldBanks.haremSpot.sell, 2)}</span>
       </div>`;
@@ -2036,7 +2036,7 @@ function renderVipView() {
   if (lockedOverlay) {
     sigBox.innerHTML = `
       <p style="color:var(--text-secondary);font-size:0.86rem;margin-top:0">
-        Harem Altın canlı akışı ve gün içi yüksek/düşük bandına göre anlık güç & volatilite sinyalleri üretir.
+        Canlı piyasa akışı ve gün içi yüksek/düşük bandına göre anlık güç & volatilite sinyalleri üretir.
       </p>
       <div class="signal-item">
         <span>Has Altın / Ons Momentum Radarı</span>
@@ -2952,14 +2952,14 @@ function renderOpportunityRadar() {
   const bestPrice = streetWins ? streetSell : bestSellWithBsmv;
   const bestSource = streetWins
     ? asset === 'GRAM24'
-      ? 'Harem / Kapalıçarşı'
+      ? 'Kapalıçarşı / Serbest Piyasa'
       : 'Serbest Piyasa / Dövizci'
     : bestBank?.name || 'En İyi Banka';
 
   if ($('radarBestPrice')) $('radarBestPrice').textContent = formatTRY(bestPrice, dec);
   if ($('radarBestSource')) $('radarBestSource').textContent = bestSource;
   if ($('radarStreetVal')) $('radarStreetVal').textContent = formatTRY(streetSell, dec);
-  if ($('radarStreetSub')) $('radarStreetSub').textContent = asset === 'GRAM24' ? 'Harem Spot' : 'Dövizci Spot';
+  if ($('radarStreetSub')) $('radarStreetSub').textContent = asset === 'GRAM24' ? 'Kapalıçarşı Spot' : 'Dövizci Spot';
 
   if ($('radarBestBankName')) $('radarBestBankName').textContent = bestBank?.name || 'En İyi Banka';
   if ($('radarBestBankVal')) $('radarBestBankVal').textContent = formatTRY(bestSellWithBsmv, dec);
@@ -3497,7 +3497,7 @@ function renderAliCahitReport(report) {
         </div>
 
         <div class="exec-brief-note" style="margin-top:4px">
-          <span class="exec-kicker" style="color:var(--gold,#ebc85b)">ALİ CAHİT YÖNETİCİ ÖZETİ</span>
+          <span class="exec-kicker" style="color:var(--gold,#ebc85b)">ALİ CAHİT YATIRIM ÖZETİ</span>
           <div class="advisor-commentary">${commentaryHtml}</div>
         </div>
       </div>
@@ -3928,7 +3928,7 @@ async function openBistDetailDrawer(symbol) {
         </div>
 
         <div class="exec-brief-note">
-          <span class="exec-kicker" style="color:var(--gold,#ebc85b)">YÖNETİCİ ÖZETİ</span>
+          <span class="exec-kicker" style="color:var(--gold,#ebc85b)">YATIRIM ÖZETİ</span>
           <p>${escapeHtml(execSummary)}</p>
         </div>
       </div>
