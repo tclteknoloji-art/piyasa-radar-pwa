@@ -413,7 +413,18 @@ test('Ali Cahit YZ Advisor computes 5Y technicals, news sentiment, and buy/sell/
   assert.ok(tech.return5YPct > 100);
   assert.ok(tech.levels.support1 < 6220);
   assert.ok(tech.levels.resistance1 >= 6220);
-  assert.ok(['Güçlü Al', 'Al', 'Nötr', 'Sat', 'Güçlü Sat'].includes(tech.gauge.summary));
+  assert.ok(
+    [
+      'Güçlü Yükseliş',
+      'Yükseliş Eğilimi',
+      'Yükseliş (Aşırı Alım)',
+      'Yatay / Kararsız',
+      'Düşüş Eğilimi',
+      'Düşüş (Aşırı Satım)',
+      'Güçlü Düşüş'
+    ].includes(tech.gauge.summary)
+  );
+  assert.ok(typeof tech.gauge.decisionNote === 'string' && tech.gauge.decisionNote.length > 5);
 
   const { server } = createAppServer({ startFeeds: false });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

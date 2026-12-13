@@ -250,20 +250,36 @@ export function computeTechnicalProfile(points5Y, points1M, livePrice, decimals 
   const totalVotes = buyVotes + sellVotes + neutralVotes;
   const rawScore = Math.round(((buyVotes - sellVotes) / Math.max(1, totalVotes)) * 100);
 
-  let technicalSummary = 'Nötr';
+  const isOverbought = rsiDaily > 72 || rsiWeekly > 76;
+  const isOversold = rsiDaily < 32 || rsiWeekly < 35;
+
+  let technicalSummary = 'Yatay / Kararsız';
   let technicalTone = 'gold';
   if (rawScore >= 55) {
-    technicalSummary = 'Güçlü Al';
-    technicalTone = 'up';
+    technicalSummary = isOverbought ? 'Yükseliş (Aşırı Alım)' : 'Güçlü Yükseliş';
+    technicalTone = isOverbought ? 'gold' : 'up';
   } else if (rawScore >= 20) {
-    technicalSummary = 'Al';
-    technicalTone = 'up';
+    technicalSummary = isOverbought ? 'Yükseliş (Aşırı Alım)' : 'Yükseliş Eğilimi';
+    technicalTone = isOverbought ? 'gold' : 'up';
   } else if (rawScore <= -55) {
-    technicalSummary = 'Güçlü Sat';
-    technicalTone = 'down';
+    technicalSummary = isOversold ? 'Düşüş (Aşırı Satım)' : 'Güçlü Düşüş';
+    technicalTone = isOversold ? 'gold' : 'down';
   } else if (rawScore <= -20) {
-    technicalSummary = 'Sat';
-    technicalTone = 'down';
+    technicalSummary = isOversold ? 'Düşüş (Aşırı Satım)' : 'Düşüş Eğilimi';
+    technicalTone = isOversold ? 'gold' : 'down';
+  }
+
+  let decisionNote = `${buyVotes}/${totalVotes} gösterge pozitif • RSI ${rsiDaily}`;
+  if (isOverbought) {
+    decisionNote = `RSI ${rsiDaily} aşırı alım — tek seferde girişte düzeltme riski`;
+  } else if (isOversold) {
+    decisionNote = `RSI ${rsiDaily} aşırı satım — dip tepkisi için kademeli izle`;
+  } else if (distFromAthPct > -2.5 && rawScore > 0) {
+    decisionNote = `${buyVotes}/${totalVotes} yukarı • 5Y zirvesine yakın (%${Math.abs(distFromAthPct).toFixed(1)}), kademeli izle`;
+  } else if (rawScore >= 20) {
+    decisionNote = `${buyVotes}/${totalVotes} gösterge yukarı • RSI ${rsiDaily} (dengeli)`;
+  } else if (rawScore <= -20) {
+    decisionNote = `${sellVotes}/${totalVotes} gösterge aşağı • RSI ${rsiDaily} • destekleri izle`;
   }
 
   return {
@@ -289,7 +305,10 @@ export function computeTechnicalProfile(points5Y, points1M, livePrice, decimals 
       score: rawScore,
       buyVotes,
       neutralVotes,
-      sellVotes
+      sellVotes,
+      overbought: isOverbought,
+      oversold: isOversold,
+      decisionNote
     }
   };
 }

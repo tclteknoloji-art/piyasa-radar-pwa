@@ -2769,10 +2769,10 @@ function renderVipView() {
         let label = 'Nötr Bant';
         let tone = 'gold';
         if (pos >= 75) {
-          label = 'Güçlü Alım Bölgesi';
+          label = 'Gün Zirvesi Yakını';
           tone = 'up';
         } else if (pos <= 25) {
-          label = 'Destek / Dip Yakını';
+          label = 'Gün Dibi Yakını';
           tone = 'down';
         }
         return `<div class="signal-item">
@@ -4058,6 +4058,30 @@ function registerAutoUpdatingServiceWorker() {
 // =========================================================================
 // Karma A: Live Opportunity Radar (Fırsat Radarı) & 3D Gauge (Surgical DOM)
 // =========================================================================
+function ensureHomeTechAnalysis(asset) {
+  if (!asset) return;
+  if (!state.homeTechCache) state.homeTechCache = {};
+  const entry = state.homeTechCache[asset];
+  const now = Date.now();
+  if (entry && (entry.loading || (entry.tech && now - entry.ts < 5 * 60 * 1000))) return;
+  state.homeTechCache[asset] = { loading: true, tech: entry?.tech || null, ts: entry?.ts || 0 };
+  fetch(`/api/advisor/analyze?symbol=${encodeURIComponent(asset)}`, { cache: 'no-store' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      if (data?.technical?.gauge) {
+        state.homeTechCache[asset] = { loading: false, tech: data.technical, ts: Date.now() };
+        if ((state.radarAsset || 'GRAM24') === asset) {
+          renderOpportunityRadar();
+        }
+      } else {
+        state.homeTechCache[asset] = { loading: false, tech: entry?.tech || null, ts: Date.now() };
+      }
+    })
+    .catch(() => {
+      state.homeTechCache[asset] = { loading: false, tech: entry?.tech || null, ts: Date.now() };
+    });
+}
+
 function renderOpportunityRadar() {
   const asset = state.radarAsset || 'GRAM24';
   const quote = state.quotesMap[asset];
@@ -4155,32 +4179,52 @@ function renderOpportunityRadar() {
   if (state.radarScanIdx >= scanQueue.length) state.radarScanIdx = 0;
   advanceRadarScanStep(false);
 
-  // Live 3D Speedometer Gauge needle (-60 deg Strong Sell to +60 deg Strong Buy)
+  // Ali Cahit 7-indicator technical gauge (cached 5 min per asset) with truthful momentum fallback
+  ensureHomeTechAnalysis(asset);
+  const tech = state.homeTechCache?.[asset]?.tech || null;
   const chg = Number(quote.changePct || 0);
-  const span = Math.max(0.0001, (quote.high || quote.sell) - (quote.low || quote.sell));
-  const posRatio = Math.max(0, Math.min(1, (quote.sell - (quote.low || quote.sell)) / span));
-  const score = Math.max(-1, Math.min(1, chg / 2.2 + (posRatio - 0.5) * 0.9));
-  const angle = Math.round(score * 62);
+  let gaugeScore = 0;
+  let text = 'Yatay / Kararsız';
+  let cls = 'karma-gauge-label';
+  let subText = `${quote.shortName} • ${formatPct(chg)} (Detay →)`;
+  let modeTag = 'ANLIK İVME';
+
+  if (tech?.gauge) {
+    gaugeScore = Math.max(-1, Math.min(1, Number(tech.gauge.score || 0) / 100));
+    text = tech.gauge.summary || 'Yatay / Kararsız';
+    cls =
+      tech.gauge.tone === 'up'
+        ? 'karma-gauge-label change-up'
+        : tech.gauge.tone === 'down'
+          ? 'karma-gauge-label change-down'
+          : 'karma-gauge-label';
+    subText = tech.gauge.decisionNote || `${quote.shortName} • RSI ${tech.rsiDaily} (Detay →)`;
+    modeTag = 'ALİ CAHİT TEKNİK';
+  } else {
+    const span = Math.max(0.0001, (quote.high || quote.sell) - (quote.low || quote.sell));
+    const posRatio = Math.max(0, Math.min(1, (quote.sell - (quote.low || quote.sell)) / span));
+    gaugeScore = Math.max(-1, Math.min(1, chg / 2.2 + (posRatio - 0.5) * 0.6));
+    if (gaugeScore >= 0.55) {
+      text = 'Güçlü Yükseliş';
+      cls = 'karma-gauge-label change-up';
+    } else if (gaugeScore >= 0.18) {
+      text = 'Yükseliş İvmesi';
+      cls = 'karma-gauge-label change-up';
+    } else if (gaugeScore <= -0.55) {
+      text = 'Güçlü Düşüş';
+      cls = 'karma-gauge-label change-down';
+    } else if (gaugeScore <= -0.18) {
+      text = 'Düşüş İvmesi';
+      cls = 'karma-gauge-label change-down';
+    }
+  }
+
+  const angle = Math.round(gaugeScore * 62);
   const needle = $('karmaGaugeNeedle');
   if (needle) needle.setAttribute('transform', `rotate(${angle} 90 92)`);
 
   const gLabel = $('karmaGaugeLabel');
   if (gLabel) {
-    let text = 'NÖTR';
-    let cls = 'karma-gauge-label';
-    if (score >= 0.45) {
-      text = 'GÜÇLÜ AL';
-      cls = 'karma-gauge-label change-up';
-    } else if (score >= 0.12) {
-      text = 'AL';
-      cls = 'karma-gauge-label change-up';
-    } else if (score <= -0.45) {
-      text = 'GÜÇLÜ SAT';
-      cls = 'karma-gauge-label change-down';
-    } else if (score <= -0.12) {
-      text = 'SAT';
-      cls = 'karma-gauge-label change-down';
-    }
     gLabel.textContent = text;
     gLabel.className = cls;
   }
@@ -4188,13 +4232,13 @@ function renderOpportunityRadar() {
   if (kickerEl) {
     kickerEl.textContent =
       asset === 'USDTRY'
-        ? 'USD/TL • ANLIK İVME'
+        ? `USD/TL • ${modeTag}`
         : asset === 'EURTRY'
-          ? 'EUR/TL • ANLIK İVME'
-          : 'GRAM ALTIN • ANLIK İVME';
+          ? `EUR/TL • ${modeTag}`
+          : `GRAM ALTIN • ${modeTag}`;
   }
   if ($('karmaGaugeSub')) {
-    $('karmaGaugeSub').textContent = `${quote.shortName} • ${formatPct(chg)} (Detay →)`;
+    $('karmaGaugeSub').textContent = subText;
   }
 
   // Ali Cahit live Banka vs Serbest Piyasa warning (unit & percentage based)
