@@ -371,6 +371,20 @@ def wait_for_app_ready(page: Page, timeout_ms: int = 8000) -> None:
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
+def open_portfolio_panels(page: Page) -> None:
+    """Expand collapsed portfolio panels (add form, advanced tools, extra options)."""
+    page.evaluate(
+        """() => {
+            for (const id of ['pfAddCard', 'pfAdvanced']) {
+                const el = document.getElementById(id);
+                if (el) el.open = true;
+            }
+            document.querySelectorAll('.pf-more-opts').forEach((d) => (d.open = true));
+        }"""
+    )
+    page.wait_for_timeout(80)
+
+
 def navigate_to_view(page: Page, view_name: str) -> None:
     """Switch to a view by clicking an actually visible navigation button."""
     clicked = page.evaluate(
@@ -1426,6 +1440,7 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
 
         # 4. Portfolio add transaction + reload localStorage persistence
         navigate_to_view(page, "portfolio")
+        open_portfolio_panels(page)
         page.fill("#pfQty", "2.5")
         page.fill("#pfUnitPrice", "6100")
         page.locator("#portfolioTxForm button[type='submit']").click()
@@ -1436,6 +1451,7 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         page.reload(wait_until="domcontentloaded", timeout=15000)
         wait_for_app_ready(page)
         navigate_to_view(page, "portfolio")
+        open_portfolio_panels(page)
         tx_rows_after = page.locator("#pfTxTbody tr").count()
         has_del_btn = page.locator("#pfTxTbody [data-del-tx]").count() >= 1
         total_val_after = page.locator("#pfTotalValue").inner_text()
@@ -1702,6 +1718,7 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         page.wait_for_timeout(200)
 
         navigate_to_view(page, "portfolio")
+        open_portfolio_panels(page)
         page.fill("#pfDate", "2026-06-15")
         page.click("#pfFetchDatePriceBtn")
         page.wait_for_timeout(350)
@@ -1788,6 +1805,7 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         page.click("#globalSearchCloseBtn")
 
         navigate_to_view(page, "portfolio")
+        open_portfolio_panels(page)
         page.click("#loadSamplePortfolioBtn")
         page.wait_for_timeout(150)
         page.click('#pfCurrencyGroup [data-pf-cur="USD"]')
@@ -1868,6 +1886,7 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
 
         # Privacy Mask on Portfolio (#pfPrivacyMaskBtn) + Searchable YFBL1 & Custom Unlisted Fund Add
         navigate_to_view(page, "portfolio")
+        open_portfolio_panels(page)
         page.wait_for_timeout(200)
 
         # 8a. Search YFBL1 in #pfAssetSearch, pick it, test Turkish thousands (112.934) + live preview + in-place edit
@@ -1950,6 +1969,27 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             selector="#pfHoldingsTbody .pf-lot-item",
             actual=f"btn='{lots_btn_txt}', lots={lot_items}, afterDel='{lots_after_del}'",
             expected="two lots show Lotlar (2), expand lists 2 lots with Düzenle/Sil, delete leaves single-lot Düzenle",
+        )
+
+        # 8d. Quick "Euro" add: 2630 EUR gets a live TRY value (not cost fallback) + donut/P&L bars render
+        page.locator("#pfQuickTypes [data-pf-quick='EURTRY']").click()
+        page.wait_for_timeout(150)
+        page.fill("#pfQty", "2630")
+        eur_price_txt = page.locator("#pfUnitPrice").input_value()
+        page.locator("#portfolioTxForm button[type='submit']").click()
+        page.wait_for_timeout(250)
+        eur_row = page.locator("#pfHoldingsTbody tr", has_text="EUR").first.inner_text()
+        donut_bg = page.evaluate("() => document.getElementById('pfDonut').style.background")
+        pnl_rows = page.locator("#pfPnlBars .pf-pnl-row").count()
+        state.record(
+            "e2e",
+            "portfolio_quick_euro_live_value_donut_pnl",
+            bool(eur_price_txt) and ("2.630" in eur_row) and ("conic-gradient" in donut_bg) and pnl_rows >= 1,
+            viewport="390x844",
+            view="portfolio",
+            selector="#pfQuickTypes, #pfDonut, #pfPnlBars",
+            actual=f"price='{eur_price_txt}', row='{eur_row[:60]}', pnlRows={pnl_rows}",
+            expected="Euro quick-add auto-fills live price, holding shown, donut + P/L bars rendered",
         )
 
         page.locator("#pfPrivacyMaskBtn").click()

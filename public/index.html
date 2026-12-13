@@ -521,45 +521,15 @@
       <section class="view-section" id="view-portfolio">
         <div class="section-head">
           <div>
-            <h2 class="section-title">Portföyüm / Yatırım Sepeti (Altın • Döviz • BIST • TEFAS)</h2>
-            <p class="section-subtitle">
-              Aldığın tarihi seç — o günkü fiyatı otomatik getirsin; aldığından bu yana her varlıkta net kâr/zararını canlı gör
-            </p>
+            <h2 class="section-title">Portföyüm</h2>
+            <p class="section-subtitle">Ne kadar varlığın var, ne kazandın — tek bakışta</p>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
-            <div class="chip-group" id="pfCurrencyGroup" aria-label="Portföy gösterim birimi">
-              <button type="button" class="chip active" data-pf-cur="TRY" aria-pressed="true">₺ TL</button>
-              <button type="button" class="chip" data-pf-cur="USD" aria-pressed="false">$ Dolar</button>
-              <button type="button" class="chip" data-pf-cur="GOLD" aria-pressed="false">gr Altın</button>
-            </div>
+          <div class="pf-head-actions">
             <button type="button" class="btn privacy-mask-btn" id="pfPrivacyMaskBtn" aria-pressed="false">Gizle</button>
-            <button class="btn btn-primary" id="pfRunAiXrayBtn">Ali Cahit Portföy Röntgeni (YZ)</button>
-            <button class="btn" id="loadSamplePortfolioBtn">Örnek Sepet</button>
-            <div class="chip-group" id="pfSampleTierGroup" aria-label="Örnek sepet tutarı seçimi">
-              <button type="button" class="chip" data-sample-tier="1000">1.000 ₺</button>
-              <button type="button" class="chip" data-sample-tier="100000">100.000 ₺</button>
-              <button type="button" class="chip" data-sample-tier="5000000">5.000.000 ₺</button>
-            </div>
-            <button class="btn" id="exportPortfolioCsvBtn">CSV</button>
-            <button class="btn" id="pfBackupJsonBtn" title="Portföy ve alarmları JSON olarak yedekle">Yedek Al</button>
-            <button class="btn" id="pfRestoreJsonBtn" title="JSON yedeğini geri yükle">Yedek Yükle</button>
-            <input type="file" id="pfRestoreJsonInput" accept="application/json,.json" style="display: none" />
           </div>
         </div>
 
-        <!-- Portfolio Goal Progress Card -->
-        <div class="card pf-goal-card" id="pfGoalCard" style="margin-bottom: 14px">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px">
-            <div>
-              <span class="exec-kicker">KİŞİSEL YATIRIM HEDEFİ</span>
-              <strong id="pfGoalLabel" class="mono" style="font-size: 0.92rem">Hedef: 500.000 ₺ • %0 tamamlandı</strong>
-            </div>
-            <button type="button" class="mini-btn" id="pfEditGoalBtn">Hedefi Düzenle</button>
-          </div>
-          <div class="exec-score-track"><div class="exec-score-fill" id="pfGoalFill" style="width: 0%"></div></div>
-        </div>
-
-        <div class="kpi-grid" id="portfolioKpis">
+        <div class="kpi-grid pf-kpi-3" id="portfolioKpis">
           <div class="kpi-card">
             <div class="kpi-label">Toplam Portföy Değeri</div>
             <div class="kpi-value" id="pfTotalValue">0,00 ₺</div>
@@ -575,108 +545,91 @@
             <div class="kpi-value" id="pfUnrealizedPnl">0,00 ₺</div>
             <div class="kpi-sub" id="pfUnrealizedPct">%0,00</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Realize Kâr / Günlük Etki</div>
-            <div class="kpi-value" id="pfRealizedPnl">0,00 ₺</div>
-            <div class="kpi-sub" id="pfDayChange">Günlük etki: 0,00 ₺</div>
-          </div>
         </div>
 
-        <!-- Always-On 3-Pill Portfolio Health Strip -->
-        <div class="pf-health-strip" id="pfHealthStrip" aria-label="Portföy sağlık özeti">
-          <div class="pf-health-pill" id="pfHealthDiversification">
-            <span class="pf-health-kicker">Çeşitlendirme</span>
-            <strong class="mono">0 / 4 Varlık Sınıfı</strong>
-          </div>
-          <div class="pf-health-pill" id="pfHealthLiquidity">
-            <span class="pf-health-kicker">T+0 Likit Oran</span>
-            <strong class="mono">%0,0</strong>
-          </div>
-          <div class="pf-health-pill" id="pfHealthConcentration">
-            <span class="pf-health-kicker">Yoğunlaşma Riski</span>
-            <strong class="mono">Henüz Veri Yok</strong>
-          </div>
-        </div>
-
-        <!-- Ali Cahit AI Portfolio X-Ray Result (rendered on demand) -->
-        <div id="pfAiXrayBox" style="margin-bottom: 16px; display: none"></div>
-
-        <!-- Best / Worst Performer Highlights -->
-        <div id="pfHighlights" class="pf-highlights-grid" style="margin-bottom: 16px; display: none"></div>
-
-        <!-- Add Transaction Form -->
-        <div class="card" style="margin-bottom: 16px">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">Sepete Varlık Ekle (Tarihteki Fiyatı Otomatik Getir)</h3>
-              <span class="inst-code" id="pfDatePriceHint">Tarih seçtiğinde o günün fiyatı otomatik olarak birim fiyat alanına dolar.</span>
+        <div class="card pf-charts" id="pfChartsCard">
+          <div class="pf-donut-wrap">
+            <div class="pf-donut" id="pfDonut" role="img" aria-label="Portföy dağılımı grafiği">
+              <div class="pf-donut-hole"><span>Toplam</span><strong id="pfDonutCenter">0 ₺</strong></div>
             </div>
-            <label class="toggle-label">
-              <input type="checkbox" id="pfTxBsmv" checked />
-              <span>Altın/Döviz %0,2 BSMV</span>
-            </label>
+            <div class="pf-donut-legend" id="pfDonutLegend"></div>
           </div>
-          <div id="pfEditBanner" class="pf-edit-banner hidden" role="status">
-            <span id="pfEditBannerText">Düzenleme Modu</span>
-            <button type="button" class="mini-btn" id="pfCancelEditTopBtn">Vazgeç</button>
+          <div class="pf-pnl-block">
+            <h3 class="card-title">Kâr / Zarar Dağılımı</h3>
+            <div id="pfPnlBars" class="pf-pnl-bars"></div>
           </div>
-          <form id="portfolioTxForm" class="form-grid">
-            <div class="field pf-asset-field">
-              <label for="pfAssetSearch">Varlık Ara veya Listede Olmayan Kodu Yaz (Örn: YFBL1, YLB, THYAO)</label>
-              <div class="pf-asset-search-wrap">
-                <input
-                  type="search"
-                  id="pfAssetSearch"
-                  class="input-control pf-asset-search-input"
-                  placeholder="Kod veya ad ara — listede yoksa direkt kodunu yazıp ekle..."
-                  autocomplete="off"
-                  spellcheck="false"
-                  aria-label="Portföye eklenecek varlığı ara veya özel kod yaz"
-                />
-                <button type="button" class="bist-search-clear hidden" id="pfAssetSearchClear" aria-label="Aramayı temizle">✕</button>
-                <div class="bist-search-dropdown hidden" id="pfAssetSuggest" role="listbox" aria-label="Varlık arama sonuçları"></div>
+        </div>
+
+        <details class="card pf-add-card" id="pfAddCard">
+          <summary class="btn btn-primary pf-add-summary" id="pfOpenAddBtn">+ Varlık Ekle</summary>
+          <div class="pf-add-body">
+            <div class="pf-quick-types" id="pfQuickTypes" role="group" aria-label="Varlık türü seç">
+              <button type="button" class="chip" data-pf-quick="EURTRY">€ Euro</button>
+              <button type="button" class="chip" data-pf-quick="USDTRY">$ Dolar</button>
+              <button type="button" class="chip" data-pf-quick="GRAM24">Gram Altın</button>
+              <button type="button" class="chip" data-pf-quick-search="bist">Hisse</button>
+              <button type="button" class="chip" data-pf-quick-search="fund">Fon</button>
+            </div>
+            <span class="inst-code" id="pfDatePriceHint">Varlığı seç, adedi yaz — alış fiyatı otomatik dolar, istersen değiştir.</span>
+            <div id="pfEditBanner" class="pf-edit-banner hidden" role="status">
+              <span id="pfEditBannerText">Düzenleme Modu</span>
+              <button type="button" class="mini-btn" id="pfCancelEditTopBtn">Vazgeç</button>
+            </div>
+            <form id="portfolioTxForm" class="form-grid">
+              <div class="field pf-asset-field">
+                <label for="pfAssetSearch">Varlık (hisse, fon, altın, döviz — kod veya ad)</label>
+                <div class="pf-asset-search-wrap">
+                  <input type="search" id="pfAssetSearch" class="input-control pf-asset-search-input" placeholder="Örn: EUR, THYAO, YFBL1, gram altın" autocomplete="off" spellcheck="false" aria-label="Portföye eklenecek varlığı ara veya özel kod yaz" />
+                  <button type="button" class="bist-search-clear hidden" id="pfAssetSearchClear" aria-label="Aramayı temizle">✕</button>
+                  <div class="bist-search-dropdown hidden" id="pfAssetSuggest" role="listbox" aria-label="Varlık arama sonuçları"></div>
+                </div>
               </div>
-              <select class="select-control" id="pfAsset" required aria-label="Kayıtlı varlık listesi"></select>
-            </div>
-            <div class="field">
-              <label for="pfSide">İşlem Türü</label>
-              <select class="select-control" id="pfSide">
-                <option value="buy">Alış (+)</option>
-                <option value="sell">Satış (-)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="pfQty">Miktar (Adet / Pay / Gr / Lot)</label>
-              <input type="text" inputmode="decimal" class="input-control mono" id="pfQty" placeholder="Örn: 112934 veya 5" autocomplete="off" required />
-            </div>
-            <div class="field">
-              <label for="pfDate">Alış / Satış Tarihi</label>
-              <input type="date" class="input-control" id="pfDate" required />
-            </div>
-            <div class="field">
-              <label for="pfUnitPrice">Tarihteki Birim Fiyat (₺)</label>
-              <input type="text" inputmode="decimal" class="input-control mono" id="pfUnitPrice" placeholder="Örn: 2,0247" autocomplete="off" required />
-            </div>
-            <div id="pfTxPreview" class="pf-tx-preview hidden" aria-live="polite"></div>
-            <div class="field field-submit" style="display: flex; gap: 6px; flex-wrap: wrap">
-              <button type="button" class="btn" id="pfFetchDatePriceBtn" title="Seçili tarihteki piyasa fiyatını otomatik getir">Tarihteki Fiyatı Getir</button>
-              <button type="submit" class="btn btn-primary" id="pfSubmitBtn">Sepete Ekle</button>
-              <button type="button" class="btn hidden" id="pfCancelEditBtn">İptal</button>
-            </div>
-          </form>
-        </div>
+              <div class="field">
+                <label for="pfQty">Adet</label>
+                <input type="text" inputmode="decimal" class="input-control mono" id="pfQty" placeholder="Örn: 2630" autocomplete="off" required />
+              </div>
+              <div class="field">
+                <label for="pfUnitPrice">Alış Fiyatı (₺)</label>
+                <input type="text" inputmode="decimal" class="input-control mono" id="pfUnitPrice" placeholder="Otomatik dolar" autocomplete="off" required />
+              </div>
+              <div class="field">
+                <label for="pfDate">Tarih</label>
+                <input type="date" class="input-control" id="pfDate" required />
+              </div>
+              <div id="pfTxPreview" class="pf-tx-preview hidden" aria-live="polite"></div>
+              <details class="pf-more-opts">
+                <summary>Daha fazla seçenek</summary>
+                <div class="pf-more-grid">
+                  <div class="field">
+                    <label for="pfAsset">Kayıtlı varlık listesi</label>
+                    <select class="select-control" id="pfAsset" required aria-label="Kayıtlı varlık listesi"></select>
+                  </div>
+                  <div class="field">
+                    <label for="pfSide">İşlem Türü</label>
+                    <select class="select-control" id="pfSide">
+                      <option value="buy">Alış (+)</option>
+                      <option value="sell">Satış (-)</option>
+                    </select>
+                  </div>
+                  <label class="toggle-label">
+                    <input type="checkbox" id="pfTxBsmv" checked />
+                    <span>Altın/Döviz %0,2 BSMV</span>
+                  </label>
+                  <button type="button" class="btn" id="pfFetchDatePriceBtn" title="Seçili tarihteki piyasa fiyatını otomatik getir">Tarihteki Fiyatı Getir</button>
+                </div>
+              </details>
+              <div class="field field-submit" style="display: flex; gap: 6px; flex-wrap: wrap">
+                <button type="submit" class="btn btn-primary" id="pfSubmitBtn">Portföye Ekle</button>
+                <button type="button" class="btn hidden" id="pfCancelEditBtn">İptal</button>
+              </div>
+            </form>
+          </div>
+        </details>
 
-        <!-- Holdings & Allocation -->
         <div class="card" style="margin-bottom: 16px">
           <div class="card-header">
-            <h3 class="card-title">Sepetimdeki Varlıklar & Aldığımdan Bu Yana Kâr/Zarar</h3>
-            <div class="chip-group" id="pfValuationModeGroup">
-              <button class="chip active" data-val-mode="buy" aria-pressed="true">Bozdurma (Alış)</button>
-              <button class="chip" data-val-mode="sell" aria-pressed="false">Satış Kuru</button>
-            </div>
+            <h3 class="card-title">Varlıklarım</h3>
           </div>
-          <div class="alloc-bar" id="pfAllocBar"></div>
-          <div class="alloc-legend" id="pfAllocLegend"></div>
           <div class="table-wrap" style="margin-top: 12px">
             <table class="data-table">
               <thead>
@@ -697,7 +650,65 @@
           </div>
         </div>
 
-        <!-- Transaction History -->
+        <details class="card pf-advanced" id="pfAdvanced">
+          <summary>Gelişmiş araçlar ve detaylar</summary>
+          <div class="pf-adv-body">
+            <div class="pf-adv-tools">
+            <div class="chip-group" id="pfCurrencyGroup" aria-label="Portföy gösterim birimi">
+              <button type="button" class="chip active" data-pf-cur="TRY" aria-pressed="true">₺ TL</button>
+              <button type="button" class="chip" data-pf-cur="USD" aria-pressed="false">$ Dolar</button>
+              <button type="button" class="chip" data-pf-cur="GOLD" aria-pressed="false">gr Altın</button>
+            </div>
+              <div class="chip-group" id="pfValuationModeGroup">
+                <button class="chip active" data-val-mode="buy" aria-pressed="true">Bozdurma (Alış)</button>
+                <button class="chip" data-val-mode="sell" aria-pressed="false">Satış Kuru</button>
+              </div>
+            <button class="btn btn-primary" id="pfRunAiXrayBtn">Ali Cahit Portföy Röntgeni (YZ)</button>
+              <button class="btn" id="loadSamplePortfolioBtn">Örnek Sepet</button>
+              <div class="chip-group" id="pfSampleTierGroup" aria-label="Örnek sepet tutarı seçimi">
+                <button type="button" class="chip" data-sample-tier="1000">1.000 ₺</button>
+                <button type="button" class="chip" data-sample-tier="100000">100.000 ₺</button>
+                <button type="button" class="chip" data-sample-tier="5000000">5.000.000 ₺</button>
+              </div>
+            <button class="btn" id="exportPortfolioCsvBtn">CSV</button>
+            <button class="btn" id="pfBackupJsonBtn" title="Portföy ve alarmları JSON olarak yedekle">Yedek Al</button>
+            <button class="btn" id="pfRestoreJsonBtn" title="JSON yedeğini geri yükle">Yedek Yükle</button>
+            <input type="file" id="pfRestoreJsonInput" accept="application/json,.json" style="display: none" />
+            </div>
+            <div class="kpi-grid" style="margin-bottom:12px">
+          <div class="kpi-card">
+            <div class="kpi-label">Realize Kâr / Günlük Etki</div>
+            <div class="kpi-value" id="pfRealizedPnl">0,00 ₺</div>
+            <div class="kpi-sub" id="pfDayChange">Günlük etki: 0,00 ₺</div>
+          </div>
+            </div>
+        <!-- Portfolio Goal Progress Card -->
+        <div class="card pf-goal-card" id="pfGoalCard" style="margin-bottom: 14px">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px">
+            <div>
+              <span class="exec-kicker">KİŞİSEL YATIRIM HEDEFİ</span>
+              <strong id="pfGoalLabel" class="mono" style="font-size: 0.92rem">Hedef: 500.000 ₺ • %0 tamamlandı</strong>
+            </div>
+            <button type="button" class="mini-btn" id="pfEditGoalBtn">Hedefi Düzenle</button>
+          </div>
+          <div class="exec-score-track"><div class="exec-score-fill" id="pfGoalFill" style="width: 0%"></div></div>
+        </div>
+        <div class="pf-health-strip" id="pfHealthStrip" aria-label="Portföy sağlık özeti">
+          <div class="pf-health-pill" id="pfHealthDiversification">
+            <span class="pf-health-kicker">Çeşitlendirme</span>
+            <strong class="mono">0 / 4 Varlık Sınıfı</strong>
+          </div>
+          <div class="pf-health-pill" id="pfHealthLiquidity">
+            <span class="pf-health-kicker">T+0 Likit Oran</span>
+            <strong class="mono">%0,0</strong>
+          </div>
+          <div class="pf-health-pill" id="pfHealthConcentration">
+            <span class="pf-health-kicker">Yoğunlaşma Riski</span>
+            <strong class="mono">Henüz Veri Yok</strong>
+          </div>
+        </div>
+        <div id="pfAiXrayBox" style="margin-bottom: 16px; display: none"></div>
+        <div id="pfHighlights" class="pf-highlights-grid" style="margin-bottom: 16px; display: none"></div>
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">İşlem Geçmişi</h3>
@@ -720,6 +731,8 @@
             </table>
           </div>
         </div>
+          </div>
+        </details>
       </section>
 
       <!-- ===================== 4. BANKA MAKASLARI ===================== -->

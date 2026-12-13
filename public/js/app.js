@@ -832,7 +832,7 @@ function createMarketRow(q) {
   pfBtn.className = 'mini-btn';
   pfBtn.dataset.act = 'portfolio';
   pfBtn.dataset.sym = q.id;
-  pfBtn.title = 'Sepete Ekle';
+  pfBtn.title = 'Portföye Ekle';
   pfBtn.textContent = '+Sepet';
   const alertBtn = document.createElement('button');
   alertBtn.className = 'mini-btn';
@@ -1193,7 +1193,25 @@ function upsertCustomPortfolioAsset(rawCode, { category = 'fund', name = '', liv
   return code;
 }
 
+function pickPortfolioAsset(code) {
+  populatePortfolioAssetSelect();
+  const allMap = getAllPortfolioQuotesMap();
+  if ($('pfAsset')) $('pfAsset').value = code;
+  if ($('pfAssetSearch')) $('pfAssetSearch').value = allMap[code]?.name || code;
+  $('pfAssetSuggest')?.classList.add('hidden');
+  $('pfAssetSearchClear')?.classList.remove('hidden');
+  const todayIso = new Date().toISOString().slice(0, 10);
+  if ($('pfDate')?.value && $('pfDate').value < todayIso) fetchPortfolioPriceOnDate();
+  else syncPortfolioDefaultPrice();
+  updatePortfolioTxPreview();
+}
+
 async function selectOrAddCustomPortfolioAsset(rawCode, category = 'fund') {
+  const aliasId = resolveAssetAlias(rawCode);
+  if (aliasId && getAllPortfolioQuotesMap()[aliasId]) {
+    pickPortfolioAsset(aliasId);
+    return aliasId;
+  }
   const code = upsertCustomPortfolioAsset(rawCode, { category });
   if (!code) {
     showToast('Lütfen en az 2 karakterli geçerli bir varlık/fon kodu yazın.', 'down');
@@ -1242,7 +1260,7 @@ async function selectOrAddCustomPortfolioAsset(rawCode, category = 'fund') {
   }
 
   if (hintEl) {
-    hintEl.textContent = `${code} özel varlık olarak eklendi — alış birim fiyatını yazıp Sepete Ekle'ye basabilirsin.`;
+    hintEl.textContent = `${code} özel varlık olarak eklendi — alış birim fiyatını yazıp Portföye Ekle'ye basabilirsin.`;
   }
   if ($('pfUnitPrice')) $('pfUnitPrice').focus();
   showToast(`${code} özel varlık olarak listeye eklendi. Miktar ve fiyat girerek sepete ekleyebilirsin.`, 'up');
@@ -1265,7 +1283,8 @@ function renderPortfolioAssetSuggest(rawQuery) {
   const codeCandidate = normalizeCustomCode(qRaw);
   const allMap = getAllPortfolioQuotesMap();
   const matches = [];
-  let hasExactCode = false;
+  const aliasId = resolveAssetAlias(qRaw);
+  let hasExactCode = Boolean(aliasId && allMap[aliasId]);
 
   for (const item of Object.values(allMap)) {
     const idNorm = normalizeTr(item.id);
@@ -1273,9 +1292,10 @@ function renderPortfolioAssetSuggest(rawQuery) {
     if (item.id.toUpperCase() === codeCandidate) hasExactCode = true;
     const isExact = idNorm === qNorm;
     const isPrefix = idNorm.startsWith(qNorm) || nameNorm.startsWith(qNorm);
-    const isMatch = isExact || isPrefix || idNorm.includes(qNorm) || nameNorm.includes(qNorm);
+    const isAlias = Boolean(aliasId && item.id === aliasId);
+    const isMatch = isAlias || isExact || isPrefix || idNorm.includes(qNorm) || nameNorm.includes(qNorm);
     if (!isMatch) continue;
-    const score = isExact ? 100 : idNorm.startsWith(qNorm) ? 80 : isPrefix ? 60 : 40;
+    const score = isAlias ? 110 : isExact ? 100 : idNorm.startsWith(qNorm) ? 80 : isPrefix ? 60 : 40;
     const catLabel =
       item.category === 'fund'
         ? 'TEFAS Fon'
@@ -1504,7 +1524,7 @@ function cancelEditPortfolioTx() {
   state.pfEditingTxId = null;
   $('pfEditBanner')?.classList.add('hidden');
   $('pfCancelEditBtn')?.classList.add('hidden');
-  if ($('pfSubmitBtn')) $('pfSubmitBtn').textContent = 'Sepete Ekle';
+  if ($('pfSubmitBtn')) $('pfSubmitBtn').textContent = 'Portföye Ekle';
   if ($('pfQty')) $('pfQty').value = '';
   updatePortfolioTxPreview();
 }
@@ -1512,6 +1532,7 @@ function cancelEditPortfolioTx() {
 function startEditPortfolioTx(txId) {
   const tx = state.portfolioTx.find((t) => t.id === txId);
   if (!tx) return;
+  openPfAddCard();
   state.pfEditingTxId = tx.id;
   populatePortfolioAssetSelect();
   const allMap = getAllPortfolioQuotesMap();
@@ -1539,10 +1560,12 @@ function startEditPortfolioTx(txId) {
   if ($('pfSubmitBtn')) $('pfSubmitBtn').textContent = 'İşlemi Güncelle';
   updatePortfolioTxPreview();
   $('portfolioTxForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  openPfAddCard();
   $('pfQty')?.focus();
 }
 
 function prefillAddMoreForAsset(assetCode) {
+  openPfAddCard();
   cancelEditPortfolioTx();
   populatePortfolioAssetSelect();
   const allMap = getAllPortfolioQuotesMap();
@@ -1556,6 +1579,7 @@ function prefillAddMoreForAsset(assetCode) {
   syncPortfolioDefaultPrice();
   updatePortfolioTxPreview();
   $('portfolioTxForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  openPfAddCard();
   $('pfQty')?.focus();
   showToast(`${getAssetLabel(assetCode)} seçildi — yeni alım/satım miktarını girebilirsin.`, 'up');
 }
@@ -1662,6 +1686,104 @@ function formatPortfolioUnit(tryValue, signed = false) {
   return `${prefix}${formatTRY(val, 2)}`;
 }
 
+const PF_CAT_LABELS = { gold: 'Altın', fx: 'Döviz', bist: 'Hisse', fund: 'Fon' };
+const PF_ASSET_ALIASES = {
+  EUR: 'EURTRY',
+  EURO: 'EURTRY',
+  AVRO: 'EURTRY',
+  EURTL: 'EURTRY',
+  USD: 'USDTRY',
+  DOLAR: 'USDTRY',
+  USDTL: 'USDTRY',
+  GRAM: 'GRAM24',
+  ALTIN: 'GRAM24',
+  GRAMALTIN: 'GRAM24'
+};
+
+function resolveAssetAlias(raw) {
+  const key = String(raw || '')
+    .toUpperCase()
+    .replace(/İ/g, 'I')
+    .replace(/[^A-Z0-9]/g, '');
+  return PF_ASSET_ALIASES[key] || null;
+}
+
+function migratePortfolioAliases() {
+  let changed = false;
+  for (const tx of state.portfolioTx) {
+    const target = PF_ASSET_ALIASES[String(tx.asset || '').toUpperCase()];
+    if (target) {
+      tx.asset = target;
+      changed = true;
+    }
+  }
+  if (changed) {
+    state.customAssets = (state.customAssets || []).filter((c) => !PF_ASSET_ALIASES[normalizeCustomCode(c?.code)]);
+    saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
+    saveJson(STORAGE_KEYS.customAssets, state.customAssets);
+  }
+}
+
+function openPfAddCard() {
+  const card = $('pfAddCard');
+  if (card && !card.open) card.open = true;
+}
+
+function renderPortfolioCharts(holdings, summary, masked) {
+  const MASK = '•••• ₺';
+  const donut = $('pfDonut');
+  const legend = $('pfDonutLegend');
+  const bars = $('pfPnlBars');
+  const center = $('pfDonutCenter');
+  if (center) center.textContent = masked ? MASK : formatTRY(summary.totalValue, 0);
+  if (!donut || !legend || !bars) return;
+
+  if (!holdings.length) {
+    donut.style.background = 'conic-gradient(rgba(148,163,184,0.25) 0 100%)';
+    legend.innerHTML = '<span class="inst-code">Henüz varlık yok — "+ Varlık Ekle" ile başla.</span>';
+    bars.innerHTML = '<div class="inst-code">Kâr/zarar, varlık ekleyince burada görünür.</div>';
+    return;
+  }
+
+  const byCat = new Map();
+  for (const h of holdings) {
+    const key = PF_CAT_LABELS[h.category] ? h.category : 'other';
+    byCat.set(key, (byCat.get(key) || 0) + h.currentValue);
+  }
+  const cats = [...byCat.entries()].sort((a, b) => b[1] - a[1]);
+  let acc = 0;
+  const stops = [];
+  legend.innerHTML = cats
+    .map(([cat, val], i) => {
+      const pct = summary.totalValue > 0 ? (val / summary.totalValue) * 100 : 0;
+      const color = ALLOC_COLORS[i % ALLOC_COLORS.length];
+      stops.push(`${color} ${acc.toFixed(2)}% ${(acc + pct).toFixed(2)}%`);
+      acc += pct;
+      return `<div class="pf-legend-row"><i class="legend-dot" style="background:${color}"></i><span>${
+        PF_CAT_LABELS[cat] || 'Diğer'
+      }</span><strong class="mono">%${formatNumber(pct, 1)}</strong><em class="mono">${
+        masked ? MASK : formatTRY(val, 0)
+      }</em></div>`;
+    })
+    .join('');
+  donut.style.background = `conic-gradient(${stops.join(', ')})`;
+
+  const maxAbs = Math.max(...holdings.map((h) => Math.abs(h.unrealizedPnl)), 1);
+  bars.innerHTML = [...holdings]
+    .sort((a, b) => b.unrealizedPnl - a.unrealizedPnl)
+    .map((h) => {
+      const up = h.unrealizedPnl >= 0;
+      const w = Math.max(3, (Math.abs(h.unrealizedPnl) / maxAbs) * 100);
+      return `<div class="pf-pnl-row">
+        <div class="pf-pnl-top"><span>${escapeHtml(h.shortName || h.name)}</span><strong class="mono ${up ? 'change-up' : 'change-down'}">${
+          masked ? MASK : `${up ? '+' : ''}${formatTRY(h.unrealizedPnl, 0)}`
+        } (${escapeHtml(formatPct(h.unrealizedPnlPct))})</strong></div>
+        <div class="pf-pnl-track"><i class="${up ? 'up' : 'down'}" style="width:${w.toFixed(1)}%"></i></div>
+      </div>`;
+    })
+    .join('');
+}
+
 function renderPortfolioLots(h, priceDec, masked) {
   const lots = state.portfolioTx
     .filter((t) => t.asset === h.asset)
@@ -1687,6 +1809,10 @@ function renderPortfolioLots(h, priceDec, masked) {
 }
 
 function renderPortfolio() {
+  if (!state._aliasMigrated) {
+    state._aliasMigrated = true;
+    migratePortfolioAliases();
+  }
   const allMap = getAllPortfolioQuotesMap();
   const { holdings, summary } = calculatePortfolio(
     state.portfolioTx,
@@ -1814,30 +1940,7 @@ function renderPortfolio() {
     }
   }
 
-  // Allocation bar
-  const allocBar = $('pfAllocBar');
-  const allocLegend = $('pfAllocLegend');
-  if (holdings.length === 0) {
-    allocBar.innerHTML = '';
-    allocLegend.innerHTML = '';
-  } else {
-    allocBar.innerHTML = holdings
-      .map(
-        (h, i) =>
-          `<div class="alloc-seg" style="width:${h.weightPct.toFixed(2)}%;background:${
-            ALLOC_COLORS[i % ALLOC_COLORS.length]
-          }" title="${h.shortName}: %${formatNumber(h.weightPct, 1)}"></div>`
-      )
-      .join('');
-    allocLegend.innerHTML = holdings
-      .map(
-        (h, i) =>
-          `<span><i class="legend-dot" style="background:${ALLOC_COLORS[i % ALLOC_COLORS.length]}"></i>${
-            h.shortName
-          } %${formatNumber(h.weightPct, 1)}</span>`
-      )
-      .join('');
-  }
+  renderPortfolioCharts(holdings, summary, masked);
 
   // Holdings table (4 crisp columns on mobile, 6 on >=640px)
   const hBody = $('pfHoldingsTbody');
@@ -2382,7 +2485,7 @@ async function loadBistChart() {
         <div class="bist-scorecard-actions">
           <span class="tag ${f.score >= 4.5 ? 'up' : 'gold'} mono">Temel Skor: ${formatNumber(f.score, 1)} / 5</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="mini-btn" id="bistAddToPortfolioBtn" data-bist-add="${escapeHtml(item.id)}">+ Sepete Ekle</button>
+            <button type="button" class="mini-btn" id="bistAddToPortfolioBtn" data-bist-add="${escapeHtml(item.id)}">+ Portföye Ekle</button>
             <button type="button" class="mini-btn" id="bistAskAdvisorBtn" data-bist-ask="${escapeHtml(item.id)}">Ali Cahit'e Sor →</button>
           </div>
         </div>
@@ -2393,6 +2496,7 @@ async function loadBistChart() {
           populatePortfolioAssetSelect();
           if ($('pfAsset')) $('pfAsset').value = item.id;
           syncPortfolioDefaultPrice();
+          openPfAddCard();
           $('pfQty')?.focus();
         }, 80);
       });
@@ -2750,6 +2854,7 @@ function bindInteractions() {
           populatePortfolioAssetSelect();
           if ($('pfAsset')) $('pfAsset').value = sym;
           syncPortfolioDefaultPrice();
+          openPfAddCard();
           $('pfQty')?.focus();
         }, 80);
       } else if (btn.dataset.act === 'alert') {
@@ -3001,6 +3106,7 @@ function bindInteractions() {
       populatePortfolioAssetSelect();
       if ($('pfAsset')) $('pfAsset').value = sym;
       syncPortfolioDefaultPrice();
+      openPfAddCard();
       $('pfQty')?.focus();
     }, 80);
   });
@@ -3139,6 +3245,7 @@ function bindInteractions() {
         populatePortfolioAssetSelect();
         if ($('pfAsset')) $('pfAsset').value = code;
         syncPortfolioDefaultPrice();
+        openPfAddCard();
         $('pfQty')?.focus();
       }, 80);
     }
@@ -3342,6 +3449,22 @@ function bindInteractions() {
       }
     });
   }
+  $('pfQuickTypes')?.addEventListener('click', (e) => {
+    const fixed = e.target.closest('[data-pf-quick]');
+    if (fixed) {
+      pickPortfolioAsset(fixed.dataset.pfQuick);
+      openPfAddCard();
+      $('pfQty')?.focus();
+      return;
+    }
+    const srch = e.target.closest('[data-pf-quick-search]');
+    if (srch && pfSearchInput) {
+      pfSearchInput.value = '';
+      pfSearchInput.placeholder =
+        srch.dataset.pfQuickSearch === 'bist' ? 'Hisse kodu yaz (Örn: THYAO, ASELS)' : 'Fon kodu yaz (Örn: YFBL1, TCD)';
+      pfSearchInput.focus();
+    }
+  });
   $('pfAssetSearchClear')?.addEventListener('click', () => {
     if (pfSearchInput) pfSearchInput.value = '';
     pfSuggestDd?.classList.add('hidden');
@@ -5103,7 +5226,7 @@ async function openBistDetailDrawer(symbol) {
 
       <!-- Sticky Executive Action Bar -->
       <div class="exec-action-bar">
-        <button type="button" class="btn btn-primary" id="bistDrawerAddPfBtn">+ Sepete Ekle</button>
+        <button type="button" class="btn btn-primary" id="bistDrawerAddPfBtn">+ Portföye Ekle</button>
         <button type="button" class="btn" id="bistDrawerAskAiBtn">Ali Cahit YZ →</button>
         <button type="button" class="btn" id="bistDrawerChartBtn">Grafik ↓</button>
       </div>
@@ -5131,6 +5254,7 @@ async function openBistDetailDrawer(symbol) {
         populatePortfolioAssetSelect();
         if ($('pfAsset')) $('pfAsset').value = symbol;
         syncPortfolioDefaultPrice();
+        openPfAddCard();
         $('pfQty')?.focus();
       }, 80);
     });
@@ -5218,7 +5342,7 @@ function renderFundsTable() {
           <p class="inst-code" style="margin:8px 0 10px">${escapeHtml(f.note || '')}</p>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button type="button" class="mini-btn" data-select-fund="${escapeHtml(f.code)}">Hesaplayıcıya Seç</button>
-            <button type="button" class="mini-btn" data-fund-to-pf="${escapeHtml(f.code)}">+ Sepete Ekle</button>
+            <button type="button" class="mini-btn" data-fund-to-pf="${escapeHtml(f.code)}">+ Portföye Ekle</button>
             <button type="button" class="mini-btn" data-fav-fund="${escapeHtml(f.code)}">${
         state.favorites.includes(f.code) ? '★ Favori' : '☆ Favori'
       }</button>
