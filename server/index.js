@@ -73,6 +73,14 @@ export function createAppServer({ startFeeds = true } = {}) {
   });
 
   // Health check endpoint for Render & Docker
+  // Public (non-secret) cloud-account config: Supabase URL + anon key (protected by Row Level Security)
+  app.get('/api/config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const supabaseUrl = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+    const supabaseAnonKey = String(process.env.SUPABASE_ANON_KEY || '');
+    res.json(supabaseUrl && supabaseAnonKey ? { supabaseUrl, supabaseAnonKey } : { supabaseUrl: null, supabaseAnonKey: null });
+  });
+
   app.get('/healthz', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({

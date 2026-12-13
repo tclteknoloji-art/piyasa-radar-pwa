@@ -900,3 +900,111 @@ test('TEFAS lookup resolves YFBL1/YLB at official price and calculatePortfolio v
 });
 
 
+
+test('Cloud account sync: sign in, push/pull portfolio, multi-device LWW and union merge', async () => {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+  const db = new Map();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+    if (u.includes('/auth/v1/token?grant_type=password')) {
+      const body = JSON.parse(init.body);
+      if (body.password !== 'secret1') return json({ msg: 'Invalid login credentials' }, 400);
+      return json({ access_token: 'tok', refresh_token: 'ref', expires_in: 3600, user: { id: 'u1', email: body.email } });
+    }
+    if (u.includes('/rest/v1/portfolios')) {
+      assert.equal(init.headers.Authorization, 'Bearer tok');
+      if ((init.method || 'GET') === 'POST') {
+        const row = JSON.parse(init.body);
+        db.set(row.user_id, row);
+        return new Response(null, { status: 201 });
+      }
+      const row = db.get('u1');
+      return json(row ? [{ data: row.data, updated_at: row.updated_at }] : []);
+    }
+    return realFetch(url, init);
+  };
+  try {
+    const cloud = await import('../public/js/cloud.js?t=' + Date.now());
+    cloud.setCloudConfig({ supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon' });
+    assert.equal(cloud.isCloudConfigured(), true);
+    await assert.rejects(() => cloud.signIn('a@b.com', 'wrong'), /Invalid login/);
+    assert.equal(cloud.translateAuthError('Invalid login credentials'), 'E-posta veya şifre hatalı.');
+    await cloud.signIn('a@b.com', 'secret1');
+    assert.equal(cloud.getCloudUser().email, 'a@b.com');
+
+    assert.equal(await cloud.pullCloudDoc(), null);
+    const doc = { portfolio: [{ id: 't1', asset: 'EURTRY', side: 'buy', qty: 2630, unitPrice: 50, date: '2026-12-01' }], customAssets: [], goal: 500000 };
+    await cloud.pushCloudDoc(doc);
+    const pulled = await cloud.pullCloudDoc();
+    assert.equal(pulled.data.portfolio[0].qty, 2630);
+
+    const merged = cloud.mergeDocs(
+      { portfolio: [{ id: 't2', asset: 'GRAM24', qty: 5 }, { id: 't1', asset: 'EURTRY', qty: 1 }], customAssets: [{ code: 'X1' }] },
+      pulled.data
+    );
+    assert.deepEqual(merged.portfolio.map((t) => t.id).sort(), ['t1', 't2']);
+    assert.equal(merged.portfolio.find((t) => t.id === 't1').qty, 2630);
+    assert.equal(merged.customAssets.length, 1);
+
+    cloud.signOut();
+    assert.equal(cloud.getCloudUser(), null);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.localStorage;
+  }
+});
+
+test('/api/config exposes only public Supabase settings (null when not configured)', async () => {
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_ANON_KEY;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_ANON_KEY;
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((r) => server.listen(0, r));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    let cfg = await (await fetch(`${base}/api/config`)).json();
+    assert.equal(cfg.supabaseUrl, null);
+    process.env.SUPABASE_URL = 'https://abc.supabase.co/';
+    process.env.SUPABASE_ANON_KEY = 'anon-key';
+    cfg = await (await fetch(`${base}/api/config`)).json();
+    assert.equal(cfg.supabaseUrl, 'https://abc.supabase.co');
+    assert.equal(cfg.supabaseAnonKey, 'anon-key');
+  } finally {
+    server.close();
+    if (prevUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.SUPABASE_ANON_KEY; else process.env.SUPABASE_ANON_KEY = prevKey;
+  }
+});
+
+test('Portfolio add-more lots: weighted average cost, unrealized & realized P/L stay exact (EUR, USD, gold)', () => {
+  const quotes = {
+    EURTRY: { id: 'EURTRY', currency: 'TRY', category: 'fx', buy: 54, sell: 54.5, unit: 'EUR' },
+    USDTRY: { id: 'USDTRY', currency: 'TRY', category: 'fx', buy: 50, sell: 50.4, unit: 'USD' },
+    GRAM24: { id: 'GRAM24', currency: 'TRY', category: 'gold', buy: 6000, sell: 6100, unit: 'gr' }
+  };
+  const tx = [
+    { id: '1', asset: 'EURTRY', side: 'buy', qty: 1000, unitPrice: 50, date: '2026-10-01' },
+    { id: '2', asset: 'EURTRY', side: 'buy', qty: 500, unitPrice: 52, date: '2026-11-01' },
+    { id: '3', asset: 'USDTRY', side: 'buy', qty: 100, unitPrice: 48, date: '2026-10-01' },
+    { id: '4', asset: 'GRAM24', side: 'buy', qty: 10, unitPrice: 5800, date: '2026-10-01' },
+    { id: '5', asset: 'GRAM24', side: 'sell', qty: 4, unitPrice: 6000, date: '2026-12-01' }
+  ];
+  const { holdings, summary } = calculatePortfolio(tx, quotes, 'buy');
+  const eur = holdings.find((h) => h.asset === 'EURTRY');
+  assert.equal(eur.qty, 1500);
+  assert.ok(Math.abs(eur.avgCost - 50.6667) < 0.001);
+  assert.equal(eur.currentValue, 1500 * 54);
+  assert.ok(Math.abs(eur.unrealizedPnl - (81000 - 76000)) < 1e-6);
+  const gold = holdings.find((h) => h.asset === 'GRAM24');
+  assert.equal(gold.qty, 6);
+  assert.ok(Math.abs(summary.totalRealizedPnl - 4 * (6000 - 5800)) < 1e-6);
+  assert.ok(Math.abs(summary.totalUnrealizedPnl - holdings.reduce((a, h) => a + h.unrealizedPnl, 0)) < 1e-6);
+});

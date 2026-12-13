@@ -1,5 +1,19 @@
 import { RadarChart } from './chart.js';
 import {
+  getCloudUser,
+  getSyncMeta,
+  isCloudConfigured,
+  mergeDocs,
+  pullCloudDoc,
+  pushCloudDoc,
+  setCloudConfig,
+  setSyncMeta,
+  signIn,
+  signOut,
+  signUp,
+  translateAuthError
+} from './cloud.js';
+import {
   BSMV_RATE,
   calculatePortfolio,
   computeSpreadCostTry,
@@ -27,6 +41,11 @@ const STORAGE_KEYS = {
   privacyMask: 'pr_privacy_mask_v1',
   customAssets: 'pr_custom_assets_v1'
 };
+
+let cloudApplying = false;
+let cloudPushTimer = null;
+let cloudBusy = false;
+let cloudStatus = 'local';
 
 const VALID_VIEWS = new Set(['markets', 'advisor', 'funds', 'converter', 'portfolio', 'banks', 'bist', 'alerts', 'vip']);
 const ALLOC_COLORS = ['#d4af37', '#16c784', '#3b82f6', '#f59e0b', '#ec4899', '#14b8a6', '#94a3b8'];
@@ -161,6 +180,9 @@ function saveJson(key, val) {
     localStorage.setItem(key, JSON.stringify(val));
   } catch {
     // ignore quota errors
+  }
+  if (!cloudApplying && (key === STORAGE_KEYS.portfolio || key === STORAGE_KEYS.customAssets || key === STORAGE_KEYS.portfolioGoal)) {
+    scheduleCloudPush();
   }
 }
 
@@ -1941,6 +1963,7 @@ function renderPortfolio() {
   }
 
   renderPortfolioCharts(holdings, summary, masked);
+  renderHomePortfolioStrip(summary, holdings.length, masked);
 
   // Holdings table (4 crisp columns on mobile, 6 on >=640px)
   const hBody = $('pfHoldingsTbody');
@@ -6003,6 +6026,229 @@ function importPortfolioBackupJson(file) {
   reader.readAsText(file);
 }
 
+// ===================== Hesap & Bulut Senkronu =====================
+function buildLocalDoc() {
+  return {
+    portfolio: state.portfolioTx,
+    customAssets: state.customAssets,
+    goal: state.pfGoalTry
+  };
+}
+
+function setCloudStatus(status, detail = '') {
+  cloudStatus = status;
+  const user = getCloudUser();
+  const btn = $('pfAccountBtn');
+  const line = $('pfSyncStatus');
+  if (btn) btn.textContent = user ? `☁ ${user.email.split('@')[0]}` : '☁ Giriş yap';
+  if (line) {
+    line.textContent = !user
+      ? isCloudConfigured()
+        ? 'Veriler şu an sadece bu cihazda. Giriş yapınca telefon ve bilgisayardan aynı portföye erişirsin.'
+        : 'Veriler bu cihazda saklanıyor. Hesap ile çoklu cihaz senkronu kurulum sonrası açılacak.'
+      : status === 'syncing'
+        ? 'Senkronlanıyor...'
+        : status === 'error'
+          ? `Senkron hatası: ${detail || 'bağlantı yok'} — tekrar denenecek (veriler bu cihazda güvende).`
+          : `✓ Her cihazdan erişilebilir • ${user.email}${detail ? ` • ${detail}` : ''}`;
+    line.classList.toggle('pf-sync-error', status === 'error');
+  }
+  renderAccountDialog();
+}
+
+function applyCloudDoc(doc) {
+  cloudApplying = true;
+  try {
+    state.portfolioTx = Array.isArray(doc.portfolio) ? doc.portfolio : [];
+    state.customAssets = Array.isArray(doc.customAssets) ? doc.customAssets : [];
+    if (Number.isFinite(Number(doc.goal)) && Number(doc.goal) > 0) state.pfGoalTry = Number(doc.goal);
+    saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
+    saveJson(STORAGE_KEYS.customAssets, state.customAssets);
+    saveJson(STORAGE_KEYS.portfolioGoal, state.pfGoalTry);
+  } finally {
+    cloudApplying = false;
+  }
+  state.pfEditingTxId = null;
+  state.pfExpandedAsset = null;
+  populatePortfolioAssetSelect();
+  renderPortfolio();
+}
+
+function scheduleCloudPush() {
+  if (!getCloudUser() || !isCloudConfigured()) return;
+  setSyncMeta({ ...getSyncMeta(), dirty: true });
+  clearTimeout(cloudPushTimer);
+  cloudPushTimer = setTimeout(pushLocalToCloud, 1200);
+}
+
+async function pushLocalToCloud() {
+  if (!getCloudUser() || cloudBusy) return;
+  cloudBusy = true;
+  setCloudStatus('syncing');
+  try {
+    const t = await pushCloudDoc(buildLocalDoc());
+    setSyncMeta({ lastSync: t, dirty: false });
+    setCloudStatus('synced', 'az önce kaydedildi');
+  } catch (err) {
+    setCloudStatus('error', err.message);
+  } finally {
+    cloudBusy = false;
+  }
+}
+
+async function reconcileWithCloud({ initial = false } = {}) {
+  if (!getCloudUser() || !isCloudConfigured() || cloudBusy) return;
+  cloudBusy = true;
+  setCloudStatus('syncing');
+  try {
+    const cloud = await pullCloudDoc();
+    const meta = getSyncMeta();
+    const local = buildLocalDoc();
+    const localHas = local.portfolio.length > 0 || local.customAssets.length > 0;
+    const cloudHas = Boolean(cloud && ((cloud.data.portfolio || []).length || (cloud.data.customAssets || []).length));
+    let note = '';
+    if (!cloud || (!cloudHas && localHas)) {
+      const t = await pushCloudDoc(local);
+      setSyncMeta({ lastSync: t, dirty: false });
+      note = localHas ? 'cihazdaki portföy hesaba aktarıldı' : '';
+    } else if (initial && !meta.lastSync) {
+      if (!localHas) {
+        applyCloudDoc(cloud.data);
+        setSyncMeta({ lastSync: cloud.updatedAt, dirty: false });
+        note = 'portföyün yüklendi';
+      } else {
+        const merged = mergeDocs(local, cloud.data);
+        applyCloudDoc(merged);
+        const t = await pushCloudDoc(merged);
+        setSyncMeta({ lastSync: t, dirty: false });
+        note = 'cihaz ve hesap verileri birleştirildi';
+      }
+    } else if (meta.dirty) {
+      const t = await pushCloudDoc(local);
+      setSyncMeta({ lastSync: t, dirty: false });
+    } else if (Date.parse(cloud.updatedAt) > Date.parse(meta.lastSync || 0)) {
+      applyCloudDoc(cloud.data);
+      setSyncMeta({ lastSync: cloud.updatedAt, dirty: false });
+      note = 'güncel portföy yüklendi';
+    }
+    setCloudStatus('synced', note);
+  } catch (err) {
+    setCloudStatus('error', err.message);
+  } finally {
+    cloudBusy = false;
+  }
+}
+
+function renderAccountDialog() {
+  const user = getCloudUser();
+  const info = $('accountInfo');
+  if (!info) return;
+  $('accountAuthBox')?.classList.toggle('hidden', Boolean(user) || !isCloudConfigured());
+  $('accountUserBox')?.classList.toggle('hidden', !user);
+  info.textContent = !isCloudConfigured()
+    ? 'Hesap sistemi kurulum sonrası aktif olacak. O zamana kadar portföyün bu cihazda saklanır.'
+    : user
+      ? `${user.email} ile giriş yaptın. Portföyün telefon ve bilgisayarda aynı.`
+      : 'E-posta ve şifreyle giriş yap. Portföyün hesabına kaydolur, telefon ve bilgisayardan aynı veriye ulaşırsın.';
+}
+
+function setAccountMsg(text, tone = '') {
+  const el = $('accountMsg');
+  if (!el) return;
+  el.textContent = text;
+  el.className = `inst-code ${tone === 'error' ? 'pf-sync-error' : ''}`;
+}
+
+function bindAccount() {
+  const dlg = $('accountDialog');
+  $('pfHomeStrip')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    switchView('portfolio');
+  });
+  $('pfAccountBtn')?.addEventListener('click', () => {
+    renderAccountDialog();
+    setAccountMsg('');
+    if (dlg && typeof dlg.showModal === 'function' && !dlg.open) dlg.showModal();
+  });
+  $('accountCloseBtn')?.addEventListener('click', () => dlg?.close());
+  const doAuth = async (mode) => {
+    const email = String($('accountEmail')?.value || '').trim();
+    const password = String($('accountPassword')?.value || '');
+    if (!email || password.length < 6) {
+      setAccountMsg('E-posta yaz ve en az 6 karakterlik şifre gir.', 'error');
+      return;
+    }
+    setAccountMsg('Bekle...');
+    try {
+      if (mode === 'up') {
+        const r = await signUp(email, password);
+        if (r.needsConfirm) {
+          setAccountMsg('Kayıt tamam! E-postana gelen bağlantıya tıkla, sonra giriş yap.');
+          return;
+        }
+      } else {
+        await signIn(email, password);
+      }
+      if ($('accountPassword')) $('accountPassword').value = '';
+      setAccountMsg('Giriş başarılı.');
+      setCloudStatus('syncing');
+      await reconcileWithCloud({ initial: true });
+      dlg?.close();
+    } catch (err) {
+      setAccountMsg(translateAuthError(err.message), 'error');
+    }
+  };
+  $('accountSignInBtn')?.addEventListener('click', () => doAuth('in'));
+  $('accountSignUpBtn')?.addEventListener('click', () => doAuth('up'));
+  $('accountSyncBtn')?.addEventListener('click', async () => {
+    await pushLocalToCloud();
+    await reconcileWithCloud();
+    setAccountMsg(cloudStatus === 'error' ? 'Senkron başarısız oldu.' : 'Senkron tamam.', cloudStatus === 'error' ? 'error' : '');
+  });
+  $('accountSignOutBtn')?.addEventListener('click', () => {
+    signOut();
+    setCloudStatus('local');
+    dlg?.close();
+    showToast('Çıkış yapıldı. Veriler bu cihazda duruyor.');
+  });
+}
+
+async function initCloudAccount() {
+  bindAccount();
+  try {
+    const res = await fetch('/api/config', { cache: 'no-store' });
+    if (res.ok) setCloudConfig(await res.json());
+  } catch {
+    /* offline: stay local */
+  }
+  setCloudStatus('local');
+  if (getCloudUser() && isCloudConfigured()) {
+    await reconcileWithCloud({ initial: !getSyncMeta().lastSync });
+    setInterval(() => reconcileWithCloud(), 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reconcileWithCloud();
+    });
+  }
+}
+
+function renderHomePortfolioStrip(summary, count, masked) {
+  const val = $('pfHomeValue');
+  const pnl = $('pfHomePnl');
+  if (!val || !pnl) return;
+  if (!count) {
+    val.textContent = 'Varlık ekle';
+    pnl.textContent = 'Kâr/zararını burada gör →';
+    pnl.className = 'mono pf-home-pnl';
+    return;
+  }
+  const up = summary.totalUnrealizedPnl >= 0;
+  val.textContent = masked ? '•••• ₺' : formatTRY(summary.totalValue, 0);
+  pnl.textContent = masked
+    ? '••••'
+    : `${up ? '▲ +' : '▼ '}${formatTRY(summary.totalUnrealizedPnl, 0)} (${formatPct(summary.totalUnrealizedPnlPct)})`;
+  pnl.className = `mono pf-home-pnl ${up ? 'change-up' : 'change-down'}`;
+}
+
 function boot() {
   initTheme();
   applyUiDensity(state.uiDensity, { persist: false });
@@ -6037,6 +6283,8 @@ function boot() {
   }, 350);
 
   registerAutoUpdatingServiceWorker();
+  renderPortfolio();
+  initCloudAccount();
 }
 
 boot();

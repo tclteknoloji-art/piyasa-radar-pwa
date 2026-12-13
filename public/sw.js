@@ -11,6 +11,7 @@ const PRECACHE_ASSETS = [
   '/js/app.js',
   '/js/chart.js',
   '/js/formatters.js',
+  '/js/cloud.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/favicon-32.png'
