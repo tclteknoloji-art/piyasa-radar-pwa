@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Piyasa Radar — Canlı Altın, Döviz & BIST",
-  "short_name": "Piyasa Radar",
+  "name": "Cevahir Piyasa Radar — Canlı Altın, Döviz & BIST",
+  "short_name": "Cevahir Piyasa",
   "description": "Türkiye pazarı için canlı serbest piyasa altın ve döviz WebSocket, USD/EUR, %0,2 BSMV çevirici, ağırlıklı ortalama portföy, banka makasları, BIST ve fiyat alarmları.",
   "lang": "tr",
   "dir": "ltr",
