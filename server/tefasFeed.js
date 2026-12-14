@@ -4,8 +4,9 @@
  * with 2026 Turkish stopaj tax (%17,5 PPF/Borçlanma/Altın, %0 Hisse Yoğun) and valör rules.
  */
 
-const TEFAS_CACHE_TTL_MS = 30 * 60 * 1000; // 30 min
+const TEFAS_CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours (~6 refreshes/day; TEFAS publishes 1 official price/business day)
 const TEFAS_API_URL = 'https://www.tefas.gov.tr/api/DB/BindHistoryInfo';
+const TEFAS_MIRROR_BASE = 'https://fon.org.tr/fon';
 
 export const TEFAS_STOPAJ_RATES = {
   ppf: 17.5,
@@ -18,8 +19,8 @@ export const TEFAS_STOPAJ_RATES = {
 // SPK 17.09.2026 (2026/60-61) liquidated/closed funds — excluded from active catalog & recommendations
 export const LIQUIDATED_FUNDS = new Set(['PRY', 'PNU', 'PKM', 'PPT', 'PSE']);
 
-// 100% Verified December 11–14, 2026 active Turkish TEFAS fund catalog
-// Official unit prices, founders, names, 1M/3M/1Y returns, valör & 2026 stopaj rules
+// Verified active Turkish TEFAS fund catalog (offline fallback synced to 14 Dec 2026 official prices)
+// Live server automatically refreshes every 4 hours from tefas.gov.tr or secondary live TEFAS mirror
 export const SEED_TEFAS_FUNDS = [
   {
     code: 'HVT',
@@ -29,9 +30,9 @@ export const SEED_TEFAS_FUNDS = [
     categoryLabel: 'Para Piyasası',
     unitPrice: 5.323800,
     priceDate: '2026-12-14',
-    return1m: 3.05,
-    return3m: 9.60,
-    return1y: 50.50,
+    return1m: 3.16,
+    return3m: 9.59,
+    return1y: 50.47,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -41,73 +42,16 @@ export const SEED_TEFAS_FUNDS = [
     note: 'T+0 aynı gün nakit • Yüksek günlük bileşik getiri (1/7 risk)'
   },
   {
-    code: 'EIL',
-    name: 'Astra Portföy Para Piyasası (TL) Fonu',
-    founder: 'Astra Portföy',
-    category: 'ppf',
-    categoryLabel: 'Para Piyasası',
-    unitPrice: 5.904759,
-    priceDate: '2026-12-14',
-    return1m: 2.92,
-    return3m: 9.30,
-    return1y: 46.40,
-    buyValor: 0,
-    sellValor: 0,
-    cutoffTime: '13:30',
-    stopajPct: 17.5,
-    risk: 2,
-    isKatilim: false,
-    note: 'T+0 aynı gün nakit • Kısa vadeli repo & özel sektör tahvili ağırlıklı'
-  },
-  {
-    code: 'GTL',
-    name: 'Garanti Portföy Birinci Para Piyasası (TL) Fonu',
-    founder: 'Garanti Portföy',
-    category: 'ppf',
-    categoryLabel: 'Para Piyasası',
-    unitPrice: 0.149723,
-    priceDate: '2026-12-11',
-    return1m: 2.91,
-    return3m: 8.95,
-    return1y: 44.40,
-    buyValor: 0,
-    sellValor: 0,
-    cutoffTime: '13:30',
-    stopajPct: 17.5,
-    risk: 1,
-    isKatilim: false,
-    note: 'Garanti BBVA & TEFAS • Türkiye\'nin en büyük PPF\'lerinden, T+0 aynı gün'
-  },
-  {
-    code: 'ZBJ',
-    name: 'Ziraat Portföy Başak Para Piyasası (TL) Fonu',
-    founder: 'Ziraat Portföy',
-    category: 'ppf',
-    categoryLabel: 'Para Piyasası',
-    unitPrice: 5.776841,
-    priceDate: '2026-12-11',
-    return1m: 2.89,
-    return3m: 9.15,
-    return1y: 45.83,
-    buyValor: 0,
-    sellValor: 0,
-    cutoffTime: '13:30',
-    stopajPct: 17.5,
-    risk: 1,
-    isKatilim: false,
-    note: 'Ziraat Bankası & TEFAS • Kamu bankası güvencesi, T+0 aynı gün nakit'
-  },
-  {
     code: 'BGP',
     name: 'Ak Portföy Üçüncü Para Piyasası (TL) Fonu',
     founder: 'Ak Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 7.294286,
-    priceDate: '2026-12-11',
-    return1m: 2.89,
-    return3m: 9.20,
-    return1y: 45.48,
+    unitPrice: 7.316499,
+    priceDate: '2026-12-14',
+    return1m: 3.00,
+    return3m: 9.21,
+    return1y: 45.75,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -124,9 +68,9 @@ export const SEED_TEFAS_FUNDS = [
     categoryLabel: 'Para Piyasası',
     unitPrice: 3.847978,
     priceDate: '2026-12-14',
-    return1m: 2.85,
-    return3m: 9.00,
-    return1y: 44.80,
+    return1m: 3.00,
+    return3m: 7.68,
+    return1y: 39.35,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -141,11 +85,11 @@ export const SEED_TEFAS_FUNDS = [
     founder: 'Fiba Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 0.414207,
-    priceDate: '2026-12-11',
-    return1m: 2.84,
-    return3m: 9.05,
-    return1y: 45.00,
+    unitPrice: 0.415440,
+    priceDate: '2026-12-14',
+    return1m: 2.96,
+    return3m: 9.08,
+    return1y: 45.22,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -160,11 +104,11 @@ export const SEED_TEFAS_FUNDS = [
     founder: 'Ak Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 15.037944,
-    priceDate: '2026-12-11',
-    return1m: 2.84,
-    return3m: 8.91,
-    return1y: 44.40,
+    unitPrice: 15.082686,
+    priceDate: '2026-12-14',
+    return1m: 2.93,
+    return3m: 8.98,
+    return1y: 44.68,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -174,16 +118,54 @@ export const SEED_TEFAS_FUNDS = [
     note: 'Akbank & TEFAS üzerinden T+0 aynı gün nakit'
   },
   {
+    code: 'ZBJ',
+    name: 'Ziraat Portföy Başak Para Piyasası (TL) Fonu',
+    founder: 'Ziraat Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 5.794100,
+    priceDate: '2026-12-14',
+    return1m: 2.92,
+    return3m: 9.17,
+    return1y: 46.11,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: false,
+    note: 'Ziraat Bankası & TEFAS • Kamu bankası güvencesi, T+0 aynı gün nakit'
+  },
+  {
+    code: 'GTL',
+    name: 'Garanti Portföy Birinci Para Piyasası (TL) Fonu',
+    founder: 'Garanti Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 0.150304,
+    priceDate: '2026-12-14',
+    return1m: 2.91,
+    return3m: 8.95,
+    return1y: 44.37,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: false,
+    note: 'Garanti BBVA & TEFAS • Türkiye\'nin en büyük PPF\'lerinden, T+0 aynı gün'
+  },
+  {
     code: 'YLB',
     name: 'Yapı Kredi Portföy Para Piyasası Fonu (YFBL1 / YLB)',
     founder: 'Yapı Kredi Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 2.024708,
-    priceDate: '2026-12-11',
-    return1m: 2.80,
-    return3m: 8.97,
-    return1y: 44.45,
+    unitPrice: 2.030641,
+    priceDate: '2026-12-14',
+    return1m: 2.90,
+    return3m: 8.96,
+    return1y: 44.71,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -199,11 +181,11 @@ export const SEED_TEFAS_FUNDS = [
     founder: 'Yapı Kredi Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 2.024708,
-    priceDate: '2026-12-11',
-    return1m: 2.80,
-    return3m: 8.97,
-    return1y: 44.45,
+    unitPrice: 2.030641,
+    priceDate: '2026-12-14',
+    return1m: 2.90,
+    return3m: 8.96,
+    return1y: 44.71,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -213,35 +195,16 @@ export const SEED_TEFAS_FUNDS = [
     note: 'Yapı Kredi banka kodu YFBL1 (TEFAS: YLB) • 7/24 T+0 aynı gün nakit'
   },
   {
-    code: 'YVD',
-    name: 'Yapı Kredi Portföy İkinci Para Piyasası (TL) Fonu (YFBL7 / YVD)',
-    founder: 'Yapı Kredi Portföy',
-    category: 'ppf',
-    categoryLabel: 'Para Piyasası',
-    unitPrice: 4.910099,
-    priceDate: '2026-12-11',
-    return1m: 2.80,
-    return3m: 8.95,
-    return1y: 44.50,
-    buyValor: 0,
-    sellValor: 0,
-    cutoffTime: '13:30',
-    stopajPct: 17.5,
-    risk: 1,
-    isKatilim: false,
-    note: 'Yapı Kredi Portföy (YFBL7 / YVD) • T+0 aynı gün nakit'
-  },
-  {
     code: 'TI1',
     name: 'İş Portföy Para Piyasası (TL) Fonu',
     founder: 'İş Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 1855.138502,
-    priceDate: '2026-12-11',
-    return1m: 2.75,
-    return3m: 8.93,
-    return1y: 44.43,
+    unitPrice: 1860.521139,
+    priceDate: '2026-12-14',
+    return1m: 2.85,
+    return3m: 8.92,
+    return1y: 44.69,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -256,11 +219,11 @@ export const SEED_TEFAS_FUNDS = [
     founder: 'Yapı Kredi Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 2.544222,
-    priceDate: '2026-12-11',
-    return1m: 2.74,
+    unitPrice: 2.551909,
+    priceDate: '2026-12-14',
+    return1m: 2.84,
     return3m: 9.04,
-    return1y: 44.45,
+    return1y: 44.72,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -270,16 +233,35 @@ export const SEED_TEFAS_FUNDS = [
     note: 'Yapı Kredi Portföy (YFPPI / PPI) • T+0 aynı gün nakit'
   },
   {
+    code: 'YVD',
+    name: 'Yapı Kredi Portföy İkinci Para Piyasası (TL) Fonu (YFBL7 / YVD)',
+    founder: 'Yapı Kredi Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 4.924448,
+    priceDate: '2026-12-14',
+    return1m: 2.83,
+    return3m: 8.87,
+    return1y: 43.90,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: false,
+    note: 'Yapı Kredi Portföy (YFBL7 / YVD) • T+0 aynı gün nakit'
+  },
+  {
     code: 'DLY',
     name: 'Deniz Portföy Para Piyasası (TL) Fonu',
     founder: 'Deniz Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 6.754693,
-    priceDate: '2026-12-11',
-    return1m: 2.72,
-    return3m: 8.85,
-    return1y: 44.32,
+    unitPrice: 6.774468,
+    priceDate: '2026-12-14',
+    return1m: 2.82,
+    return3m: 8.86,
+    return1y: 44.58,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -294,11 +276,11 @@ export const SEED_TEFAS_FUNDS = [
     founder: 'Nurol Portföy',
     category: 'ppf',
     categoryLabel: 'Para Piyasası',
-    unitPrice: 6.425050,
-    priceDate: '2026-12-11',
-    return1m: 2.55,
-    return3m: 8.88,
-    return1y: 45.85,
+    unitPrice: 6.444955,
+    priceDate: '2026-12-14',
+    return1m: 2.81,
+    return3m: 8.89,
+    return1y: 46.14,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -308,23 +290,23 @@ export const SEED_TEFAS_FUNDS = [
     note: 'T+0 aynı gün nakde dönüş • 1 yıllık yüksek kümülatif getiri'
   },
   {
-    code: 'KLU',
-    name: 'Kuveyt Türk Portföy Para Piyasası Katılım (TL) Fonu',
-    founder: 'Kuveyt Türk Portföy',
-    category: 'katilim_ppf',
-    categoryLabel: 'Katılım PPF',
-    unitPrice: 5.386516,
-    priceDate: '2026-12-11',
-    return1m: 2.86,
-    return3m: 9.00,
-    return1y: 43.65,
+    code: 'EIL',
+    name: 'Astra Portföy Para Piyasası (TL) Fonu',
+    founder: 'Astra Portföy',
+    category: 'ppf',
+    categoryLabel: 'Para Piyasası',
+    unitPrice: 5.904759,
+    priceDate: '2026-12-14',
+    return1m: 2.72,
+    return3m: 9.02,
+    return1y: 46.64,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
     stopajPct: 17.5,
-    risk: 1,
-    isKatilim: true,
-    note: 'Faizsiz (Katılım esaslı) • T+0 aynı gün nakit'
+    risk: 2,
+    isKatilim: false,
+    note: 'T+0 aynı gün nakit • Kısa vadeli repo & özel sektör tahvili ağırlıklı'
   },
   {
     code: 'PPG',
@@ -334,9 +316,9 @@ export const SEED_TEFAS_FUNDS = [
     categoryLabel: 'Katılım PPF',
     unitPrice: 1.624408,
     priceDate: '2026-12-14',
-    return1m: 2.82,
-    return3m: 8.90,
-    return1y: 43.40,
+    return1m: 3.05,
+    return3m: 9.09,
+    return1y: 44.41,
     buyValor: 0,
     sellValor: 0,
     cutoffTime: '13:30',
@@ -346,16 +328,35 @@ export const SEED_TEFAS_FUNDS = [
     note: 'Katılım esaslı kira sertifikası ağırlıklı • T+0 aynı gün'
   },
   {
+    code: 'KLU',
+    name: 'Kuveyt Türk Portföy Para Piyasası Katılım (TL) Fonu',
+    founder: 'Kuveyt Türk Portföy',
+    category: 'katilim_ppf',
+    categoryLabel: 'Katılım PPF',
+    unitPrice: 5.402090,
+    priceDate: '2026-12-14',
+    return1m: 2.97,
+    return3m: 9.00,
+    return1y: 43.92,
+    buyValor: 0,
+    sellValor: 0,
+    cutoffTime: '13:30',
+    stopajPct: 17.5,
+    risk: 1,
+    isKatilim: true,
+    note: 'Faizsiz (Katılım esaslı) • T+0 aynı gün nakit'
+  },
+  {
     code: 'YKT',
     name: 'Yapı Kredi Portföy Altın Fonu',
     founder: 'Yapı Kredi Portföy',
     category: 'altin',
     categoryLabel: 'Altın Fonu',
-    unitPrice: 0.811344,
-    priceDate: '2026-12-11',
-    return1m: -4.80,
-    return3m: 6.20,
-    return1y: 6.10,
+    unitPrice: 0.798103,
+    priceDate: '2026-12-14',
+    return1m: -4.04,
+    return3m: -9.75,
+    return1y: 3.64,
     buyValor: 1,
     sellValor: 1,
     cutoffTime: '13:30',
@@ -370,11 +371,11 @@ export const SEED_TEFAS_FUNDS = [
     founder: 'Garanti Portföy',
     category: 'altin',
     categoryLabel: 'Altın Fonu',
-    unitPrice: 1.470000,
-    priceDate: '2026-12-11',
-    return1m: -5.78,
-    return3m: 5.90,
-    return1y: 6.00,
+    unitPrice: 1.447021,
+    priceDate: '2026-12-14',
+    return1m: -4.11,
+    return3m: -9.59,
+    return1y: 3.11,
     buyValor: 1,
     sellValor: 1,
     cutoffTime: '13:30',
@@ -389,11 +390,11 @@ export const SEED_TEFAS_FUNDS = [
     founder: 'İstanbul Portföy',
     category: 'hisse',
     categoryLabel: 'Hisse Yoğun (%0 Stopaj)',
-    unitPrice: 28.320000,
-    priceDate: '2026-12-11',
-    return1m: -7.77,
-    return3m: -4.20,
-    return1y: 3.21,
+    unitPrice: 28.195906,
+    priceDate: '2026-12-14',
+    return1m: -8.98,
+    return3m: -17.43,
+    return1y: 2.68,
     buyValor: 1,
     sellValor: 2,
     cutoffTime: '13:30',
@@ -561,6 +562,109 @@ export class TefasFeed {
     this.cacheTs = 0;
     this.liveMap = null;
     this.lookupCache = new Map();
+    this.inFlightRefresh = null;
+    this.refreshTimer = null;
+  }
+
+  start() {
+    if (this.refreshTimer) return;
+    // Warm TEFAS prices in background on server boot (non-blocking)
+    this.getFunds({ allowNetwork: true }).catch(() => {});
+    // TEFAS publishes 1 official price per business day; 4h interval (~6x/day) stays fresh without spamming
+    this.refreshTimer = setInterval(() => {
+      this.cacheTs = 0;
+      this.getFunds({ allowNetwork: true }).catch(() => {});
+    }, TEFAS_CACHE_TTL_MS);
+    if (typeof this.refreshTimer.unref === 'function') this.refreshTimer.unref();
+  }
+
+  stop() {
+    if (this.refreshTimer) {
+      clearInterval(this.refreshTimer);
+      this.refreshTimer = null;
+    }
+  }
+
+  async fetchMirrorFund(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!code || LIQUIDATED_FUNDS.has(code)) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetch(`${TEFAS_MIRROR_BASE}/${encodeURIComponent(code)}`, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'tr-TR,tr;q=0.9'
+        }
+      });
+      if (!res.ok) return null;
+      const html = await res.text();
+      const u = html.replace(/\\"/g, '"');
+      const priceMatch =
+        u.match(new RegExp(`"code":"${code}"[^\\}]{0,140}"dailyPrice":([0-9.]+)`)) ||
+        u.match(/"dailyPrice":([0-9.]+)/);
+      const price = priceMatch ? Number(priceMatch[1]) : NaN;
+      if (!Number.isFinite(price) || price <= 0) return null;
+
+      let meta = null;
+      const metaMatch = u.match(new RegExp(`\\{"code":"${code}","management_company_id"[^\\}]+\\}`));
+      if (metaMatch) {
+        try {
+          meta = JSON.parse(metaMatch[0]);
+        } catch {
+          meta = null;
+        }
+      }
+      if (meta?.stale === true) return null;
+
+      const return1m = Number.isFinite(Number(meta?.return_1m)) ? Number(Number(meta.return_1m).toFixed(2)) : null;
+      const return3m = Number.isFinite(Number(meta?.return_3m)) ? Number(Number(meta.return_3m).toFixed(2)) : null;
+      const return1y = Number.isFinite(Number(meta?.one_year_return_try))
+        ? Number(Number(meta.one_year_return_try).toFixed(2))
+        : null;
+      const stopajPct = Number.isFinite(Number(meta?.stopaj))
+        ? Number((Number(meta.stopaj) * 100).toFixed(1))
+        : null;
+      const risk = Number.isFinite(Number(meta?.risk_value)) ? Number(meta.risk_value) : null;
+      const priceDate =
+        typeof meta?.last_seen === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(meta.last_seen)
+          ? meta.last_seen
+          : new Date().toISOString().slice(0, 10);
+
+      return {
+        code,
+        unitPrice: Number(price.toFixed(6)),
+        priceDate,
+        return1m,
+        return3m,
+        return1y,
+        stopajPct,
+        risk,
+        founder: meta?.derived_founder_name || null,
+        name: meta?.title || null,
+        categoryName: meta?.category_name || ''
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async tryFetchMirrorBatch(codes) {
+    const unique = [...new Set(codes.filter((c) => c && !LIQUIDATED_FUNDS.has(c)))];
+    if (!unique.length) return null;
+    const out = new Map();
+    const concurrency = 6;
+    for (let i = 0; i < unique.length; i += concurrency) {
+      const slice = unique.slice(i, i + concurrency);
+      const results = await Promise.all(slice.map((c) => this.fetchMirrorFund(c)));
+      for (const item of results) {
+        if (item && item.unitPrice > 0) out.set(item.code, item);
+      }
+    }
+    return out.size >= 3 ? out : null;
   }
 
   async tryFetchTefasLive(fonkod = '') {
@@ -578,7 +682,7 @@ export class TefasFeed {
     });
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
+    const timer = setTimeout(() => controller.abort(), 3000);
     try {
       const res = await fetch(TEFAS_API_URL, {
         method: 'POST',
@@ -749,11 +853,11 @@ export class TefasFeed {
       return cached.fund;
     }
 
-    // 4. Query tefas.gov.tr live for this specific code
+    // 4. Query tefas.gov.tr live first, then fallback to live TEFAS mirror for any unlisted code
     if (!allowNetwork) return null;
+    let resolved = null;
     const liveSingle = await this.tryFetchTefasLive(tefasCode);
     const live = liveSingle?.get(tefasCode);
-    let resolved = null;
     if (live && live.last.price > 0) {
       const calc1m =
         live.first.price > 0 && live.last.ts > live.first.ts
@@ -781,6 +885,36 @@ export class TefasFeed {
         },
         { isLive: true, priceDate: new Date(live.last.ts).toISOString().slice(0, 10) }
       );
+    } else {
+      const mirrored = await this.fetchMirrorFund(tefasCode);
+      if (mirrored && mirrored.unitPrice > 0) {
+        const label = `${mirrored.name || ''} ${mirrored.categoryName || ''}`;
+        const isHisse = /hisse/i.test(label);
+        const isAltin = /altın|altin|kıymetli maden/i.test(label);
+        const isKatilim = /katılım|katilim/i.test(label);
+        const cat = isHisse ? 'hisse' : isAltin ? 'altin' : isKatilim ? 'katilim_ppf' : 'ppf';
+        resolved = enrichFund(
+          {
+            code: tefasCode,
+            name: mirrored.name || `${tefasCode} Yatırım Fonu`,
+            founder: mirrored.founder || 'TEFAS',
+            category: cat,
+            categoryLabel: mirrored.categoryName || (isHisse ? 'Hisse Fonu' : 'TEFAS Fonu'),
+            unitPrice: mirrored.unitPrice,
+            return1m: mirrored.return1m ?? 2.8,
+            return3m: mirrored.return3m ?? 8.9,
+            return1y: mirrored.return1y ?? 44.0,
+            buyValor: isHisse || isAltin ? 1 : 0,
+            sellValor: isHisse ? 2 : isAltin ? 1 : 0,
+            cutoffTime: '13:30',
+            stopajPct: mirrored.stopajPct ?? (isHisse ? 0 : 17.5),
+            risk: mirrored.risk ?? (isHisse || isAltin ? 6 : 1),
+            isKatilim,
+            note: 'TEFAS günlük canlı veriden getirildi'
+          },
+          { isLive: true, priceDate: mirrored.priceDate }
+        );
+      }
     }
 
     if (this.lookupCache.size >= 100) {
@@ -791,40 +925,80 @@ export class TefasFeed {
     return resolved;
   }
 
+  async refreshCatalog({ allowNetwork = true } = {}) {
+    const now = Date.now();
+    const activeSeeds = SEED_TEFAS_FUNDS.filter((seed) => !LIQUIDATED_FUNDS.has(seed.code));
+    let liveMap = null;
+    let mirrorMap = null;
+
+    if (allowNetwork) {
+      liveMap = await this.tryFetchTefasLive();
+      if (liveMap) {
+        this.liveMap = liveMap;
+      } else {
+        const uniqueCodes = activeSeeds.map((s) => s.tefasCode || s.code);
+        mirrorMap = await this.tryFetchMirrorBatch(uniqueCodes);
+      }
+    }
+
+    const funds = activeSeeds.map((seed) => {
+      const lookupCode = seed.tefasCode || seed.code;
+      const live = liveMap?.get(seed.code) || liveMap?.get(lookupCode);
+      if (live && live.last.price > 0) {
+        const calc1m =
+          live.first.price > 0 && live.last.ts > live.first.ts
+            ? Number((((live.last.price - live.first.price) / live.first.price) * 100).toFixed(2))
+            : seed.return1m;
+        return enrichFund(
+          { ...seed, unitPrice: Number(live.last.price.toFixed(6)), return1m: calc1m },
+          { isLive: true, priceDate: new Date(live.last.ts).toISOString().slice(0, 10) }
+        );
+      }
+
+      const mirrored = mirrorMap?.get(lookupCode);
+      if (mirrored && mirrored.unitPrice > 0) {
+        return enrichFund(
+          {
+            ...seed,
+            unitPrice: mirrored.unitPrice,
+            return1m: mirrored.return1m ?? seed.return1m,
+            return3m: mirrored.return3m ?? seed.return3m,
+            return1y: mirrored.return1y ?? seed.return1y
+          },
+          { isLive: true, priceDate: mirrored.priceDate }
+        );
+      }
+
+      return enrichFund(seed, { isLive: false });
+    });
+
+    const source = liveMap ? 'tefas-live' : mirrorMap ? 'tefas-daily-live' : 'tefas-catalog';
+    const sourceLabel = liveMap
+      ? 'TEFAS.gov.tr Canlı Veri'
+      : mirrorMap
+        ? 'TEFAS Günlük Canlı Veri (4 saatte bir otomatik güncellenir • tefas.gov.tr Linkli)'
+        : 'TEFAS Doğrulanmış Katalog (14 Aralık 2026 Fiyatları • tefas.gov.tr Linkli)';
+
+    this.cache = {
+      source,
+      sourceLabel,
+      stopajNote: '2026 Bireysel Stopaj: Para Piyasası & Borçlanma %17,5 • Hisse Yoğun %0',
+      updatedAt: now,
+      funds
+    };
+    this.cacheTs = now;
+    return this.cache;
+  }
+
   async getFunds({ allowNetwork = true, category = 'all', maxValor = null } = {}) {
     const now = Date.now();
     if (!this.cache || now - this.cacheTs >= TEFAS_CACHE_TTL_MS) {
-      let liveMap = null;
-      if (allowNetwork) {
-        liveMap = await this.tryFetchTefasLive();
-        if (liveMap) this.liveMap = liveMap;
+      if (!this.inFlightRefresh) {
+        this.inFlightRefresh = this.refreshCatalog({ allowNetwork }).finally(() => {
+          this.inFlightRefresh = null;
+        });
       }
-
-      const funds = SEED_TEFAS_FUNDS.filter((seed) => !LIQUIDATED_FUNDS.has(seed.code)).map((seed) => {
-        const live = liveMap?.get(seed.code) || (seed.tefasCode ? liveMap?.get(seed.tefasCode) : null);
-        if (live && live.last.price > 0) {
-          const calc1m =
-            live.first.price > 0 && live.last.ts > live.first.ts
-              ? Number((((live.last.price - live.first.price) / live.first.price) * 100).toFixed(2))
-              : seed.return1m;
-          return enrichFund(
-            { ...seed, unitPrice: Number(live.last.price.toFixed(6)), return1m: calc1m },
-            { isLive: true, priceDate: new Date(live.last.ts).toISOString().slice(0, 10) }
-          );
-        }
-        return enrichFund(seed, { isLive: false });
-      });
-
-      this.cache = {
-        source: liveMap ? 'tefas-live' : 'tefas-catalog',
-        sourceLabel: liveMap
-          ? 'TEFAS.gov.tr Canlı Veri'
-          : 'TEFAS Doğrulanmış Katalog (11–14 Aralık 2026 Resmi Fiyatlar • tefas.gov.tr Linkli)',
-        stopajNote: '2026 Bireysel Stopaj: Para Piyasası & Borçlanma %17,5 • Hisse Yoğun %0',
-        updatedAt: now,
-        funds
-      };
-      this.cacheTs = now;
+      await this.inFlightRefresh;
     }
 
     let filtered = this.cache.funds;

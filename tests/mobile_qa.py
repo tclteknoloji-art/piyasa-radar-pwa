@@ -1907,7 +1907,7 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         page.fill("#pfQty", "112.934")
         page.wait_for_timeout(100)
         preview_txt = page.locator("#pfTxPreview").inner_text()
-        preview_ok = ("112.934" in preview_txt) and ("228." in preview_txt or "20" in preview_txt)
+        preview_ok = ("112.934" in preview_txt) and bool(re.search(r"\d{3}\.\d{3}", preview_txt)) and ("₺" in preview_txt)
 
         # 8b. Type an unlisted custom fund code (OZELPPF9), add it, submit tx, then edit it in place via Düzenle
         page.fill("#pfAssetSearch", "OZELPPF9")

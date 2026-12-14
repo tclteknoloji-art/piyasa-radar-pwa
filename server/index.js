@@ -178,6 +178,7 @@ export function createAppServer({ startFeeds = true } = {}) {
 
   // TEFAS Yatırım Fonları Feed (T+0 / T+1 Liquid Funds & Stopaj Calculator)
   const tefasFeed = new TefasFeed();
+  if (startFeeds) tefasFeed.start();
 
   // Ali Cahit — Senior Investment Advisor (5Y data + technicals + TR & World news + TEFAS)
   const aliCahit = new AliCahitAdvisor(haremFeed, bistFeed, tefasFeed);
@@ -645,9 +646,10 @@ export function createAppServer({ startFeeds = true } = {}) {
     pendingChangedIds.clear();
     haremFeed.stop();
     bistFeed.stop();
+    tefasFeed.stop();
   });
 
-  return { app, server, wss, haremFeed, bistFeed };
+  return { app, server, wss, haremFeed, bistFeed, tefasFeed };
 }
 
 // Start server when run directly
