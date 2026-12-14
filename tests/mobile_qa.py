@@ -63,7 +63,7 @@ from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-ALL_VIEWS = ["markets", "advisor", "funds", "converter", "portfolio", "banks", "bist", "alerts", "vip"]
+ALL_VIEWS = ["markets", "advisor", "funds", "converter", "portfolio", "banks", "bist", "alerts"]
 
 IOS_UA = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) "
@@ -561,48 +561,6 @@ def run_layout_suite(
                         expected="all visible mobile input/select fontSize >= 16px",
                     )
 
-            # 4. Special VIP-active check on 320x568 narrow screen
-            if engine == "chromium" and vp.width == 320:
-                navigate_to_view(page, "vip")
-                vip_btn = page.locator("#toggleVipDemoBtn, #vipToggleBtn").first
-                if vip_btn.count() > 0:
-                    vip_btn.click()
-                    page.wait_for_timeout(150)
-                vip_metrics = audit_view_layout(page, vp)
-                vip_ok = (
-                    vip_metrics["scrollWidth"] <= vip_metrics["clientWidth"]
-                    and vip_metrics["innerWidth"] == vp.width
-                    and len(vip_metrics["overflowingEls"]) == 0
-                )
-                state.record(
-                    suite_name,
-                    "vip_active_narrow_320_fit[vip]",
-                    vip_ok,
-                    viewport="320x568",
-                    view="vip (VIP active)",
-                    selector=vip_metrics["overflowingEls"][0]["selector"] if vip_metrics["overflowingEls"] else ".topbar,.card",
-                    actual=f"sw={vip_metrics['scrollWidth']}, cw={vip_metrics['clientWidth']}, iw={vip_metrics['innerWidth']}, ov={len(vip_metrics['overflowingEls'])}",
-                    expected="sw <= cw, iw == 320, 0 overflowing elements",
-                )
-
-                # Also return to markets with VIP active and check topbar
-                navigate_to_view(page, "markets")
-                mkt_vip_metrics = audit_view_layout(page, vp)
-                mkt_vip_ok = (
-                    mkt_vip_metrics["scrollWidth"] <= mkt_vip_metrics["clientWidth"]
-                    and mkt_vip_metrics["innerWidth"] == vp.width
-                    and len(mkt_vip_metrics["overflowingEls"]) == 0
-                )
-                state.record(
-                    suite_name,
-                    "vip_active_narrow_320_fit[markets]",
-                    mkt_vip_ok,
-                    viewport="320x568",
-                    view="markets (VIP active)",
-                    selector=mkt_vip_metrics["overflowingEls"][0]["selector"] if mkt_vip_metrics["overflowingEls"] else ".topbar",
-                    actual=f"sw={mkt_vip_metrics['scrollWidth']}, cw={mkt_vip_metrics['clientWidth']}, iw={mkt_vip_metrics['innerWidth']}, ov={len(mkt_vip_metrics['overflowingEls'])}",
-                    expected="sw <= cw, iw == 320, 0 overflowing elements",
-                )
         finally:
             context.close()
 
@@ -965,7 +923,7 @@ def run_touch_targets_suite(state: QARunnerState, browser: Browser, base_url: st
         page.goto(base_url, wait_until="domcontentloaded", timeout=15000)
         wait_for_app_ready(page)
 
-        views_to_audit = ["markets", "converter", "portfolio", "banks", "bist", "alerts", "vip"]
+        views_to_audit = ["markets", "converter", "portfolio", "banks", "bist", "alerts"]
         size_violations: list[str] = []
         overlap_violations: list[str] = []
 
@@ -2015,6 +1973,37 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             selector="#pfQuickTypes, #pfDonut, #pfPnlBars",
             actual=f"price='{eur_price_txt}', row='{eur_row[:60]}', pnlRows={pnl_rows}",
             expected="Euro quick-add auto-fills live price, holding shown, donut + P/L bars rendered",
+        )
+
+        # 8e. Portfolio Growth Chart (1H/1A/1Y), Market Clock Strip, Quick Converter button, One-Tap Quick Alert
+        page.locator("#pfGrowthRangeGroup [data-pf-range='1H']").click()
+        page.wait_for_timeout(100)
+        pf_growth_has_path = page.locator("#pfGrowthSvg path").count() >= 2
+        pf_growth_txt = page.locator("#pfGrowthSummary").inner_text()
+
+        navigate_to_view(page, "markets")
+        page.wait_for_timeout(150)
+        mc_txt = page.locator("#marketClockStrip").inner_text()
+        mc_ok = ("BIST" in mc_txt) and ("TEFAS 13:30" in mc_txt) and ("Banka" in mc_txt)
+        no_vip_btn = page.locator("#headerVipBtn, #navVip").count() == 0
+        alerts_before = page.evaluate("() => JSON.parse(localStorage.getItem('pr_price_alerts_v1') || '[]').length")
+        page.locator("#quickAlertBar [data-quick-alert='-2']").click()
+        page.wait_for_timeout(150)
+        alerts_after = page.evaluate("() => JSON.parse(localStorage.getItem('pr_price_alerts_v1') || '[]').length")
+        page.locator("#headerConverterBtn").click()
+        page.wait_for_timeout(150)
+        conv_active = page.evaluate("() => document.getElementById('view-converter')?.classList.contains('active') === true")
+        navigate_to_view(page, "portfolio")
+        open_portfolio_panels(page)
+        state.record(
+            "e2e",
+            "market_clock_quick_alert_converter_and_portfolio_growth",
+            pf_growth_has_path and ("1H:" in pf_growth_txt) and mc_ok and no_vip_btn and (alerts_after == alerts_before + 1) and conv_active,
+            viewport="390x844",
+            view="markets+portfolio",
+            selector="#marketClockStrip, #quickAlertBar, #headerConverterBtn, #pfGrowthSvg",
+            actual=f"growthPath={pf_growth_has_path}, mc={mc_ok}, noVip={no_vip_btn}, alerts={alerts_before}->{alerts_after}, conv={conv_active}",
+            expected="VIP removed, live clock strip + 1-tap alert + quick converter + portfolio growth SVG all work",
         )
 
         page.locator("#pfPrivacyMaskBtn").click()

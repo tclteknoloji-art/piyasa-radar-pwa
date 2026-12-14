@@ -5005,3 +5005,85 @@ body.ui-compact .capital-planner-card .planner-tier-note {
   line-height: 1.4;
   color: var(--text-muted);
 }
+
+/* ===== Market Clock & TEFAS 13:30 Cutoff Strip ===== */
+.market-clock-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.mc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text);
+  white-space: nowrap;
+}
+.mc-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  display: inline-block;
+  flex-shrink: 0;
+}
+.mc-pill.live {
+  border-color: rgba(22, 199, 132, 0.35);
+  background: rgba(22, 199, 132, 0.09);
+}
+.mc-pill.live .mc-dot {
+  background: #16c784;
+}
+.mc-pill.warn {
+  border-color: rgba(212, 175, 55, 0.42);
+  background: rgba(212, 175, 55, 0.1);
+}
+.mc-pill.warn .mc-dot {
+  background: #d4af37;
+}
+.mc-pill.off .mc-dot {
+  background: #64748b;
+}
+
+/* ===== One-Tap Quick Alerts Row ===== */
+.quick-alert-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.quick-alert-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* ===== Portfolio Growth Line Chart Card ===== */
+.pf-growth-card {
+  margin-bottom: 14px;
+  display: grid;
+  gap: 10px;
+}
+.pf-growth-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pf-growth-svg {
+  width: 100%;
+  height: 112px;
+  display: block;
+}

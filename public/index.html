@@ -105,7 +105,6 @@
           <button class="nav-btn" data-view="banks" id="navBanks">Banka Makasları</button>
           <button class="nav-btn" data-view="bist" id="navBist">BIST</button>
           <button class="nav-btn" data-view="alerts" id="navAlerts">Alarmlar</button>
-          <button class="nav-btn" data-view="vip" id="navVip">VIP Demo</button>
         </nav>
 
         <div class="topbar-actions">
@@ -125,8 +124,8 @@
             </svg>
             <span class="badge-count hidden" id="activeAlertsBadge">0</span>
           </button>
-          <button class="icon-btn vip-btn" id="headerVipBtn" data-view="vip" title="VIP Demo Modu">
-            <span>VIP</span>
+          <button class="icon-btn" id="headerConverterBtn" data-view="converter" title="Hızlı Çevirici (TL ↔ Altın / Dolar / Euro)" aria-label="Hızlı Çevirici">
+            <span class="mono" style="font-size: 0.76rem; font-weight: 800">₺⇄$</span>
           </button>
           <button class="icon-btn" id="themeToggleBtn" title="Tema Değiştir" aria-label="Tema Değiştir">
             <span id="themeIcon">☀</span>
@@ -163,6 +162,12 @@
 
       <!-- ===================== 1. PİYASALAR (KARMA A RADAR KOKPİTİ) ===================== -->
       <section class="view-section active" id="view-markets">
+        <!-- Live Turkey Market Hours & TEFAS 13:30 Cutoff Strip -->
+        <div class="market-clock-strip" id="marketClockStrip" aria-label="Piyasa ve fon saatleri">
+          <span class="mc-pill" id="mcBist"><i class="mc-dot"></i>BIST: —</span>
+          <span class="mc-pill" id="mcTefas"><i class="mc-dot"></i>TEFAS 13:30: —</span>
+          <span class="mc-pill" id="mcBank"><i class="mc-dot"></i>Banka: —</span>
+        </div>
         <!-- Karma A: Animated Opportunity Radar + Action Keys + Gauge / Ali Cahit Live Alert -->
         <div class="karma-cockpit" id="radarHeroCockpit">
           <div class="card radar-hero-card">
@@ -464,6 +469,12 @@
               <button class="btn" id="chartToConvertBtn">Çevir</button>
               <button class="btn" id="chartToAlertBtn">Alarm</button>
             </div>
+            <div class="quick-alert-bar" id="quickAlertBar" aria-label="Tek tıkla hızlı fiyat alarmı">
+              <span class="quick-alert-label">Hızlı Alarm:</span>
+              <button type="button" class="mini-btn" data-quick-alert="-2">-%2 düşünce</button>
+              <button type="button" class="mini-btn" data-quick-alert="-1">-%1 düşünce</button>
+              <button type="button" class="mini-btn" data-quick-alert="2">+%2 çıkınca</button>
+            </div>
           </div>
         </div>
       </section>
@@ -606,6 +617,21 @@
             <h3 class="card-title">Kâr / Zarar Dağılımı</h3>
             <div id="pfPnlBars" class="pf-pnl-bars"></div>
           </div>
+        </div>
+
+        <div class="card pf-growth-card" id="pfGrowthCard">
+          <div class="pf-growth-head">
+            <div>
+              <h3 class="card-title">Portföy Büyüme Grafiği</h3>
+              <span class="inst-code mono" id="pfGrowthSummary">Varlık ekleyince büyüme eğrin burada görünür</span>
+            </div>
+            <div class="chip-group" id="pfGrowthRangeGroup" aria-label="Büyüme grafiği dönemi">
+              <button type="button" class="chip" data-pf-range="1H" aria-pressed="false">1H</button>
+              <button type="button" class="chip active" data-pf-range="1A" aria-pressed="true">1A</button>
+              <button type="button" class="chip" data-pf-range="1Y" aria-pressed="false">1Y</button>
+            </div>
+          </div>
+          <svg class="pf-growth-svg" id="pfGrowthSvg" viewBox="0 0 360 110" preserveAspectRatio="none" role="img" aria-label="Portföy zaman içinde büyüme grafiği"></svg>
         </div>
 
         <details class="card pf-add-card" id="pfAddCard">
@@ -1076,75 +1102,6 @@
               </thead>
               <tbody id="alertsTbody"></tbody>
             </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- ===================== 7. VIP DEMO ===================== -->
-      <section class="view-section" id="view-vip">
-        <div class="vip-banner">
-          <div>
-            <span class="tag gold" id="vipStatusBadge">VIP DEMO HAZIR</span>
-            <h2 class="section-title" style="margin-top: 8px">Piyasa Radar VIP Terminal Demo</h2>
-            <p class="section-subtitle">
-              Kredi kartı veya üyelik gerekmeden VIP profesyonel modülleri tek tıkla canlı verilerle deneyin.
-            </p>
-          </div>
-          <button class="btn btn-primary" id="toggleVipDemoBtn">VIP Demo Modunu Başlat</button>
-        </div>
-
-        <div class="vip-grid">
-          <!-- VIP 1: Arbitrage Scanner -->
-          <div class="card">
-            <div class="card-header">
-              <h3 class="card-title">Banka ↔ Kapalıçarşı Arbitraj Radarı</h3>
-              <span class="tag gold">VIP</span>
-            </div>
-            <div id="vipArbitrageContent"></div>
-          </div>
-
-          <!-- VIP 2: Live Technical Momentum Signals -->
-          <div class="card">
-            <div class="card-header">
-              <h3 class="card-title">
-                Anlık Momentum & Makas Sinyalleri
-                <span class="jargon-chip" role="button" tabindex="0" data-jargon="rsi" aria-label="RSI nedir?">?</span>
-              </h3>
-              <span class="tag gold">VIP</span>
-            </div>
-            <div id="vipSignalsContent"></div>
-          </div>
-
-          <!-- VIP 3: DCA / Kademeli Alım Simülatörü -->
-          <div class="card">
-            <div class="card-header">
-              <h3 class="card-title">
-                Kademeli Alım (DCA) Simülatörü
-                <span class="jargon-chip" role="button" tabindex="0" data-jargon="dca" aria-label="DCA nedir?">?</span>
-              </h3>
-              <span class="tag gold">VIP</span>
-            </div>
-            <div class="form-grid" style="margin-bottom: 12px">
-              <div class="field">
-                <label for="dcaAsset">Varlık</label>
-                <select class="select-control" id="dcaAsset">
-                  <option value="GRAM24">Gram Altın 24K</option>
-                  <option value="HAS">Has Altın</option>
-                  <option value="CEYREK">Çeyrek Altın</option>
-                  <option value="USDTRY">USD / TL</option>
-                  <option value="EURTRY">EUR / TL</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="dcaMonthly">Aylık Tutar (₺)</label>
-                <input type="number" id="dcaMonthly" class="input-control mono" value="15000" min="1" step="any" />
-              </div>
-              <div class="field">
-                <label for="dcaMonths">Süre (Ay)</label>
-                <input type="number" id="dcaMonths" class="input-control mono" value="12" min="1" max="60" />
-              </div>
-            </div>
-            <div id="vipDcaResult"></div>
           </div>
         </div>
       </section>

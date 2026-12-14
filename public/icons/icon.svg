@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b0e14" />
+      <stop offset="55%" stop-color="#131926" />
+      <stop offset="100%" stop-color="#0b0e11" />
+    </linearGradient>
+    <radialGradient id="goldGlow" cx="50%" cy="38%" r="48%">
+      <stop offset="0%" stop-color="#f6df8c" stop-opacity="0.28" />
+      <stop offset="60%" stop-color="#d4af37" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#d4af37" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="gemTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef3c7" />
+      <stop offset="100%" stop-color="#f6df8c" />
+    </linearGradient>
+    <linearGradient id="gemBot" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d4af37" />
+      <stop offset="100%" stop-color="#9a7416" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#bg)" />
+  <circle cx="256" cy="204" r="190" fill="url(#goldGlow)" />
+
+  <!-- Subtle Radar Rings -->
+  <circle cx="256" cy="196" r="136" fill="none" stroke="#d4af37" stroke-opacity="0.26" stroke-width="5" />
+  <circle cx="256" cy="196" r="88" fill="none" stroke="#d4af37" stroke-opacity="0.42" stroke-width="4.5" />
+  <circle cx="256" cy="196" r="42" fill="none" stroke="#d4af37" stroke-opacity="0.3" stroke-width="3.5" />
+
+  <!-- Crisp Market Trend Pulse -->
+  <path
+    d="M128 242 L198 176 L246 212 L348 118"
+    fill="none"
+    stroke="#f6df8c"
+    stroke-width="20"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="348" cy="118" r="20" fill="#16c784" stroke="#0b0e14" stroke-width="6" />
+
+  <!-- Faceted Cevahir Diamond Emblem + Brand Signature -->
+  <g transform="translate(256, 396)">
+    <rect x="-156" y="-36" width="312" height="72" rx="36" fill="rgba(11, 14, 20, 0.82)" stroke="rgba(212, 175, 55, 0.55)" stroke-width="3" />
+    <g transform="translate(-124, -18)">
+      <polygon points="18,0 36,13 18,36 0,13" fill="url(#gemBot)" stroke="#fef3c7" stroke-width="2.2" stroke-linejoin="round" />
+      <polygon points="18,0 36,13 0,13" fill="url(#gemTop)" />
+      <polyline points="8.5,13 18,0 27.5,13 18,36 8.5,13" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="1.6" />
+    </g>
+    <text
+      x="28"
+      y="9"
+      text-anchor="middle"
+      font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif"
+      font-size="26"
+      font-weight="700"
+      letter-spacing="4"
+      fill="#f8fafc"
+    >CEVAHİR</text>
+  </g>
+</svg>

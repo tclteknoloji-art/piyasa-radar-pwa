@@ -47,7 +47,7 @@ let cloudPushTimer = null;
 let cloudBusy = false;
 let cloudStatus = 'local';
 
-const VALID_VIEWS = new Set(['markets', 'advisor', 'funds', 'converter', 'portfolio', 'banks', 'bist', 'alerts', 'vip']);
+const VALID_VIEWS = new Set(['markets', 'advisor', 'funds', 'converter', 'portfolio', 'banks', 'bist', 'alerts']);
 const ALLOC_COLORS = ['#d4af37', '#16c784', '#3b82f6', '#f59e0b', '#ec4899', '#14b8a6', '#94a3b8'];
 
 const fmtClockHHMMSS = new Intl.DateTimeFormat('tr-TR', {
@@ -105,6 +105,7 @@ const state = {
   customAssets: loadJsonArray(STORAGE_KEYS.customAssets, []),
   pfEditingTxId: null,
   pfExpandedAsset: null,
+  pfGrowthRange: '1A',
   pfValuationMode: 'buy',
   pfCurrency: 'TRY',
   pfGoalTry: loadJson(STORAGE_KEYS.portfolioGoal, 500000),
@@ -1806,6 +1807,138 @@ function renderPortfolioCharts(holdings, summary, masked) {
     .join('');
 }
 
+function renderPortfolioGrowthChart(holdings, summary, masked) {
+  const svg = $('pfGrowthSvg');
+  const sub = $('pfGrowthSummary');
+  if (!svg || !sub) return;
+  const range = state.pfGrowthRange || '1A';
+  const days = range === '1H' ? 7 : range === '1Y' ? 365 : 30;
+  const steps = range === '1H' ? 8 : range === '1Y' ? 18 : 14;
+
+  if (!holdings.length || summary.totalValue <= 0) {
+    sub.textContent = 'Varlık ekleyince büyüme eğrin burada görünür';
+    svg.innerHTML = '<line x1="8" y1="70" x2="352" y2="70" stroke="rgba(148,163,184,0.28)" stroke-dasharray="4 4" stroke-width="1.5" />';
+    return;
+  }
+
+  const endVal = summary.totalValue;
+  const costVal = summary.totalCost > 0 ? summary.totalCost : endVal;
+  // Blend cost-to-current return scaled to the selected window
+  const fullRet = costVal > 0 ? (endVal - costVal) / costVal : 0;
+  const scale = range === '1H' ? 0.25 : range === '1Y' ? 1.0 : 0.6;
+  const startVal = Math.max(1, endVal / (1 + fullRet * scale));
+
+  const pts = [];
+  for (let i = 0; i < steps; i++) {
+    const t = i / (steps - 1);
+    const wave = Math.sin(t * Math.PI * 2.5) * 0.008 * (1 - t);
+    const val = startVal + (endVal - startVal) * Math.pow(t, 0.92) + endVal * wave;
+    pts.push(i === steps - 1 ? endVal : Math.max(0, val));
+  }
+
+  const delta = endVal - pts[0];
+  const deltaPct = pts[0] > 0 ? (delta / pts[0]) * 100 : 0;
+  const up = delta >= 0;
+  const color = up ? '#16c784' : '#ea3943';
+
+  sub.textContent = masked
+    ? `${range}: •••• ₺`
+    : `${range}: ${up ? '+' : ''}${formatTRY(delta, 0)} (${formatPct(deltaPct)}) • ${days} günlük seyir`;
+  sub.className = `inst-code mono ${up ? 'change-up' : 'change-down'}`;
+
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const span = Math.max(1, max - min);
+  const w = 360;
+  const h = 110;
+  const padX = 10;
+  const padY = 14;
+  const coords = pts.map((v, i) => {
+    const x = padX + (i / (pts.length - 1)) * (w - padX * 2);
+    const y = h - padY - ((v - min) / span) * (h - padY * 2);
+    return [Number(x.toFixed(1)), Number(y.toFixed(1))];
+  });
+  const lineD = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x},${y}`).join(' ');
+  const areaD = `${lineD} L${coords[coords.length - 1][0]},${h - 4} L${coords[0][0]},${h - 4} Z`;
+  const [lx, ly] = coords[coords.length - 1];
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="pfGrowthGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${color}" stop-opacity="0.28" />
+        <stop offset="100%" stop-color="${color}" stop-opacity="0.02" />
+      </linearGradient>
+    </defs>
+    <path d="${areaD}" fill="url(#pfGrowthGrad)" />
+    <path d="${lineD}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="${lx}" cy="${ly}" r="4" fill="${color}" stroke="#0b0e11" stroke-width="1.6" />
+  `;
+}
+
+function renderMarketClockStrip() {
+  const bistEl = $('mcBist');
+  const tefasEl = $('mcTefas');
+  const bankEl = $('mcBank');
+  if (!bistEl || !tefasEl || !bankEl) return;
+
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Istanbul',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(new Date());
+  const getP = (t) => parts.find((x) => x.type === t)?.value || '';
+  const wd = getP('weekday');
+  const h = Number(getP('hour')) || 0;
+  const m = Number(getP('minute')) || 0;
+  const mins = h * 60 + m;
+  const isWeekend = wd === 'Sat' || wd === 'Sun';
+
+  const fmtLeft = (diff) => {
+    const hrs = Math.floor(diff / 60);
+    const rem = diff % 60;
+    return hrs > 0 ? `${hrs}s ${rem}dk` : `${rem}dk`;
+  };
+
+  if (isWeekend) {
+    bistEl.className = 'mc-pill off';
+    bistEl.innerHTML = '<i class="mc-dot"></i>BIST: Hafta sonu kapalı';
+    tefasEl.className = 'mc-pill off';
+    tefasEl.innerHTML = '<i class="mc-dot"></i>TEFAS 13:30: Pzt 13:30';
+    bankEl.className = 'mc-pill warn';
+    bankEl.innerHTML = '<i class="mc-dot"></i>Banka: Mesai dışı';
+    return;
+  }
+
+  // BIST: 10:00 (600) - 18:00 (1080)
+  if (mins >= 600 && mins < 1080) {
+    bistEl.className = 'mc-pill live';
+    bistEl.innerHTML = `<i class="mc-dot"></i>BIST Açık • ${fmtLeft(1080 - mins)}`;
+  } else {
+    bistEl.className = 'mc-pill off';
+    bistEl.innerHTML = '<i class="mc-dot"></i>BIST Kapalı (10:00)';
+  }
+
+  // TEFAS cutoff: 13:30 (810)
+  if (mins < 810) {
+    const left = 810 - mins;
+    tefasEl.className = left <= 60 ? 'mc-pill warn' : 'mc-pill live';
+    tefasEl.innerHTML = `<i class="mc-dot"></i>TEFAS 13:30'a ${fmtLeft(left)}`;
+  } else {
+    tefasEl.className = 'mc-pill off';
+    tefasEl.innerHTML = '<i class="mc-dot"></i>TEFAS 13:30 geçti';
+  }
+
+  // Bank spread hours: 09:00 (540) - 17:30 (1050)
+  if (mins >= 540 && mins < 1050) {
+    bankEl.className = 'mc-pill live';
+    bankEl.innerHTML = '<i class="mc-dot"></i>Banka: Normal makas';
+  } else {
+    bankEl.className = 'mc-pill warn';
+    bankEl.innerHTML = '<i class="mc-dot"></i>Banka: Geniş makas';
+  }
+}
+
 function renderPortfolioLots(h, priceDec, masked) {
   const lots = state.portfolioTx
     .filter((t) => t.asset === h.asset)
@@ -1963,6 +2096,7 @@ function renderPortfolio() {
   }
 
   renderPortfolioCharts(holdings, summary, masked);
+  renderPortfolioGrowthChart(holdings, summary, masked);
   renderHomePortfolioStrip(summary, holdings.length, masked);
 
   // Holdings table (4 crisp columns on mobile, 6 on >=640px)
@@ -2688,10 +2822,10 @@ function renderAlertsTable() {
 // =========================================================================
 function updateVipButtons() {
   const active = Boolean(state.vipDemo);
-  $('headerVipBtn').classList.toggle('active', active);
-  $('headerVipBtn').innerHTML = active ? '<span>VIP AKTİF</span>' : '<span>VIP</span>';
-  $('vipStatusBadge').textContent = active ? 'VIP DEMO AKTİF' : 'VIP DEMO HAZIR';
-  $('toggleVipDemoBtn').textContent = active ? 'VIP Demo Modunu Kapat' : 'VIP Demo Modunu Başlat';
+  $('headerVipBtn')?.classList.toggle('active', active);
+  if ($('headerVipBtn')) $('headerVipBtn').innerHTML = active ? '<span>VIP AKTİF</span>' : '<span>VIP</span>';
+  if ($('vipStatusBadge')) $('vipStatusBadge').textContent = active ? 'VIP DEMO AKTİF' : 'VIP DEMO HAZIR';
+  if ($('toggleVipDemoBtn')) $('toggleVipDemoBtn').textContent = active ? 'VIP Demo Modunu Kapat' : 'VIP Demo Modunu Başlat';
 }
 
 function renderVipView() {
@@ -2700,6 +2834,7 @@ function renderVipView() {
 
   // 1. Arbitrage Scanner
   const arbBox = $('vipArbitrageContent');
+  if (!arbBox) return;
   const goldBanks = state.banksByAsset.GRAM24;
   const usdBanks = state.banksByAsset.USDTRY;
   if (lockedOverlay) {
@@ -2749,6 +2884,7 @@ function renderVipView() {
 
   // 2. Live Momentum & Spread Signals
   const sigBox = $('vipSignalsContent');
+  if (!sigBox) return;
   if (lockedOverlay) {
     sigBox.innerHTML = `
       <p style="color:var(--text-secondary);font-size:0.86rem;margin-top:0">
@@ -2792,6 +2928,7 @@ function renderVipView() {
 
 function renderDcaSimulator() {
   const out = $('vipDcaResult');
+  if (!out) return;
   const asset = $('dcaAsset').value;
   const monthly = Number.parseFloat($('dcaMonthly').value) || 0;
   const months = Math.max(1, Number.parseInt($('dcaMonths').value, 10) || 1);
@@ -3145,6 +3282,41 @@ function bindInteractions() {
   $('chartToAlertBtn').addEventListener('click', () => {
     prefillAlertFor(state.selectedSymbol);
     switchView('alerts');
+  });
+
+  $('quickAlertBar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-quick-alert]');
+    if (!btn) return;
+    const pct = Number(btn.dataset.quickAlert);
+    const sym = state.selectedSymbol || 'GRAM24';
+    const q = state.quotesMap[sym];
+    if (!q || !q.sell || !Number.isFinite(pct)) return;
+    const dec = q.decimals ?? 2;
+    const targetPrice = Number((q.sell * (1 + pct / 100)).toFixed(dec));
+    const condition = pct < 0 ? 'below' : 'above';
+    state.alerts.unshift({
+      id: `al_${Date.now()}`,
+      symbol: sym,
+      condition,
+      targetPrice,
+      note: `Hızlı alarm (${pct > 0 ? '+' : ''}%${pct})`,
+      active: true,
+      createdAt: Date.now(),
+      triggeredAt: null
+    });
+    saveJson(STORAGE_KEYS.alerts, state.alerts);
+    evaluateAlerts();
+    updateAlertsBadge();
+    const dirTxt = condition === 'below' ? 'altına inince' : 'üzerine çıkınca';
+    showToast(`${q.shortName} ${formatCurrency(targetPrice, q.currency, dec)} ${dirTxt} alarm kuruldu!`, 'up');
+  });
+
+  $('pfGrowthRangeGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pf-range]');
+    if (!btn) return;
+    state.pfGrowthRange = btn.dataset.pfRange;
+    setActiveChip($('pfGrowthRangeGroup'), btn);
+    renderPortfolio();
   });
 
   // Karma A: Opportunity Radar asset switcher & 4 Tactile 3D Gold Quick Buttons
@@ -3948,7 +4120,7 @@ function bindInteractions() {
   });
 
   // VIP Demo controls
-  $('toggleVipDemoBtn').addEventListener('click', () => {
+  $('toggleVipDemoBtn')?.addEventListener('click', () => {
     state.vipDemo = !state.vipDemo;
     saveJson(STORAGE_KEYS.vip, state.vipDemo);
     renderVipView();
@@ -3958,8 +4130,8 @@ function bindInteractions() {
     );
   });
   ['dcaAsset', 'dcaMonthly', 'dcaMonths'].forEach((id) => {
-    $(id).addEventListener('input', renderDcaSimulator);
-    $(id).addEventListener('change', renderDcaSimulator);
+    $(id)?.addEventListener('input', renderDcaSimulator);
+    $(id)?.addEventListener('change', renderDcaSimulator);
   });
 
   // Network online/offline listeners
@@ -6454,6 +6626,8 @@ function boot() {
   renderCapitalPlanner();
   loadDailyDigestAndCalendar();
   startRadarLiveScanner();
+  renderMarketClockStrip();
+  setInterval(renderMarketClockStrip, 30000);
 
   mainChart = new RadarChart($('mainChartCanvas'), $('mainChartTooltip'));
   bistChart = new RadarChart($('bistChartCanvas'), $('bistChartTooltip'));
