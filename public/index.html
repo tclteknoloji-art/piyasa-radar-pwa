@@ -607,23 +607,35 @@
         </div>
         <div id="pfRealizedStrip" class="pf-realized-strip hidden"></div>
 
-        <div class="card pf-charts" id="pfChartsCard">
-          <div class="pf-donut-wrap">
-            <div class="pf-donut" id="pfDonut" role="img" aria-label="Portföy dağılımı grafiği">
-              <div class="pf-donut-hole"><span>Toplam</span><strong id="pfDonutCenter">0 ₺</strong></div>
+        <div class="card pf-charts pf-glass-3d" id="pfChartsCard">
+          <div class="pf-donut-section">
+            <div class="pf-donut-head">
+              <h3 class="card-title">Portföy Dağılımı</h3>
+              <span class="pf-glass-hint">Dilime dokun → ürünü öne çıkar</span>
             </div>
-            <div class="pf-donut-legend" id="pfDonutLegend"></div>
+            <div class="pf-donut-wrap">
+              <div class="pf-donut pf-donut-3d" id="pfDonut" role="group" aria-label="İnteraktif 3D portföy dağılımı grafiği">
+                <svg class="pf-donut-svg" id="pfDonutSvg" viewBox="0 0 200 200" aria-hidden="false"></svg>
+                <div class="pf-donut-hole pf-glass-lens">
+                  <span id="pfDonutLabel">Toplam</span>
+                  <strong id="pfDonutCenter">0 ₺</strong>
+                  <small id="pfDonutSub" class="mono"></small>
+                </div>
+              </div>
+              <div class="pf-donut-legend" id="pfDonutLegend"></div>
+            </div>
           </div>
           <div class="pf-pnl-block">
             <h3 class="card-title">Kâr / Zarar Dağılımı</h3>
             <div id="pfPnlBars" class="pf-pnl-bars"></div>
           </div>
+          <div id="pfChartSpotlight" class="pf-spotlight hidden" aria-live="polite"></div>
         </div>
 
-        <div class="card pf-growth-card" id="pfGrowthCard">
+        <div class="card pf-growth-card pf-glass-3d" id="pfGrowthCard">
           <div class="pf-growth-head">
             <div>
-              <h3 class="card-title">Portföy Büyüme Grafiği</h3>
+              <h3 class="card-title" id="pfGrowthTitle">Portföy Büyüme Grafiği</h3>
               <span class="inst-code mono" id="pfGrowthSummary">Varlık ekleyince büyüme eğrin burada görünür</span>
             </div>
             <div class="chip-group" id="pfGrowthRangeGroup" aria-label="Büyüme grafiği dönemi">
@@ -632,7 +644,7 @@
               <button type="button" class="chip" data-pf-range="1Y" aria-pressed="false">1Y</button>
             </div>
           </div>
-          <svg class="pf-growth-svg" id="pfGrowthSvg" viewBox="0 0 360 110" preserveAspectRatio="none" role="img" aria-label="Portföy zaman içinde büyüme grafiği"></svg>
+          <svg class="pf-growth-svg" id="pfGrowthSvg" viewBox="0 0 360 118" preserveAspectRatio="none" role="img" aria-label="Portföy zaman içinde büyüme grafiği"></svg>
         </div>
 
         <details class="card pf-add-card" id="pfAddCard">

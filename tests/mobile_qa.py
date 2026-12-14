@@ -1986,17 +1986,33 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         page.locator("#portfolioTxForm button[type='submit']").click()
         page.wait_for_timeout(250)
         eur_row = page.locator("#pfHoldingsTbody tr", has_text="EUR").first.inner_text()
-        donut_bg = page.evaluate("() => document.getElementById('pfDonut').style.background")
+        donut_slices = page.locator("#pfDonutSvg .pf-slice-arc").count()
         pnl_rows = page.locator("#pfPnlBars .pf-pnl-row").count()
+        # Click EURTRY in the 3D glass chart legend/slice -> spotlight opens & growth title focuses on Euro
+        page.locator("#pfDonutLegend [data-pf-focus='EURTRY']").click()
+        page.wait_for_timeout(150)
+        spot_visible = page.evaluate("() => !document.getElementById('pfChartSpotlight')?.classList.contains('hidden')")
+        spot_txt = page.locator("#pfChartSpotlight").inner_text() if spot_visible else ""
+        growth_title = page.locator("#pfGrowthTitle").inner_text()
+        page.locator("#pfChartSpotlight [data-pf-spot-clear]").click()
+        page.wait_for_timeout(120)
+        spot_closed = page.evaluate("() => document.getElementById('pfChartSpotlight')?.classList.contains('hidden')")
         state.record(
             "e2e",
             "portfolio_quick_euro_live_value_donut_pnl",
-            bool(eur_price_txt) and ("2.630" in eur_row) and ("conic-gradient" in donut_bg) and pnl_rows >= 1,
+            bool(eur_price_txt)
+            and ("2.630" in eur_row)
+            and donut_slices >= 1
+            and pnl_rows >= 1
+            and bool(spot_visible)
+            and ("Euro" in spot_txt)
+            and ("Euro" in growth_title or "EUR" in growth_title)
+            and bool(spot_closed),
             viewport="390x844",
             view="portfolio",
-            selector="#pfQuickTypes, #pfDonut, #pfPnlBars",
-            actual=f"price='{eur_price_txt}', row='{eur_row[:60]}', pnlRows={pnl_rows}",
-            expected="Euro quick-add auto-fills live price, holding shown, donut + P/L bars rendered",
+            selector="#pfQuickTypes, #pfDonutSvg, #pfPnlBars, #pfChartSpotlight",
+            actual=f"price='{eur_price_txt}', slices={donut_slices}, pnlRows={pnl_rows}, spotVis={spot_visible}, spotClosed={spot_closed}",
+            expected="Euro quick-add auto-fills live price, 3D glass SVG donut slices + P/L bars render, clicking EUR opens & clears spotlight",
         )
 
         # 8d2. Sell 100 EUR via − Sat button (2630 -> 2530) + Sell 5.000 TL of YFBL1 via Tutar (₺) mode

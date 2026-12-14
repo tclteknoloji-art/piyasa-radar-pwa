@@ -106,6 +106,7 @@ const state = {
   pfEditingTxId: null,
   pfExpandedAsset: null,
   pfGrowthRange: '1A',
+  pfChartFocus: null,
   pfSelectedAsset: 'GRAM24',
   pfInputMode: 'qty',
   pfValuationMode: 'buy',
@@ -1883,44 +1884,122 @@ function openPfAddCard() {
   if (card && !card.open) card.open = true;
 }
 
+function polarToCartesian(cx, cy, r, angleDeg) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+}
+
+function buildDonutArcPath(cx, cy, rOuter, rInner, startDeg, endDeg) {
+  const sweep = Math.min(359.95, Math.max(0.5, endDeg - startDeg));
+  const eDeg = startDeg + sweep;
+  const largeArc = sweep > 180 ? 1 : 0;
+  const [ox1, oy1] = polarToCartesian(cx, cy, rOuter, startDeg);
+  const [ox2, oy2] = polarToCartesian(cx, cy, rOuter, eDeg);
+  const [ix1, iy1] = polarToCartesian(cx, cy, rInner, eDeg);
+  const [ix2, iy2] = polarToCartesian(cx, cy, rInner, startDeg);
+  return [
+    `M ${ox1.toFixed(2)} ${oy1.toFixed(2)}`,
+    `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${ox2.toFixed(2)} ${oy2.toFixed(2)}`,
+    `L ${ix1.toFixed(2)} ${iy1.toFixed(2)}`,
+    `A ${rInner} ${rInner} 0 ${largeArc} 0 ${ix2.toFixed(2)} ${iy2.toFixed(2)}`,
+    'Z'
+  ].join(' ');
+}
+
 function renderPortfolioCharts(holdings, summary, masked) {
   const MASK = '•••• ₺';
-  const donut = $('pfDonut');
+  const donutSvg = $('pfDonutSvg');
   const legend = $('pfDonutLegend');
   const bars = $('pfPnlBars');
   const center = $('pfDonutCenter');
-  if (center) center.textContent = masked ? MASK : formatTRY(summary.totalValue, 0);
-  if (!donut || !legend || !bars) return;
+  const centerLabel = $('pfDonutLabel');
+  const centerSub = $('pfDonutSub');
+  const spotlight = $('pfChartSpotlight');
+  if (!donutSvg || !legend || !bars) return;
 
   if (!holdings.length) {
-    donut.style.background = 'conic-gradient(rgba(148,163,184,0.25) 0 100%)';
+    state.pfChartFocus = null;
+    if (centerLabel) centerLabel.textContent = 'Toplam';
+    if (center) center.textContent = masked ? MASK : formatTRY(0, 0);
+    if (centerSub) centerSub.textContent = '';
+    donutSvg.innerHTML = `<circle cx="100" cy="100" r="74" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="26" />`;
     legend.innerHTML = '<span class="inst-code">Henüz varlık yok — "+ Varlık Ekle" ile başla.</span>';
     bars.innerHTML = '<div class="inst-code">Kâr/zarar, varlık ekleyince burada görünür.</div>';
+    if (spotlight) spotlight.classList.add('hidden');
     return;
   }
 
-  const byCat = new Map();
-  for (const h of holdings) {
-    const key = PF_CAT_LABELS[h.category] ? h.category : 'other';
-    byCat.set(key, (byCat.get(key) || 0) + h.currentValue);
+  // Clear focus if the previously focused holding was completely sold/deleted
+  if (state.pfChartFocus && !holdings.some((h) => h.asset === state.pfChartFocus)) {
+    state.pfChartFocus = null;
   }
-  const cats = [...byCat.entries()].sort((a, b) => b[1] - a[1]);
-  let acc = 0;
-  const stops = [];
-  legend.innerHTML = cats
-    .map(([cat, val], i) => {
-      const pct = summary.totalValue > 0 ? (val / summary.totalValue) * 100 : 0;
+
+  const sorted = [...holdings].sort((a, b) => b.currentValue - a.currentValue);
+  const focused = state.pfChartFocus ? sorted.find((h) => h.asset === state.pfChartFocus) : null;
+  const focusedIdx = focused ? sorted.indexOf(focused) : -1;
+
+  if (focused) {
+    const fPct = summary.totalValue > 0 ? (focused.currentValue / summary.totalValue) * 100 : 0;
+    if (centerLabel) centerLabel.textContent = focused.shortName || focused.name;
+    if (center) center.textContent = masked ? MASK : formatTRY(focused.currentValue, 0);
+    if (centerSub) centerSub.textContent = `%${formatNumber(fPct, 1)}`;
+  } else {
+    if (centerLabel) centerLabel.textContent = 'Toplam';
+    if (center) center.textContent = masked ? MASK : formatTRY(summary.totalValue, 0);
+    if (centerSub) centerSub.textContent = `${sorted.length} varlık`;
+  }
+
+  // Build 3D frosted-glass interactive SVG arcs per holding
+  let angle = 0;
+  const gapDeg = sorted.length > 1 ? 2.2 : 0;
+  const defs = [
+    `<radialGradient id="pfGlassSheen" cx="30%" cy="22%" r="72%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34" />
+      <stop offset="48%" stop-color="#ffffff" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.22" />
+    </radialGradient>`,
+    `<filter id="pfSliceDepth" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.45" />
+    </filter>`
+  ];
+  const arcs = [];
+
+  legend.innerHTML = sorted
+    .map((h, i) => {
+      const pct = summary.totalValue > 0 ? (h.currentValue / summary.totalValue) * 100 : 0;
       const color = ALLOC_COLORS[i % ALLOC_COLORS.length];
-      stops.push(`${color} ${acc.toFixed(2)}% ${(acc + pct).toFixed(2)}%`);
-      acc += pct;
-      return `<div class="pf-legend-row"><i class="legend-dot" style="background:${color}"></i><span>${
-        PF_CAT_LABELS[cat] || 'Diğer'
-      }</span><strong class="mono">%${formatNumber(pct, 1)}</strong><em class="mono">${
-        masked ? MASK : formatTRY(val, 0)
-      }</em></div>`;
+      const sweep = Math.max(0.8, (pct / 100) * 360);
+      const startDeg = angle + gapDeg / 2;
+      const endDeg = angle + sweep - gapDeg / 2;
+      angle += sweep;
+
+      const isSel = focused && focused.asset === h.asset;
+      const isDim = Boolean(focused && !isSel);
+      const d = buildDonutArcPath(100, 100, isSel ? 90 : 86, 58, startDeg, Math.max(startDeg + 0.6, endDeg));
+      const gradId = `pfSliceGrad${i}`;
+      defs.push(
+        `<linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="${color}" stop-opacity="0.98" />
+          <stop offset="100%" stop-color="${color}" stop-opacity="0.68" />
+        </linearGradient>`
+      );
+      arcs.push(
+        `<g class="pf-slice-arc${isSel ? ' is-selected' : ''}${isDim ? ' is-dimmed' : ''}" data-pf-focus="${escapeHtml(h.asset)}" role="button" tabindex="0" aria-label="${escapeHtml(h.shortName || h.name)} %${formatNumber(pct, 1)}">
+          <path d="${d}" fill="url(#${gradId})" stroke="rgba(255,255,255,0.28)" stroke-width="1" filter="url(#pfSliceDepth)" />
+          <path d="${d}" fill="url(#pfGlassSheen)" pointer-events="none" />
+        </g>`
+      );
+
+      return `<button type="button" class="pf-legend-btn${isSel ? ' is-selected' : ''}${isDim ? ' is-dimmed' : ''}" data-pf-focus="${escapeHtml(h.asset)}" aria-pressed="${isSel}">
+        <i class="legend-dot" style="background:${color};box-shadow:0 0 8px ${color}"></i>
+        <span>${escapeHtml(h.shortName || h.name)}</span>
+        <strong class="mono">%${formatNumber(pct, 1)}</strong>
+        <em class="mono">${masked ? MASK : formatTRY(h.currentValue, 0)}</em>
+      </button>`;
     })
     .join('');
-  donut.style.background = `conic-gradient(${stops.join(', ')})`;
+
+  donutSvg.innerHTML = `<defs>${defs.join('')}</defs>${arcs.join('')}`;
 
   const maxAbs = Math.max(...holdings.map((h) => Math.abs(h.unrealizedPnl)), 1);
   bars.innerHTML = [...holdings]
@@ -1928,32 +2007,92 @@ function renderPortfolioCharts(holdings, summary, masked) {
     .map((h) => {
       const up = h.unrealizedPnl >= 0;
       const w = Math.max(3, (Math.abs(h.unrealizedPnl) / maxAbs) * 100);
-      return `<div class="pf-pnl-row">
+      const isSel = focused && focused.asset === h.asset;
+      const isDim = Boolean(focused && !isSel);
+      return `<button type="button" class="pf-pnl-row${isSel ? ' is-selected' : ''}${isDim ? ' is-dimmed' : ''}" data-pf-focus="${escapeHtml(h.asset)}" aria-pressed="${isSel}">
         <div class="pf-pnl-top"><span>${escapeHtml(h.shortName || h.name)}</span><strong class="mono ${up ? 'change-up' : 'change-down'}">${
           masked ? MASK : `${up ? '+' : ''}${formatTRY(h.unrealizedPnl, 0)}`
         } (${escapeHtml(formatPct(h.unrealizedPnlPct))})</strong></div>
         <div class="pf-pnl-track"><i class="${up ? 'up' : 'down'}" style="width:${w.toFixed(1)}%"></i></div>
-      </div>`;
+      </button>`;
     })
     .join('');
+
+  // Render 3D glass spotlight card when a product is selected
+  if (spotlight) {
+    if (!focused) {
+      spotlight.classList.add('hidden');
+      spotlight.innerHTML = '';
+    } else {
+      const fColor = ALLOC_COLORS[Math.max(0, focusedIdx) % ALLOC_COLORS.length];
+      const fPct = summary.totalValue > 0 ? (focused.currentValue / summary.totalValue) * 100 : 0;
+      const priceDec = focused.category === 'fund' ? 4 : 2;
+      const up = focused.unrealizedPnl >= 0;
+      const catLabel = PF_CAT_LABELS[focused.category] || 'Varlık';
+      spotlight.classList.remove('hidden');
+      spotlight.innerHTML = `
+        <div class="pf-spot-head">
+          <div class="pf-spot-title">
+            <span class="pf-spot-dot" style="background:${fColor};color:${fColor}"></span>
+            <strong>${escapeHtml(focused.name)}</strong>
+            <span class="tag gold">${escapeHtml(catLabel)} • %${formatNumber(fPct, 1)}</span>
+          </div>
+          <button type="button" class="mini-btn" data-pf-spot-clear="1">✕ Tüm Portföy</button>
+        </div>
+        <div class="pf-spot-grid">
+          <div class="pf-spot-cell">
+            <span>Güncel Değer</span>
+            <strong class="mono">${masked ? MASK : formatTRY(focused.currentValue, 2)}</strong>
+          </div>
+          <div class="pf-spot-cell">
+            <span>Miktar • Canlı Fiyat</span>
+            <strong class="mono">${formatNumber(focused.qty, focused.qty % 1 === 0 ? 0 : 3)} ${escapeHtml(focused.unit)} • ${formatTRY(focused.livePrice, priceDec)}</strong>
+          </div>
+          <div class="pf-spot-cell">
+            <span>Ort. Alış Maliyeti</span>
+            <strong class="mono">${formatTRY(focused.avgCost, priceDec)}</strong>
+          </div>
+          <div class="pf-spot-cell">
+            <span>Net Kâr / Zarar</span>
+            <strong class="mono ${up ? 'change-up' : 'change-down'}">${
+              masked ? MASK : `${up ? '+' : ''}${formatTRY(focused.unrealizedPnl, 2)}`
+            } (${escapeHtml(formatPct(focused.unrealizedPnlPct))})</strong>
+          </div>
+        </div>
+        <div class="pf-spot-actions">
+          <button type="button" class="mini-btn" data-pf-spot-buy="${escapeHtml(focused.asset)}">+ Alış Ekle</button>
+          <button type="button" class="mini-btn pf-sell-mini" data-pf-spot-sell="${escapeHtml(focused.asset)}">− Satış Yap</button>
+        </div>
+      `;
+    }
+  }
 }
 
 function renderPortfolioGrowthChart(holdings, summary, masked) {
   const svg = $('pfGrowthSvg');
   const sub = $('pfGrowthSummary');
+  const titleEl = $('pfGrowthTitle');
   if (!svg || !sub) return;
   const range = state.pfGrowthRange || '1A';
   const days = range === '1H' ? 7 : range === '1Y' ? 365 : 30;
   const steps = range === '1H' ? 8 : range === '1Y' ? 18 : 14;
 
-  if (!holdings.length || summary.totalValue <= 0) {
+  const focused = state.pfChartFocus ? holdings.find((h) => h.asset === state.pfChartFocus) : null;
+  if (titleEl) {
+    titleEl.textContent = focused
+      ? `${focused.shortName || focused.name} — Büyüme Eğrisi`
+      : 'Portföy Büyüme Grafiği';
+  }
+
+  const endVal = focused ? focused.currentValue : summary.totalValue;
+  const costVal = focused ? (focused.totalCost > 0 ? focused.totalCost : endVal) : (summary.totalCost > 0 ? summary.totalCost : endVal);
+
+  if (!holdings.length || endVal <= 0) {
     sub.textContent = 'Varlık ekleyince büyüme eğrin burada görünür';
-    svg.innerHTML = '<line x1="8" y1="70" x2="352" y2="70" stroke="rgba(148,163,184,0.28)" stroke-dasharray="4 4" stroke-width="1.5" />';
+    svg.innerHTML = '<line x1="8" y1="74" x2="352" y2="74" stroke="rgba(148,163,184,0.28)" stroke-dasharray="4 4" stroke-width="1.5" />';
     return;
   }
 
-  const endVal = summary.totalValue;
-  const costVal = summary.totalCost > 0 ? summary.totalCost : endVal;
   // Blend cost-to-current return scaled to the selected window
   const fullRet = costVal > 0 ? (endVal - costVal) / costVal : 0;
   const scale = range === '1H' ? 0.25 : range === '1Y' ? 1.0 : 0.6;
@@ -1981,9 +2120,9 @@ function renderPortfolioGrowthChart(holdings, summary, masked) {
   const max = Math.max(...pts);
   const span = Math.max(1, max - min);
   const w = 360;
-  const h = 110;
-  const padX = 10;
-  const padY = 14;
+  const h = 118;
+  const padX = 12;
+  const padY = 16;
   const coords = pts.map((v, i) => {
     const x = padX + (i / (pts.length - 1)) * (w - padX * 2);
     const y = h - padY - ((v - min) / span) * (h - padY * 2);
@@ -1995,12 +2134,19 @@ function renderPortfolioGrowthChart(holdings, summary, masked) {
   svg.innerHTML = `
     <defs>
       <linearGradient id="pfGrowthGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${color}" stop-opacity="0.28" />
-        <stop offset="100%" stop-color="${color}" stop-opacity="0.02" />
+        <stop offset="0%" stop-color="${color}" stop-opacity="0.38" />
+        <stop offset="65%" stop-color="${color}" stop-opacity="0.10" />
+        <stop offset="100%" stop-color="${color}" stop-opacity="0.01" />
       </linearGradient>
+      <filter id="pfLineGlow" x="-10%" y="-30%" width="120%" height="160%">
+        <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="${color}" flood-opacity="0.5" />
+      </filter>
     </defs>
+    <line x1="10" y1="30" x2="350" y2="30" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 4" />
+    <line x1="10" y1="74" x2="350" y2="74" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 4" />
     <path d="${areaD}" fill="url(#pfGrowthGrad)" />
-    <path d="${lineD}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="${lineD}" fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" filter="url(#pfLineGlow)" />
+    <circle cx="${lx}" cy="${ly}" r="7" fill="${color}" fill-opacity="0.22" />
     <circle cx="${lx}" cy="${ly}" r="4" fill="${color}" stroke="#0b0e11" stroke-width="1.6" />
   `;
 }
@@ -2257,7 +2403,8 @@ function renderPortfolio() {
         const customEditBtn = h.isCustom
           ? `<button type="button" class="mini-btn" data-edit-custom-price="${escapeHtml(h.asset)}">Fiyat Güncelle</button>`
           : '';
-        return `<tr>
+        const rowCls = state.pfChartFocus === h.asset ? ' class="pf-row-selected"' : '';
+        return `<tr${rowCls}>
           <td>
             <div class="inst-name">${escapeHtml(h.name)}${h.isCustom ? ' <span class="tag gold">Özel</span>' : ''}</div>
             <div class="inst-code">${h.firstBuyDate ? `Alım: ${escapeHtml(h.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(h.weightPct, 1)}</div>
@@ -3464,6 +3611,41 @@ function bindInteractions() {
     state.pfGrowthRange = btn.dataset.pfRange;
     setActiveChip($('pfGrowthRangeGroup'), btn);
     renderPortfolio();
+  });
+
+  const handlePfChartSelect = (target) => {
+    const clearBtn = target.closest('[data-pf-spot-clear]');
+    if (clearBtn) {
+      state.pfChartFocus = null;
+      renderPortfolio();
+      return;
+    }
+    const buyBtn = target.closest('[data-pf-spot-buy]');
+    if (buyBtn) {
+      prefillAddMoreForAsset(buyBtn.dataset.pfSpotBuy);
+      return;
+    }
+    const sellBtn = target.closest('[data-pf-spot-sell]');
+    if (sellBtn) {
+      prefillSellForAsset(sellBtn.dataset.pfSpotSell);
+      return;
+    }
+    const focusEl = target.closest('[data-pf-focus]');
+    if (focusEl) {
+      const code = focusEl.dataset.pfFocus;
+      state.pfChartFocus = state.pfChartFocus === code ? null : code;
+      renderPortfolio();
+    }
+  };
+  $('pfChartsCard')?.addEventListener('click', (e) => handlePfChartSelect(e.target));
+  $('pfChartsCard')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      const focusEl = e.target.closest('[data-pf-focus]');
+      if (focusEl) {
+        e.preventDefault();
+        handlePfChartSelect(focusEl);
+      }
+    }
   });
 
   // Karma A: Opportunity Radar asset switcher & 4 Tactile 3D Gold Quick Buttons
