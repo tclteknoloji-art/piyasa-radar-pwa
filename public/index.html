@@ -605,6 +605,7 @@
             <div class="kpi-sub" id="pfUnrealizedPct">%0,00</div>
           </div>
         </div>
+        <div id="pfRealizedStrip" class="pf-realized-strip hidden"></div>
 
         <div class="card pf-charts" id="pfChartsCard">
           <div class="pf-donut-wrap">
@@ -678,6 +679,22 @@
               <strong id="pfSelectedBadgeText">Gram Altın (24K)</strong>
             </div>
 
+            <div class="pf-mode-row">
+              <div class="chip-group pf-side-toggle" id="pfSideToggle" role="group" aria-label="Alış veya Satış seç">
+                <button type="button" class="chip active" data-pf-side="buy" aria-pressed="true">+ Alış</button>
+                <button type="button" class="chip" data-pf-side="sell" aria-pressed="false">− Satış</button>
+              </div>
+              <div class="chip-group" id="pfInputModeGroup" role="group" aria-label="Adet veya TL tutarı ile giriş">
+                <button type="button" class="chip active" data-pf-inmode="qty" aria-pressed="true">Adet / Pay</button>
+                <button type="button" class="chip" data-pf-inmode="try" aria-pressed="false">Tutar (₺)</button>
+              </div>
+            </div>
+
+            <div id="pfSellAvailRow" class="pf-sell-avail hidden">
+              <span id="pfSellAvailText">Mevcut: —</span>
+              <button type="button" class="mini-btn" id="pfSellAllBtn">Tamamını Sat</button>
+            </div>
+
             <div id="pfEditBanner" class="pf-edit-banner hidden" role="status">
               <span id="pfEditBannerText">Düzenleme Modu</span>
               <button type="button" class="mini-btn" id="pfCancelEditTopBtn">Vazgeç</button>
@@ -693,15 +710,15 @@
                 </div>
               </div>
               <div class="field">
-                <label for="pfQty">Adet / Pay / Gram</label>
+                <label for="pfQty" id="pfQtyLabel">Adet / Pay / Gram</label>
                 <input type="text" inputmode="decimal" class="input-control mono" id="pfQty" placeholder="Örn: 112.934 veya 2630" autocomplete="off" />
               </div>
               <div class="field">
-                <label for="pfUnitPrice">Alış Fiyatı (₺)</label>
+                <label for="pfUnitPrice" id="pfUnitPriceLabel">Alış Fiyatı (₺)</label>
                 <input type="text" inputmode="decimal" class="input-control mono" id="pfUnitPrice" placeholder="Otomatik dolar" autocomplete="off" />
               </div>
               <div class="field">
-                <label for="pfDate">Alış Tarihi</label>
+                <label for="pfDate" id="pfDateLabel">Alış Tarihi</label>
                 <input type="date" class="input-control" id="pfDate" />
               </div>
               <span class="inst-code" id="pfDatePriceHint" style="grid-column: 1 / -1">Tarih seçince o günün fiyatı otomatik dolar, istersen elle değiştirebilirsin.</span>
@@ -711,7 +728,7 @@
                 <button type="button" class="btn hidden" id="pfCancelEditBtn">İptal</button>
               </div>
               <details class="pf-more-opts">
-                <summary>Diğer seçenekler (Satış, BSMV, tüm liste)</summary>
+                <summary>Diğer seçenekler (BSMV, tüm liste)</summary>
                 <div class="pf-more-grid">
                   <div class="field">
                     <label for="pfAsset">Kayıtlı varlık listesi</label>

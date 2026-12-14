@@ -1999,6 +1999,34 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="Euro quick-add auto-fills live price, holding shown, donut + P/L bars rendered",
         )
 
+        # 8d2. Sell 100 EUR via − Sat button (2630 -> 2530) + Sell 5.000 TL of YFBL1 via Tutar (₺) mode
+        page.locator("#pfHoldingsTbody [data-pf-sell-asset='EURTRY']").click()
+        page.wait_for_timeout(150)
+        sell_avail_vis = page.evaluate("() => !document.getElementById('pfSellAvailRow')?.classList.contains('hidden')")
+        page.fill("#pfQty", "100")
+        page.locator("#pfSubmitBtn").click()
+        page.wait_for_timeout(250)
+        eur_after_sell = page.locator("#pfHoldingsTbody tr", has_text="EUR").first.inner_text()
+
+        page.locator("#pfHoldingsTbody [data-pf-sell-asset='YFBL1']").click()
+        page.wait_for_timeout(150)
+        page.locator("#pfInputModeGroup [data-pf-inmode='try']").click()
+        page.wait_for_timeout(100)
+        page.fill("#pfQty", "5.000")
+        page.locator("#pfSubmitBtn").click()
+        page.wait_for_timeout(250)
+        yfbl1_after_5k_sell = page.locator("#pfHoldingsTbody tr", has_text="YFBL1").first.inner_text()
+        state.record(
+            "e2e",
+            "portfolio_sell_100eur_and_5000tl_fund_deducts_cleanly",
+            sell_avail_vis and ("2.530" in eur_after_sell) and ("112.934" not in yfbl1_after_5k_sell) and ("YFBL1" in yfbl1_after_5k_sell),
+            viewport="390x844",
+            view="portfolio",
+            selector="#pfHoldingsTbody, #pfSideToggle, #pfInputModeGroup, #pfSellAvailRow",
+            actual=f"availVis={sell_avail_vis}, eur2530={'2.530' in eur_after_sell}, yfbl1Deducted={'112.934' not in yfbl1_after_5k_sell}",
+            expected="selling 100 EUR leaves 2.530 EUR; selling 5.000 TL of YFBL1 converts to pay and deducts cleanly",
+        )
+
         # 8e. Portfolio Growth Chart (1H/1A/1Y), Market Clock Strip, Quick Converter button, One-Tap Quick Alert
         page.locator("#pfGrowthRangeGroup [data-pf-range='1H']").click()
         page.wait_for_timeout(100)

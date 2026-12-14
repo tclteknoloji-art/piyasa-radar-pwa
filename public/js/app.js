@@ -107,6 +107,7 @@ const state = {
   pfExpandedAsset: null,
   pfGrowthRange: '1A',
   pfSelectedAsset: 'GRAM24',
+  pfInputMode: 'qty',
   pfValuationMode: 'buy',
   pfCurrency: 'TRY',
   pfGoalTry: loadJson(STORAGE_KEYS.portfolioGoal, 500000),
@@ -1247,6 +1248,7 @@ function setPortfolioSelectedAsset(rawCode) {
     const itemCat = allMap[code]?.category;
     b.classList.toggle('active', Boolean((q && q === code) || (cat && cat === itemCat)));
   });
+  syncPortfolioFormModeUi();
   return code;
 }
 
@@ -1556,16 +1558,18 @@ function isIntegerQtyAsset(assetCode) {
 function updatePortfolioTxPreview() {
   const box = $('pfTxPreview');
   if (!box) return;
-  const asset = $('pfAsset')?.value || '';
+  const asset = $('pfAsset')?.value || state.pfSelectedAsset || '';
   const side = $('pfSide')?.value || 'buy';
   const includeBsmv = Boolean($('pfTxBsmv')?.checked);
-  const integerLikely = isIntegerQtyAsset(asset);
-  const qty = parsePortfolioNumber($('pfQty')?.value, { integerLikely });
+  const isTry = state.pfInputMode === 'try';
+  const integerLikely = isTry ? true : isIntegerQtyAsset(asset);
+  const rawInput = parsePortfolioNumber($('pfQty')?.value, { integerLikely });
   const unitPrice = parsePortfolioNumber($('pfUnitPrice')?.value, { integerLikely: false });
-  if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
+  if (!asset || !Number.isFinite(rawInput) || rawInput <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
     box.classList.add('hidden');
     return;
   }
+  const qty = isTry ? rawInput / unitPrice : rawInput;
   const allMap = getAllPortfolioQuotesMap();
   const q = allMap[asset];
   const unit = q?.unit || (q?.category === 'bist' ? 'lot' : q?.category === 'fund' ? 'pay' : 'adet');
@@ -1625,6 +1629,7 @@ function startEditPortfolioTx(txId) {
   $('pfEditBanner')?.classList.remove('hidden');
   $('pfCancelEditBtn')?.classList.remove('hidden');
   if ($('pfSubmitBtn')) $('pfSubmitBtn').textContent = 'İşlemi Güncelle';
+  syncPortfolioFormModeUi();
   updatePortfolioTxPreview();
   $('portfolioTxForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   openPfAddCard();
@@ -1649,6 +1654,88 @@ function prefillAddMoreForAsset(assetCode) {
   openPfAddCard();
   $('pfQty')?.focus();
   showToast(`${getAssetLabel(assetCode)} seçildi — yeni alım/satım miktarını girebilirsin.`, 'up');
+}
+
+function getCurrentHoldingForAsset(assetCode) {
+  if (!assetCode) return null;
+  const allMap = getAllPortfolioQuotesMap();
+  const { holdings } = calculatePortfolio(state.portfolioTx, allMap, state.pfValuationMode);
+  return holdings.find((h) => h.asset === assetCode) || null;
+}
+
+function syncPortfolioFormModeUi() {
+  const side = $('pfSide')?.value || 'buy';
+  const mode = state.pfInputMode || 'qty';
+  const isSell = side === 'sell';
+  const isTry = mode === 'try';
+  const asset = $('pfAsset')?.value || state.pfSelectedAsset || '';
+
+  const sideGroup = $('pfSideToggle');
+  if (sideGroup) {
+    const chip = sideGroup.querySelector(`[data-pf-side="${side}"]`);
+    if (chip) setActiveChip(sideGroup, chip);
+  }
+  const modeGroup = $('pfInputModeGroup');
+  if (modeGroup) {
+    const chip = modeGroup.querySelector(`[data-pf-inmode="${mode}"]`);
+    if (chip) setActiveChip(modeGroup, chip);
+  }
+
+  if ($('pfQtyLabel')) {
+    $('pfQtyLabel').textContent = isTry
+      ? isSell
+        ? 'Satış Tutarı (₺)'
+        : 'Alış Tutarı (₺)'
+      : isSell
+        ? 'Satılacak Adet / Pay / Gram'
+        : 'Adet / Pay / Gram';
+  }
+  if ($('pfQty')) {
+    $('pfQty').placeholder = isTry ? 'Örn: 5.000 veya 50.000' : isSell ? 'Örn: 100 veya 2470' : 'Örn: 112.934 veya 2630';
+  }
+  if ($('pfUnitPriceLabel')) $('pfUnitPriceLabel').textContent = isSell ? 'Satış Fiyatı (₺)' : 'Alış Fiyatı (₺)';
+  if ($('pfDateLabel')) $('pfDateLabel').textContent = isSell ? 'Satış Tarihi' : 'Alış Tarihi';
+
+  const submitBtn = $('pfSubmitBtn');
+  if (submitBtn && !state.pfEditingTxId) {
+    submitBtn.textContent = isSell ? 'Satışı Kaydet' : 'Portföye Ekle';
+    submitBtn.classList.toggle('sell-mode', isSell);
+  } else if (submitBtn) {
+    submitBtn.classList.remove('sell-mode');
+  }
+
+  const availRow = $('pfSellAvailRow');
+  const availTxt = $('pfSellAvailText');
+  if (availRow && availTxt) {
+    const h = isSell ? getCurrentHoldingForAsset(asset) : null;
+    if (isSell && h && h.qty > 0) {
+      const qtyStr = formatNumber(h.qty, h.qty % 1 === 0 ? 0 : 3);
+      availTxt.textContent = `Mevcut: ${qtyStr} ${h.unit} (~${formatTRY(h.currentValue, 0)})`;
+      availRow.classList.remove('hidden');
+    } else {
+      availRow.classList.add('hidden');
+    }
+  }
+}
+
+function prefillSellForAsset(assetCode) {
+  openPfAddCard();
+  cancelEditPortfolioTx();
+  populatePortfolioAssetSelect();
+  setPortfolioSelectedAsset(assetCode);
+  const allMap = getAllPortfolioQuotesMap();
+  if ($('pfAssetSearch')) {
+    $('pfAssetSearch').value = allMap[assetCode]?.name || assetCode;
+    $('pfAssetSearchClear')?.classList.remove('hidden');
+  }
+  if ($('pfSide')) $('pfSide').value = 'sell';
+  if ($('pfDate')) $('pfDate').value = new Date().toISOString().slice(0, 10);
+  syncPortfolioDefaultPrice();
+  syncPortfolioFormModeUi();
+  updatePortfolioTxPreview();
+  $('portfolioTxForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  $('pfQty')?.focus();
+  showToast(`${getAssetLabel(assetCode)} satış modu açıldı — ister adet ister Tutar (₺) ile satabilirsin.`, 'up');
 }
 
 function syncPortfolioDefaultPrice() {
@@ -2057,6 +2144,20 @@ function renderPortfolio() {
   realEl.textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalRealizedPnl, true);
   realEl.className = `kpi-value ${summary.totalRealizedPnl >= 0 ? 'change-up' : 'change-down'}`;
 
+  const realStrip = $('pfRealizedStrip');
+  if (realStrip) {
+    if (Math.abs(summary.totalRealizedPnl) >= 0.5) {
+      const rUp = summary.totalRealizedPnl >= 0;
+      realStrip.className = `pf-realized-strip ${rUp ? 'up' : 'down'}`;
+      realStrip.textContent = masked
+        ? `Satışlardan Realize Kâr/Zarar: ${MASK_STR}`
+        : `Satışlardan Realize ${rUp ? 'Kâr' : 'Zarar'}: ${formatPortfolioUnit(summary.totalRealizedPnl, true)}`;
+    } else {
+      realStrip.className = 'pf-realized-strip hidden';
+      realStrip.textContent = '';
+    }
+  }
+
   $('pfDayChange').textContent = masked
     ? `Günlük etki: ${MASK_STR}`
     : `Günlük etki: ${formatPortfolioUnit(summary.totalDayChange, true)}`;
@@ -2163,6 +2264,7 @@ function renderPortfolio() {
             <div class="inst-code show-sm-only mono">Ort: ${formatTRY(h.avgCost, priceDec)}</div>
             <div class="pf-row-actions">
               <button type="button" class="mini-btn" data-pf-add-more="${escapeHtml(h.asset)}">+ Ekle</button>
+              <button type="button" class="mini-btn pf-sell-mini" data-pf-sell-asset="${escapeHtml(h.asset)}">− Sat</button>
               <button type="button" class="mini-btn" data-pf-edit-asset="${escapeHtml(h.asset)}" aria-expanded="${state.pfExpandedAsset === h.asset}">${
                 state.portfolioTx.filter((t) => t.asset === h.asset).length > 1
                   ? `Lotlar (${state.portfolioTx.filter((t) => t.asset === h.asset).length})`
@@ -3796,6 +3898,11 @@ function bindInteractions() {
       prefillAddMoreForAsset(addMoreBtn.dataset.pfAddMore);
       return;
     }
+    const sellAssetBtn = e.target.closest('[data-pf-sell-asset]');
+    if (sellAssetBtn) {
+      prefillSellForAsset(sellAssetBtn.dataset.pfSellAsset);
+      return;
+    }
     const editAssetBtn = e.target.closest('[data-pf-edit-asset]');
     if (editAssetBtn) {
       const code = editAssetBtn.dataset.pfEditAsset;
@@ -3851,7 +3958,42 @@ function bindInteractions() {
       syncPortfolioDefaultPrice();
     }
   });
-  $('pfSide').addEventListener('change', syncPortfolioDefaultPrice);
+  $('pfSideToggle')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pf-side]');
+    if (!btn) return;
+    const nextSide = btn.dataset.pfSide;
+    if ($('pfSide')) $('pfSide').value = nextSide;
+    syncPortfolioDefaultPrice();
+    syncPortfolioFormModeUi();
+    updatePortfolioTxPreview();
+  });
+
+  $('pfInputModeGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pf-inmode]');
+    if (!btn) return;
+    state.pfInputMode = btn.dataset.pfInmode;
+    syncPortfolioFormModeUi();
+    updatePortfolioTxPreview();
+    $('pfQty')?.focus();
+  });
+
+  $('pfSellAllBtn')?.addEventListener('click', () => {
+    const asset = $('pfAsset')?.value || state.pfSelectedAsset || '';
+    const h = getCurrentHoldingForAsset(asset);
+    if (!h || h.qty <= 0) return;
+    if (state.pfInputMode === 'try') {
+      const up = parsePortfolioNumber($('pfUnitPrice')?.value, { integerLikely: false }) || h.livePrice;
+      if ($('pfQty')) $('pfQty').value = String(Math.round(h.qty * up));
+    } else {
+      if ($('pfQty')) $('pfQty').value = String(h.qty);
+    }
+    updatePortfolioTxPreview();
+  });
+
+  $('pfSide')?.addEventListener('change', () => {
+    syncPortfolioDefaultPrice();
+    syncPortfolioFormModeUi();
+  });
   $('pfDate')?.addEventListener('change', fetchPortfolioPriceOnDate);
   $('pfFetchDatePriceBtn')?.addEventListener('click', fetchPortfolioPriceOnDate);
   $('pfRunAiXrayBtn')?.addEventListener('click', runPortfolioAiXray);
@@ -3911,19 +4053,44 @@ function bindInteractions() {
       return;
     }
 
-    const integerLikely = pendingCustomCode ? true : isIntegerQtyAsset(asset);
-    const qty = parsePortfolioNumber($('pfQty').value, { integerLikely });
+    const isTryMode = state.pfInputMode === 'try';
+    const integerLikely = isTryMode ? true : pendingCustomCode ? true : isIntegerQtyAsset(asset);
+    const rawQtyInput = parsePortfolioNumber($('pfQty').value, { integerLikely });
     const unitPrice = parsePortfolioNumber($('pfUnitPrice').value, { integerLikely: false });
 
-    if (!Number.isFinite(qty) || qty <= 0) {
-      showToast('Lütfen geçerli bir adet / miktar yaz (ör. 112.934 veya 5).', 'down');
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+      showToast(`Lütfen geçerli bir ${side === 'sell' ? 'satış' : 'alış'} fiyatı (₺) yaz.`, 'down');
+      $('pfUnitPrice')?.focus();
+      return;
+    }
+    if (!Number.isFinite(rawQtyInput) || rawQtyInput <= 0) {
+      showToast(
+        isTryMode
+          ? 'Lütfen geçerli bir TL tutarı yaz (ör. 5.000).'
+          : 'Lütfen geçerli bir adet / miktar yaz (ör. 112.934 veya 100).',
+        'down'
+      );
       $('pfQty')?.focus();
       return;
     }
-    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
-      showToast('Lütfen geçerli bir alış fiyatı (₺) yaz.', 'down');
-      $('pfUnitPrice')?.focus();
-      return;
+    const cat = allMap[asset]?.category || 'fund';
+    const qty = isTryMode
+      ? Number((rawQtyInput / unitPrice).toFixed(cat === 'bist' ? 2 : 4))
+      : rawQtyInput;
+
+    // Prevent overselling when adding a new sell transaction
+    if (side === 'sell' && !state.pfEditingTxId) {
+      const held = getCurrentHoldingForAsset(asset);
+      if (!held || held.qty <= 1e-9) {
+        showToast(`Portföyünde henüz ${getAssetLabel(asset)} yok — önce alış eklemelisin.`, 'down');
+        return;
+      }
+      if (qty > held.qty * 1.002) {
+        const heldStr = formatNumber(held.qty, held.qty % 1 === 0 ? 0 : 3);
+        showToast(`Elinde ${heldStr} ${held.unit} var, bundan fazla satış giremezsin.`, 'down');
+        $('pfQty')?.focus();
+        return;
+      }
     }
 
     if (pendingCustomCode) {
@@ -3977,7 +4144,14 @@ function bindInteractions() {
     pfSuggestDd?.classList.add('hidden');
     updatePortfolioTxPreview();
     renderPortfolio();
-    showToast(`${getAssetLabel(asset)} ${side === 'buy' ? 'alış' : 'satış'} işlemi portföye eklendi.`, 'up');
+    if (side === 'sell') {
+      if ($('pfSide')) $('pfSide').value = 'buy';
+      state.pfInputMode = 'qty';
+      syncPortfolioFormModeUi();
+      showToast(`${getAssetLabel(asset)} satışı kaydedildi — kalan bakiyen güncellendi.`, 'up');
+    } else {
+      showToast(`${getAssetLabel(asset)} alış işlemi portföye eklendi.`, 'up');
+    }
   });
 
   $('pfValuationModeGroup').addEventListener('click', (e) => {

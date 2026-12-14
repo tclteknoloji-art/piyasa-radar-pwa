@@ -5303,3 +5303,65 @@ body.ui-compact .capital-planner-card .planner-tier-note {
 [data-theme='light'] .pf-3d-badge.teal {
   color: #0f766e;
 }
+
+/* ===== Portfolio Alış/Satış Toggle, Tutar (₺) Mode & Sell Helpers ===== */
+.pf-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pf-side-toggle .chip[data-pf-side='sell'].active {
+  background: rgba(234, 57, 67, 0.22);
+  border-color: rgba(234, 57, 67, 0.6);
+  color: #fca5a5;
+}
+[data-theme='light'] .pf-side-toggle .chip[data-pf-side='sell'].active {
+  color: #b91c1c;
+}
+.btn-3d-primary.sell-mode {
+  background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);
+  border-color: rgba(252, 165, 165, 0.6);
+  color: #ffffff;
+  box-shadow:
+    0 5px 0 #7f1d1d,
+    0 10px 22px rgba(234, 57, 67, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.pf-sell-avail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(234, 57, 67, 0.08);
+  border: 1px solid rgba(234, 57, 67, 0.28);
+  font-size: 0.82rem;
+}
+.pf-sell-mini {
+  border-color: rgba(234, 57, 67, 0.38) !important;
+  color: #fca5a5 !important;
+}
+[data-theme='light'] .pf-sell-mini {
+  color: #b91c1c !important;
+}
+.pf-realized-strip {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.pf-realized-strip.up {
+  background: rgba(22, 199, 132, 0.1);
+  border: 1px solid rgba(22, 199, 132, 0.32);
+  color: var(--up, #16c784);
+}
+.pf-realized-strip.down {
+  background: rgba(234, 57, 67, 0.1);
+  border: 1px solid rgba(234, 57, 67, 0.32);
+  color: var(--down, #ea3943);
+}
