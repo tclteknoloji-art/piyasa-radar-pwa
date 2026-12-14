@@ -617,17 +617,26 @@ test('Live Turkish Bank Deposit Rates parser & /api/deposit-rates endpoint retur
 });
 
 test('TEFAS T+0/T+1 fund calculator, /api/tefas endpoints, and Ali Cahit 40 bin TL / 11 gün fund advice', async () => {
-  const { SEED_TEFAS_FUNDS, calculateFundReturn, recommendBestLiquidFunds } = await import('../server/tefasFeed.js');
+  const { SEED_TEFAS_FUNDS, TefasFeed, calculateFundReturn, recommendBestLiquidFunds } = await import('../server/tefasFeed.js');
 
-  assert.equal(SEED_TEFAS_FUNDS.some((f) => f.code === 'PRY' || f.code === 'PPT'), false);
-  const pry = SEED_TEFAS_FUNDS.find((f) => f.code === 'PPN');
-  const calc = calculateFundReturn({ fund: pry, principal: 40000, days: 11 });
-  assert.ok(calc.grossGain > 400, `Expected grossGain > 400 TL, got ${calc.grossGain}`);
+  assert.equal(SEED_TEFAS_FUNDS.some((f) => f.code === 'PRY' || f.code === 'PPT' || f.code === 'NRG'), false);
+  assert.equal(SEED_TEFAS_FUNDS.find((f) => f.code === 'BGP')?.founder, 'Ak Portföy');
+  assert.equal(SEED_TEFAS_FUNDS.find((f) => f.code === 'EIL')?.founder, 'Astra Portföy');
+  assert.equal(SEED_TEFAS_FUNDS.find((f) => f.code === 'GTA')?.founder, 'Garanti Portföy');
+
+  const feedCheck = new TefasFeed();
+  assert.equal(await feedCheck.lookupFund('PRY', { allowNetwork: false }), null);
+  const yfbl = await feedCheck.lookupFund('YFBL1', { allowNetwork: false });
+  assert.ok(yfbl?.tefasUrl.endsWith('FonKod=YLB'));
+
+  const hvt = SEED_TEFAS_FUNDS.find((f) => f.code === 'HVT');
+  const calc = calculateFundReturn({ fund: hvt, principal: 40000, days: 11 });
+  assert.ok(calc.grossGain > 350, `Expected grossGain > 350 TL, got ${calc.grossGain}`);
   assert.equal(calc.stopajPct, 17.5);
   assert.ok(calc.stopajTax > 0);
-  assert.ok(calc.netGain > 350 && calc.netGain < calc.grossGain);
+  assert.ok(calc.netGain > 300 && calc.netGain < calc.grossGain);
   assert.equal(Number((calc.principal + calc.netGain).toFixed(2)), calc.finalBalance);
-  assert.ok(calc.unitsBought > 10000);
+  assert.ok(calc.unitsBought > 5000);
 
   const rec = recommendBestLiquidFunds({ funds: SEED_TEFAS_FUNDS, principal: 40000, days: 11, maxValorDays: 1 });
   assert.ok(rec.topFund);
