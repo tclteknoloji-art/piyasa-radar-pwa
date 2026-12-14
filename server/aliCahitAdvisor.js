@@ -1019,10 +1019,18 @@ function detectIntent(intentParam, question) {
     if (/(faiz|mevduat|vadeli|altın mı faiz|faizde mi|faiz mi)/.test(q)) {
       return 'compare';
     }
-    if (/(sat|bozdur|çık|kar al|kâr al|bekleyeyim|beklesin|iki gün|2 gün|3 gün)/.test(q)) {
+    const explicitSell = /(sat|bozdur|çıkayım|kar al|kâr al|satayım|satmalı|elden çıkar)/.test(q);
+    const explicitBuy = /(alacağım|alayım|almam|alınır mı|ne zaman al|alım|düğün|nişan|hemen al|düşer mi|yükselir mi)/.test(q);
+    if (explicitSell && !explicitBuy) {
       return 'sell';
     }
-    if (/(al|alım|giriş|yatırım|uygun zaman|düşer mi|yükselir mi|alınır mı)/.test(q)) {
+    if (explicitBuy) {
+      return 'buy';
+    }
+    if (/(bekleyeyim|beklesin|iki gün|2 gün|3 gün)/.test(q)) {
+      return 'sell';
+    }
+    if (/(al|yatırım|uygun zaman)/.test(q)) {
       return 'buy';
     }
   }
@@ -1489,10 +1497,128 @@ export class AliCahitAdvisor {
       );
     }
 
+    // Plain-Turkish, zero-jargon direct answer for everyday users
+    const qLower = String(question || '').toLowerCase();
+    const isUrgentBuy = /(düğün|nişan|bu hafta|yarın|hemen|acil|taksit)/.test(qLower);
+    let simpleBadge = 'KADEMELİ AL — BÖLEREK AL';
+    let simpleTone = 'gold';
+    let simpleShort = '';
+
+    if (resolvedIntent === 'fund' && fundRecommendation) {
+      const topF = fundRecommendation.recommended?.[0];
+      simpleBadge = 'EVET — PARA PİYASASI FONU UYGUN';
+      simpleTone = 'up';
+      simpleShort = topF
+        ? `${fmtTR(fundRecommendation.amount, 0)} ₺ için ${fundRecommendation.days} günde en pratik seçenek ${topF.code} (${topF.name}). Tahmini net kazanç yaklaşık +${fmtTR(topF.netGain, 0)} ₺, üstelik paranı aynı gün çekebilirsin.`
+        : 'Kısa vadeli nakit için aynı gün bozdurulabilen Para Piyasası Fonu (PPF) en risksiz ve esnek seçenektir.';
+    } else if (resolvedIntent === 'compare' && comparison?.deposit && comparison?.gold) {
+      const depNet = comparison.deposit.totalNetGain;
+      const goldBase = comparison.gold.scenarios.base.netGain;
+      const diff = goldBase - depNet;
+      if (diff > depNet * 0.12) {
+        simpleBadge = 'ALTIN BİR ADIM ÖNDE';
+        simpleTone = 'up';
+        simpleShort = `${comparison.deposit.days} günde mevduat kesin +${fmtTR(depNet, 0)} ₺ verir. Altın mevcut temposunu korursa yaklaşık +${fmtTR(goldBase, 0)} ₺ getirebilir; ama garanti değildir. Risk almak istemiyorsan yarısını faizde yarısını altında tut.`;
+      } else if (diff < -depNet * 0.08) {
+        simpleBadge = 'FAİZ DAHA GÜVENLİ VE AVANTAJLI';
+        simpleTone = 'gold';
+        simpleShort = `${comparison.deposit.days} gün gibi kısa sürede TL mevduat kesin +${fmtTR(depNet, 0)} ₺ kazandırır. Altının alış-satış farkını çıkarıp bunu geçmesi zor; bu vadede mevduat daha mantıklı görünüyor.`;
+      } else {
+        simpleBadge = 'YARI YARIYA BÖLMEK EN MANTIKLISI';
+        simpleTone = 'gold';
+        simpleShort = `Mevduat kesin +${fmtTR(depNet, 0)} ₺ veriyor, altın ise buna yakın bir senaryoda. Tek tarafa bağlanmak yerine parayı yarı yarıya bölmek seni sürprizden korur.`;
+      }
+    } else if (resolvedIntent === 'sell') {
+      if (tech.gauge.score >= 25 && !tech.gauge.overbought) {
+        simpleBadge = 'HAYIR — 2–3 GÜN BEKLE';
+        simpleTone = 'up';
+        simpleShort = `${name} şu an yükseliş havasında. Acil nakit ihtiyacın yoksa hemen bozdurmak yerine 2–3 gün daha izlemen daha iyi fiyat yakalamanı sağlayabilir.`;
+      } else if (tech.gauge.overbought) {
+        simpleBadge = 'EVET — ŞİMDİ SATABİLİRSİN';
+        simpleTone = 'gold';
+        simpleShort = `${name} son günlerde hızlı yükselip şişti, kısa bir geri çekilme gelebilir. Satmayı düşünüyorsan şimdi en azından bir kısmını bozdurmak mantıklı.`;
+      } else {
+        simpleBadge = 'EVET — İHTİYACIN VARSA SAT';
+        simpleTone = 'down';
+        simpleShort = `${name} şu an güçlü bir yükseliş göstermiyor. Nakit ihtiyacın varsa beklemek ekstra kazanç garantisi vermiyor, parça parça bozdurabilirsin.`;
+      }
+    } else {
+      // buy / overview
+      if (tech.gauge.overbought) {
+        simpleBadge = isUrgentBuy ? 'HEPSİNİ ALMA — YARISINI BEKLE' : 'HAYIR — BİRAZ BEKLE';
+        simpleTone = 'gold';
+        simpleShort = isUrgentBuy
+          ? `${name} son günlerde çok hızlı yükseldi, hafta içinde kısa bir düşüş olabilir. Hepsini bugün alma; acil kısmını al, kalanını birkaç gün izleyip düşüşte tamamla.`
+          : `${name} son günlerde fazla hızlı yükseldi, küçük bir geri çekilme riski var. Bugün acele etmek yerine ${fmtPrice(tech.levels.support1)} civarına inmesini beklemen daha avantajlı olur.`;
+      } else if (tech.gauge.score >= 20) {
+        simpleBadge = isUrgentBuy ? 'EVET — YARISINI BUGÜN AL' : 'EVET — KADEMELİ AL';
+        simpleTone = 'up';
+        simpleShort = isUrgentBuy
+          ? `${name} yukarı yönlü gidiyor; tamamen beklersen hafta içinde daha pahalıya alma riskin var. İhtiyacının yarısını bugün al, kalanını hafta içi ufak bir düşüş olursa tamamla.`
+          : `${name} şu an yükseliş eğiliminde. Tek seferde tüm paranla girmek yerine yarısını bugün alıp kalanını düşüş günlerine bırakmak en güvenli yol.`;
+      } else if (tech.gauge.score <= -20) {
+        simpleBadge = 'HAYIR — ŞİMDİ ACELE ETME';
+        simpleTone = 'down';
+        simpleShort = isUrgentBuy
+          ? `${name} şu an düşüş baskısı altında. Bugün hepsini almak yerine birkaç gün bekle; fiyat ${fmtPrice(tech.levels.support1)} civarında durulursa daha ucuza alabilirsin.`
+          : `${name} şu an zayıf seyrediyor. Hemen almak yerine fiyatın durulmasını bekleyip ${fmtPrice(tech.levels.support1)} civarından parça parça almak daha mantıklı.`;
+      } else {
+        simpleBadge = 'KADEMELİ AL — BÖLEREK AL';
+        simpleTone = 'gold';
+        simpleShort = isUrgentBuy
+          ? `${name} bu hafta net bir sıçrama ya da sert düşüş göstermiyor, yatay gidiyor. İhtiyacını 2–3 parçaya bölüp farklı günlerde alırsan en dengeli fiyatı yakalarsın.`
+          : `${name} şu an ne çok ucuz ne çok pahalı, yatay seyrediyor. Paranı 2–3 parçaya bölerek farklı günlerde almak seni ters zamandan korur.`;
+      }
+    }
+
+    const plainTrend =
+      tech.return1MPct >= 3
+        ? `Son 1 ayda %${fmtTR(tech.return1MPct, 1)} yükseldi — piyasa alıcılı ama hızlı çıktığı için ara sıra ufak düşüşler normal.`
+        : tech.return1MPct <= -2
+          ? `Son 1 ayda %${fmtTR(Math.abs(tech.return1MPct), 1)} geriledi — satıcılar biraz daha baskın, acele etmeye gerek yok.`
+          : `Son 1 ayda %${fmtTR(tech.return1MPct, 1)} ile sakin ve yatay bir seyir var.`;
+
+    const plainPolitics =
+      topHeadlineTR || topHeadlineWorld
+        ? `Gündem: ${topHeadlineTR ? `Türkiye'de "${topHeadlineTR}"` : ''}${topHeadlineTR && topHeadlineWorld ? '; ' : ''}${
+            topHeadlineWorld ? `Dünyada "${topHeadlineWorld}"` : ''
+          }. ${
+            news.sentimentScore >= 1
+              ? 'Haber akışı genel olarak fiyatları yukarı destekliyor.'
+              : news.sentimentScore <= -1
+                ? 'Haber akışı kısa vadede fiyatlar üzerinde biraz baskı yaratıyor.'
+                : 'Siyasi ve ekonomik gündem şu an dengeli, sert bir şok görünmüyor.'
+          }`
+        : 'Merkez bankalarının faiz kararları, enflasyon ve dünya gündemi fiyatları doğrudan etkiliyor; önemli veri günlerinde ani oynaklık olabilir.';
+
+    const plainCalendar =
+      calendar.nextCritical && calendar.nextCritical.daysLeft <= 7
+        ? `Dikkat: Önümüzdeki günlerde "${calendar.nextCritical.title}" açıklaması var (${calendar.nextCritical.countdownLabel}). Açıklama günü fiyatlar bir anda oynayabilir.`
+        : null;
+
+    const plainWhy = [
+      `Piyasa durumu: ${plainTrend}`,
+      plainPolitics,
+      `Fiyat rehberi: Şu an ${fmtPrice(tech.current)}. Düşüş olursa ${fmtPrice(tech.levels.support1)} civarı daha uygun alım yeri; ${fmtPrice(tech.levels.resistance1)} üzeri ise kısa vadede pahalı bölge.`,
+      ...(plainCalendar ? [plainCalendar] : [])
+    ];
+
+    const simpleAnswer = {
+      badge: simpleBadge,
+      tone: simpleTone,
+      shortSummary: simpleShort,
+      plainWhy,
+      priceGuide: {
+        now: fmtPrice(tech.current),
+        goodBuy: fmtPrice(tech.levels.support1),
+        expensive: fmtPrice(tech.levels.resistance1)
+      }
+    };
+
     return {
       advisor: {
         name: 'Ali Cahit',
-        title: 'Kıdemli Yatırım Danışmanı (YZ Analiz Motoru)',
+        title: 'Kişisel Finans Asistanı',
         generatedAt: Date.now()
       },
       symbol: cleanSymbol,
@@ -1505,6 +1631,7 @@ export class AliCahitAdvisor {
       verdict,
       verdictTone,
       confidence,
+      simpleAnswer,
       live: {
         buy: liveBuy,
         sell: livePrice,
@@ -1567,7 +1694,7 @@ export class AliCahitAdvisor {
       commentary: paragraphs,
       news,
       disclaimer:
-        'Yasal Uyarı (SPK): Ali Cahit YZ analizleri; 5 yıllık ve 10/15/30/50/180 günlük tarihsel fiyat verileri, kademeli mevduat faizi matematiği ve güncel haber akışının otomatik sentezidir. SPK mevzuatı kapsamında yatırım danışmanlığı veya kesin al/sat tavsiyesi niteliği taşımaz.'
+        'Bilgilendirme: Ali Cahit Asistan yanıtları geçmiş fiyat verileri, mevduat matematiği ve güncel ekonomi haberlerinin özetidir. SPK kapsamında yatırım tavsiyesi değildir.'
     };
   }
 }

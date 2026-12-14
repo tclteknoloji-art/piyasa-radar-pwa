@@ -1559,8 +1559,27 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
             expected="literal note text rendered, 0 injected HTML tags, window.__xss falsy",
         )
 
-        # 6b. Ali Cahit form accepts 100000 TL & decimal interest rates with zero HTML5 step validation error
+        # 6b. Ali Cahit Asistan: wedding gold question shows immediate plain-Turkish answer right below input + 100000 TL form works
         navigate_to_view(page, "advisor")
+        page.fill("#advisorQuestion", "Düğün için gram altın alacağım bu hafta düşer mi yükselir mi şimdi mi alayım bekleyeyim mi")
+        page.locator("#advisorSubmitBtn").click()
+        page.wait_for_selector("#advisorQuickAnswer .adv-verdict-pill", timeout=5000)
+        quick_pos = page.evaluate(
+            """() => {
+                const qRect = document.getElementById('advisorQuestion')?.getBoundingClientRect();
+                const aRect = document.getElementById('advisorQuickAnswer')?.getBoundingClientRect();
+                const tRect = document.getElementById('advisorExecTabs')?.getBoundingClientRect();
+                const badge = document.querySelector('#advisorQuickAnswer .adv-verdict-pill')?.innerText || '';
+                const shortTxt = document.querySelector('#advisorQuickAnswer .adv-short-text')?.innerText || '';
+                return {
+                    belowInput: Boolean(qRect && aRect && aRect.top >= qRect.bottom - 2),
+                    aboveTabs: Boolean(aRect && tRect && aRect.bottom <= tRect.top + 40),
+                    hasBadge: badge.length >= 4,
+                    hasShort: shortTxt.length >= 20
+                };
+            }"""
+        )
+        page.evaluate("() => { const d = document.getElementById('advisorSettingsDetails'); if (d) d.open = true; }")
         page.fill("#advisorAmount", "100000")
         page.fill("#advisorWelcomeRate", "43.25")
         page.fill("#advisorFollowUpRate", "37.75")
@@ -1575,12 +1594,18 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         state.record(
             "e2e",
             "advisor_form_100000_no_step_validation_error",
-            form_valid and "100.000" in adv_text and "Net Faiz" in adv_text,
+            form_valid
+            and quick_pos["belowInput"]
+            and quick_pos["aboveTabs"]
+            and quick_pos["hasBadge"]
+            and quick_pos["hasShort"]
+            and "100.000" in adv_text
+            and "Net Faiz" in adv_text,
             viewport="390x844",
             view="advisor",
-            selector="#advisorForm, #advisorResult",
-            actual=f"formValid={form_valid}, has100k={'100.000' in adv_text}, hasNetFaiz={'Net Faiz' in adv_text}",
-            expected="formValid=True and #advisorResult shows 100.000 ₺ net deposit calculation",
+            selector="#advisorForm, #advisorQuickAnswer, #advisorResult",
+            actual=f"quick={json.dumps(quick_pos)}, formValid={form_valid}, has100k={'100.000' in adv_text}, hasNetFaiz={'Net Faiz' in adv_text}",
+            expected="immediate plain-Turkish answer below #advisorQuestion above tabs, formValid=True, and #advisorResult shows 100.000 ₺",
         )
 
         # 6c. Best Execution TL Budget Mode (5000 TL -> exact grams) inside Banka vs Dövizci Executive Tab

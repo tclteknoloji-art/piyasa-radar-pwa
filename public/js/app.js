@@ -4437,6 +4437,7 @@ function applySelectedDepositBank(triggerAnalyze = true, srcLabel = 'Canlı') {
 // =========================================================================
 async function runAliCahitAnalysis() {
   const resultEl = $('advisorResult');
+  const quickEl = $('advisorQuickAnswer');
   const submitBtn = $('advisorSubmitBtn');
   if (!resultEl) return;
 
@@ -4453,11 +4454,12 @@ async function runAliCahitAnalysis() {
 
   if (submitBtn) {
     submitBtn.disabled = true;
-    submitBtn.textContent = 'Taranıyor...';
+    submitBtn.textContent = 'Bakıyor...';
   }
-  resultEl.innerHTML = `<div class="card"><div class="empty-state">Ali Cahit, ${escapeHtml(
-    symbol
-  )} için 10/15/30/50/180 günlük ve 5 yıllık verileri, kademeli mevduat faizini ve Türkiye + Dünya gündemini hesaplıyor...</div></div>`;
+  if (quickEl) {
+    quickEl.innerHTML = `<div class="adv-quick-loading">Ali Cahit Asistan piyasa ve gündemi kontrol ediyor...</div>`;
+  }
+  resultEl.innerHTML = `<div class="card"><div class="empty-state">Ali Cahit Asistan detaylı verileri hazırlıyor...</div></div>`;
 
   try {
     const params = new URLSearchParams({ symbol, intent, amount, welcomeRate, followUpRate });
@@ -4475,20 +4477,56 @@ async function runAliCahitAnalysis() {
     }
     renderAliCahitReport(report);
   } catch (err) {
-    resultEl.innerHTML = `<div class="card"><div class="empty-state">Ali Cahit analizi şu an alınamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin.</div></div>`;
+    if (quickEl) {
+      quickEl.innerHTML = `<div class="adv-quick-loading">Şu an yanıt alınamadı. İnternetini kontrol edip tekrar dene.</div>`;
+    }
+    resultEl.innerHTML = `<div class="card"><div class="empty-state">Ali Cahit Asistan analizi şu an alınamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin.</div></div>`;
     console.warn('Ali Cahit error:', err);
   } finally {
     state.advisorLoading = false;
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Analiz Et';
+      submitBtn.textContent = 'Sor';
     }
   }
 }
 
 function renderAliCahitReport(report) {
   const resultEl = $('advisorResult');
+  const quickEl = $('advisorQuickAnswer');
   if (!resultEl || !report) return;
+
+  if (quickEl && report.simpleAnswer) {
+    const sa = report.simpleAnswer;
+    const toneCls = sa.tone === 'up' ? 'up' : sa.tone === 'down' ? 'down' : 'gold';
+    const whyHtml = (sa.plainWhy || [])
+      .map((item) => `<li>${escapeHtml(item)}</li>`)
+      .join('');
+    const pg = sa.priceGuide || {};
+    quickEl.innerHTML = `
+      <div class="adv-quick-top">
+        <span class="adv-verdict-pill ${toneCls}">${escapeHtml(sa.badge)}</span>
+        <span class="inst-code mono">${escapeHtml(report.name || report.symbol)}</span>
+      </div>
+      <p class="adv-short-text">${escapeHtml(sa.shortSummary)}</p>
+      <details class="adv-explain-details">
+        <summary class="adv-explain-summary">Detaylı açıklamayı oku (Piyasa, ekonomi ve gündem)</summary>
+        <div class="adv-explain-body">
+          <ul class="adv-why-list">${whyHtml}</ul>
+          ${
+            pg.now
+              ? `<div class="adv-price-guide">
+                  <div class="adv-pg-item"><span>Şu An</span><strong class="mono">${escapeHtml(pg.now)}</strong></div>
+                  <div class="adv-pg-item"><span>Uygun Alım</span><strong class="mono change-up">${escapeHtml(pg.goodBuy)}</strong></div>
+                  <div class="adv-pg-item"><span>Pahalı Bölge</span><strong class="mono change-down">${escapeHtml(pg.expensive)}</strong></div>
+                </div>`
+              : ''
+          }
+          <p class="adv-mini-note">${escapeHtml(report.disclaimer || '')}</p>
+        </div>
+      </details>
+    `;
+  }
 
   const dec = report.decimals ?? 2;
   const cur = report.currency || '';
@@ -5294,7 +5332,7 @@ async function openBistDetailDrawer(symbol) {
       <!-- Sticky Executive Action Bar -->
       <div class="exec-action-bar">
         <button type="button" class="btn btn-primary" id="bistDrawerAddPfBtn">+ Portföye Ekle</button>
-        <button type="button" class="btn" id="bistDrawerAskAiBtn">Ali Cahit YZ →</button>
+        <button type="button" class="btn" id="bistDrawerAskAiBtn">Ali Cahit Asistan →</button>
         <button type="button" class="btn" id="bistDrawerChartBtn">Grafik ↓</button>
       </div>
     `;

@@ -4696,3 +4696,158 @@ body.ui-compact .capital-planner-card .planner-tier-note {
   flex-wrap: wrap;
   margin-top: 10px;
 }
+
+/* ===== Ali Cahit Asistan: modern, sade soru-cevap kartı ===== */
+.adv-q-input {
+  font-size: 1rem;
+  min-height: 46px;
+}
+.adv-quick-answer {
+  margin-top: 4px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(212, 175, 55, 0.32);
+  background: rgba(212, 175, 55, 0.06);
+  display: grid;
+  gap: 10px;
+}
+.adv-quick-loading {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+.adv-quick-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.adv-verdict-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+.adv-verdict-pill.up {
+  background: rgba(22, 199, 132, 0.18);
+  color: var(--up, #16c784);
+  border: 1px solid rgba(22, 199, 132, 0.42);
+}
+.adv-verdict-pill.down {
+  background: rgba(234, 57, 67, 0.16);
+  color: var(--down, #ea3943);
+  border: 1px solid rgba(234, 57, 67, 0.4);
+}
+.adv-verdict-pill.gold {
+  background: rgba(212, 175, 55, 0.18);
+  color: var(--gold, #d4af37);
+  border: 1px solid rgba(212, 175, 55, 0.42);
+}
+.adv-short-text {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.55;
+  font-weight: 500;
+  color: var(--text);
+}
+.adv-explain-details {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+}
+.adv-explain-summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--gold, #d4af37);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  list-style: none;
+}
+.adv-explain-summary::-webkit-details-marker {
+  display: none;
+}
+.adv-explain-summary::after {
+  content: '▾';
+  margin-left: auto;
+  font-size: 0.9rem;
+}
+.adv-explain-details[open] .adv-explain-summary::after {
+  content: '▴';
+}
+.adv-explain-body {
+  display: grid;
+  gap: 10px;
+  padding-top: 6px;
+}
+.adv-why-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+.adv-price-guide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.adv-pg-item {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.adv-pg-item span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.adv-pg-item strong {
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+.adv-mini-note {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.adv-settings-details {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 0 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.adv-settings-summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  list-style: none;
+}
+.adv-settings-summary::-webkit-details-marker {
+  display: none;
+}
+.adv-settings-summary::after {
+  content: '▾';
+  margin-left: auto;
+}
+.adv-settings-details[open] .adv-settings-summary::after {
+  content: '▴';
+}
+.adv-settings-body {
+  display: grid;
+  gap: 12px;
+  padding: 8px 0 14px;
+}

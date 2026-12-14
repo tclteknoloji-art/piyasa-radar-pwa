@@ -1019,3 +1019,22 @@ test('Portfolio add-more lots: weighted average cost, unrealized & realized P/L 
   assert.ok(Math.abs(summary.totalRealizedPnl - 4 * (6000 - 5800)) < 1e-6);
   assert.ok(Math.abs(summary.totalUnrealizedPnl - holdings.reduce((a, h) => a + h.unrealizedPnl, 0)) < 1e-6);
 });
+
+test('Ali Cahit Asistan: wedding gold buy question with "düşerse bekleyeyim" resolves as buy and returns plain-Turkish simpleAnswer', async () => {
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const q = encodeURIComponent('Düğün için gram altın alacağım bu hafta düşer mi yükselir mi yükselirse hemen alayım düşerse bekleyeyim');
+    const res = await fetch(`${base}/api/advisor/analyze?symbol=GRAM24&q=${q}`);
+    assert.equal(res.status, 200);
+    const report = await res.json();
+    assert.equal(report.intent, 'buy');
+    assert.ok(report.simpleAnswer && typeof report.simpleAnswer.badge === 'string' && report.simpleAnswer.badge.length > 4);
+    assert.ok(typeof report.simpleAnswer.shortSummary === 'string' && report.simpleAnswer.shortSummary.length > 20);
+    assert.ok(Array.isArray(report.simpleAnswer.plainWhy) && report.simpleAnswer.plainWhy.length >= 3);
+    assert.ok(!report.disclaimer.includes('YZ'));
+  } finally {
+    server.close();
+  }
+});
