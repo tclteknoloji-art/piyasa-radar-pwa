@@ -236,29 +236,49 @@
           </div>
 
           <div class="karma-side-stack">
-            <!-- 4 Tactile 3D Brushed Gold Quick Action Keys -->
-            <div class="btn-3d-gold-grid" aria-label="Hızlı 3D işlemler">
-              <button type="button" class="btn-3d-gold" id="quickAliCahitBtn">
-                <span class="btn-3d-icon" aria-hidden="true">AI</span>
-                <span>Ali Cahit Asistan</span>
+            <!-- NASA-Style Live Telemetry Sparkline Deck (4 Visual Cards: Gram Altın, USD, EUR, Ons) -->
+            <div class="nasa-telemetry-grid" id="nasaTelemetryGrid" aria-label="Canlı piyasa telemetri kartları">
+              <button type="button" class="nasa-tile" data-nasa-sym="GRAM24">
+                <div class="nasa-tile-head">
+                  <span class="nasa-tile-code">GRAM 24K</span>
+                  <span class="nasa-tile-chg mono" id="nasaChgGRAM24">—</span>
+                </div>
+                <strong class="nasa-tile-price mono" id="nasaPriceGRAM24">—</strong>
+                <svg class="nasa-spark-svg" id="nasaSparkGRAM24" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <div class="nasa-range-track"><i id="nasaRangeGRAM24" style="width: 50%"></i></div>
               </button>
-              <button type="button" class="btn-3d-gold" id="quickAltinFaizBtn">
-                <span class="btn-3d-icon" aria-hidden="true">%</span>
-                <span>Altın vs Faiz</span>
+              <button type="button" class="nasa-tile" data-nasa-sym="USDTRY">
+                <div class="nasa-tile-head">
+                  <span class="nasa-tile-code">USD / TL</span>
+                  <span class="nasa-tile-chg mono" id="nasaChgUSDTRY">—</span>
+                </div>
+                <strong class="nasa-tile-price mono" id="nasaPriceUSDTRY">—</strong>
+                <svg class="nasa-spark-svg" id="nasaSparkUSDTRY" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <div class="nasa-range-track"><i id="nasaRangeUSDTRY" style="width: 50%"></i></div>
               </button>
-              <button type="button" class="btn-3d-gold" id="quickBankaDovizBtn">
-                <span class="btn-3d-icon" aria-hidden="true">€/$</span>
-                <span>Banka / Dövizci</span>
+              <button type="button" class="nasa-tile" data-nasa-sym="EURTRY">
+                <div class="nasa-tile-head">
+                  <span class="nasa-tile-code">EUR / TL</span>
+                  <span class="nasa-tile-chg mono" id="nasaChgEURTRY">—</span>
+                </div>
+                <strong class="nasa-tile-price mono" id="nasaPriceEURTRY">—</strong>
+                <svg class="nasa-spark-svg" id="nasaSparkEURTRY" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <div class="nasa-range-track"><i id="nasaRangeEURTRY" style="width: 50%"></i></div>
               </button>
-              <button type="button" class="btn-3d-gold" id="quickFundsBtn">
-                <span class="btn-3d-icon" aria-hidden="true">FON</span>
-                <span>TEFAS Fonlar</span>
+              <button type="button" class="nasa-tile" data-nasa-sym="ONS">
+                <div class="nasa-tile-head">
+                  <span class="nasa-tile-code">ONS ALTIN</span>
+                  <span class="nasa-tile-chg mono" id="nasaChgONS">—</span>
+                </div>
+                <strong class="nasa-tile-price mono" id="nasaPriceONS">—</strong>
+                <svg class="nasa-spark-svg" id="nasaSparkONS" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <div class="nasa-range-track"><i id="nasaRangeONS" style="width: 50%"></i></div>
               </button>
             </div>
 
-            <!-- Karma A Split Pro Card: 3D Speedometer Gauge + Ali Cahit Live Banka vs Dövizci Alert -->
+            <!-- NASA Cockpit Split: 3D Technical Gauge + Live Market Pulse Heatmap -->
             <div class="card karma-pro-split">
-              <div class="karma-gauge-col" id="karmaGaugeCol" role="button" tabindex="0" title="Seçili varlığın 5 yıllık Ali Cahit analizini aç">
+              <div class="karma-gauge-col" id="karmaGaugeCol" role="button" tabindex="0" title="Seçili varlığın teknik özetini incele">
                 <span class="radar-kicker" id="karmaGaugeKicker">GRAM ALTIN • ANLIK İVME</span>
                 <svg class="gauge-3d-svg" viewBox="0 0 180 105" role="img" aria-label="Teknik özet kadranı">
                   <defs>
@@ -282,15 +302,13 @@
 
               <div class="karma-ai-col">
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px">
-                  <span class="radar-kicker">ALİ CAHİT CANLI UYARI</span>
-                  <span class="tag gold">Asistan</span>
+                  <span class="radar-kicker">PİYASA ISI HARİTASI</span>
+                  <span class="tag gold">CANLI</span>
                 </div>
-                <p class="karma-ai-text" id="karmaAliCahitAlert">
-                  Yapı Kredi, en iyi banka ve serbest piyasa kurları canlı karşılaştırılıyor...
+                <div class="nasa-heatmap-grid" id="nasaHeatmapGrid" aria-label="Canlı piyasa ısı haritası"></div>
+                <p class="nasa-spread-note" id="karmaAliCahitAlert">
+                  Banka ve serbest piyasa farkı taranıyor...
                 </p>
-                <button type="button" class="mini-btn karma-ai-cta" id="karmaOpenBestExecBtn">
-                  Banka vs Dövizci Hesapla →
-                </button>
               </div>
             </div>
           </div>
@@ -1493,21 +1511,11 @@
         </svg>
         <span>Piyasalar</span>
       </button>
-      <button class="bottom-nav-btn" data-view="advisor">
+      <button class="bottom-nav-btn" data-view="funds">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4z" />
-          <path d="M6 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+          <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
         </svg>
-        <span>Ali Cahit</span>
-      </button>
-      <button class="bottom-nav-btn" data-view="converter">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="17 1 21 5 17 9" />
-          <path d="M3 11V9a4 4 0 0 1 4-4h14" />
-          <polyline points="7 23 3 19 7 15" />
-          <path d="M21 13v2a4 4 0 0 1-4 4H3" />
-        </svg>
-        <span>Çevirici</span>
+        <span>Fonlar</span>
       </button>
       <button class="bottom-nav-btn" data-view="portfolio">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1516,6 +1524,13 @@
           <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
         </svg>
         <span>Portföy</span>
+      </button>
+      <button class="bottom-nav-btn" data-view="advisor">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4z" />
+          <path d="M6 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+        </svg>
+        <span>Asistan</span>
       </button>
       <button class="bottom-nav-btn" data-view="banks">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

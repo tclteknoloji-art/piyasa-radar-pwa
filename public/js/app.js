@@ -3157,6 +3157,23 @@ function bindInteractions() {
     renderOpportunityRadar();
   });
 
+  const onNasaTilePick = (e) => {
+    const tile = e.target.closest('[data-nasa-sym]');
+    if (!tile) return;
+    const sym = tile.dataset.nasaSym;
+    if (!sym) return;
+    if (sym === 'GRAM24' || sym === 'USDTRY' || sym === 'EURTRY') {
+      state.radarAsset = sym;
+      state.radarScanIdx = 0;
+      const chip = $('radarAssetGroup')?.querySelector(`[data-radar-asset="${sym}"]`);
+      if (chip) setActiveChip($('radarAssetGroup'), chip);
+    }
+    selectChartSymbol(sym, { scrollOnMobile: true });
+    renderOpportunityRadar();
+  };
+  $('nasaTelemetryGrid')?.addEventListener('click', onNasaTilePick);
+  $('nasaHeatmapGrid')?.addEventListener('click', onNasaTilePick);
+
   $('quickAliCahitBtn')?.addEventListener('click', () => {
     state.advisorIntent = 'overview';
     const chip = $('advisorIntentGroup')?.querySelector('[data-intent="overview"]');
@@ -4082,7 +4099,99 @@ function ensureHomeTechAnalysis(asset) {
     });
 }
 
+const NASA_SPARK_IDS = ['GRAM24', 'USDTRY', 'EURTRY', 'ONS'];
+const NASA_HEAT_IDS = ['GRAM24', 'HAS', 'CEYREK', 'YARIM', 'TAM', 'ONS', 'USDTRY', 'EURTRY'];
+
+function buildSparklineSvg(points, color) {
+  if (!points.length) return '';
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = Math.max(1e-6, max - min);
+  const w = 120;
+  const h = 32;
+  const pad = 3;
+  const coords = points.map((v, i) => {
+    const x = points.length === 1 ? w / 2 : (i / (points.length - 1)) * w;
+    const y = h - pad - ((v - min) / span) * (h - pad * 2);
+    return [Number(x.toFixed(1)), Number(y.toFixed(1))];
+  });
+  const lineD = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x},${y}`).join(' ');
+  const areaD = `${lineD} L${w},${h} L0,${h} Z`;
+  const [lx, ly] = coords[coords.length - 1];
+  return `<path d="${areaD}" fill="${color}" fill-opacity="0.14" /><path d="${lineD}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /><circle cx="${lx}" cy="${ly}" r="2.4" fill="${color}" />`;
+}
+
+function renderNasaTelemetry() {
+  if (!state.nasaTickTrail) state.nasaTickTrail = {};
+  const activeRadar = state.radarAsset || 'GRAM24';
+
+  for (const id of NASA_SPARK_IDS) {
+    const q = state.quotesMap[id];
+    if (!q) continue;
+    const priceEl = $(`nasaPrice${id}`);
+    const chgEl = $(`nasaChg${id}`);
+    const sparkEl = $(`nasaSpark${id}`);
+    const rangeEl = $(`nasaRange${id}`);
+    const tile = document.querySelector(`.nasa-tile[data-nasa-sym="${id}"]`);
+    const chg = Number(q.changePct || 0);
+    const toneColor = chg > 0.05 ? '#16c784' : chg < -0.05 ? '#ea3943' : '#d4af37';
+
+    if (tile) tile.classList.toggle('active', id === activeRadar || id === state.selectedSymbol);
+    if (priceEl) {
+      priceEl.textContent =
+        q.currency === 'USD' ? `$${formatNumber(q.sell, 1)}` : formatTRY(q.sell, id === 'GRAM24' ? 0 : 2);
+    }
+    if (chgEl) {
+      chgEl.textContent = formatPct(chg);
+      chgEl.className = `nasa-tile-chg mono ${chg >= 0 ? 'change-up' : 'change-down'}`;
+    }
+
+    const low = Number(q.low || q.sell * 0.995);
+    const high = Number(q.high || q.sell * 1.005);
+    const posPct = Math.max(4, Math.min(96, ((q.sell - low) / Math.max(1e-6, high - low)) * 100));
+    if (rangeEl) {
+      rangeEl.style.width = `${posPct.toFixed(1)}%`;
+      rangeEl.style.background = toneColor;
+    }
+
+    if (!state.nasaTickTrail[id]) {
+      const openEst = q.sell / (1 + chg / 100 || 1);
+      const mid1 = (openEst + low) / 2;
+      const mid2 = (low + high) / 2;
+      const mid3 = (mid2 + q.sell) / 2;
+      state.nasaTickTrail[id] = [openEst, mid1, low, mid2, high * 0.999, mid3, q.sell];
+    } else {
+      const trail = state.nasaTickTrail[id];
+      if (Math.abs(trail[trail.length - 1] - q.sell) > 1e-6) {
+        trail.push(q.sell);
+        if (trail.length > 18) trail.shift();
+      }
+    }
+    if (sparkEl) {
+      sparkEl.innerHTML = buildSparklineSvg(state.nasaTickTrail[id], toneColor);
+    }
+  }
+
+  const heatGrid = $('nasaHeatmapGrid');
+  if (heatGrid) {
+    const cellsHtml = NASA_HEAT_IDS.map((id) => {
+      const q = state.quotesMap[id];
+      if (!q) return '';
+      const chg = Number(q.changePct || 0);
+      const cls = chg >= 0.6 ? 'heat-up-strong' : chg > 0.05 ? 'heat-up' : chg <= -0.6 ? 'heat-down-strong' : chg < -0.05 ? 'heat-down' : 'heat-flat';
+      const label =
+        id === 'GRAM24' ? 'Gram' : id === 'USDTRY' ? 'USD' : id === 'EURTRY' ? 'EUR' : id === 'ONS' ? 'Ons' : q.shortName.split(' ')[0];
+      return `<button type="button" class="nasa-heat-cell ${cls}" data-nasa-sym="${id}" title="${escapeHtml(q.name)}">
+        <span class="nasa-heat-name">${escapeHtml(label)}</span>
+        <strong class="mono">${escapeHtml(formatPct(chg))}</strong>
+      </button>`;
+    }).join('');
+    if (cellsHtml) heatGrid.innerHTML = cellsHtml;
+  }
+}
+
 function renderOpportunityRadar() {
+  renderNasaTelemetry();
   const asset = state.radarAsset || 'GRAM24';
   const quote = state.quotesMap[asset];
   const bankSnapshot = state.banksByAsset[asset];
