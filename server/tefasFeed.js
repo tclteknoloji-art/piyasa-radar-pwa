@@ -15,44 +15,11 @@ export const TEFAS_STOPAJ_RATES = {
   hisse: 0.0
 };
 
-// Verified December 2026 Turkish TEFAS fund catalog (real codes, valör & stopaj rules)
+// SPK 17.09.2026 (2026/60-61) liquidated/closed funds — excluded from active catalog & recommendations
+export const LIQUIDATED_FUNDS = new Set(['PRY', 'PNU', 'PKM', 'PPT', 'PSE']);
+
+// Verified December 2026 active Turkish TEFAS fund catalog (real codes, valör & stopaj rules)
 export const SEED_TEFAS_FUNDS = [
-  {
-    code: 'PRY',
-    name: 'Pusula Portföy Para Piyasası (TL) Fonu',
-    founder: 'Pusula Portföy',
-    category: 'ppf',
-    categoryLabel: 'Para Piyasası',
-    unitPrice: 1.84265,
-    return1m: 3.86,
-    return3m: 12.14,
-    return1y: 54.2,
-    buyValor: 0,
-    sellValor: 0,
-    cutoffTime: '13:30',
-    stopajPct: 17.5,
-    risk: 1,
-    isKatilim: false,
-    note: '13:30 öncesi emirde T+0 aynı gün nakit • Kısa vade lideri'
-  },
-  {
-    code: 'PPT',
-    name: 'Atlas Portföy Para Piyasası (TL) Fonu',
-    founder: 'Atlas Portföy',
-    category: 'ppf',
-    categoryLabel: 'Para Piyasası',
-    unitPrice: 2.31842,
-    return1m: 3.82,
-    return3m: 12.02,
-    return1y: 53.7,
-    buyValor: 0,
-    sellValor: 0,
-    cutoffTime: '13:30',
-    stopajPct: 17.5,
-    risk: 1,
-    isKatilim: false,
-    note: 'Alım T+0 / Satım T+0 • 13:30 öncesi aynı gün hesaba geçer'
-  },
   {
     code: 'PPN',
     name: 'Nurol Portföy Para Piyasası (TL) Fonu',

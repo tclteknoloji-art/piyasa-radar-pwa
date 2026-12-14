@@ -2331,21 +2331,21 @@ function loadSamplePortfolio(tierTry = null) {
   const g24 = getUnitTryPrice('GRAM24', allMap, 'sell') || 6200;
   const usd = getUnitTryPrice('USDTRY', allMap, 'sell') || 51.2;
   const thyao = getUnitTryPrice('THYAO', allMap, 'sell') || 324.5;
-  const pry = getUnitTryPrice('PRY', allMap, 'sell') || 1.8426;
+  const ylb = getUnitTryPrice('YLB', allMap, 'sell') || 2.0247;
 
   if (tierTry && Number(tierTry) > 0) {
     const t = Number(tierTry);
     if (t <= 5000) {
       state.portfolioTx = [
         { id: 's1', asset: 'GRAM24', side: 'buy', qty: Number(((t * 0.45) / g24).toFixed(3)), unitPrice: Number((g24 * 0.93).toFixed(2)), date: '2026-09-12', includeBsmv: true },
-        { id: 's2', asset: 'PRY', side: 'buy', qty: Math.max(1, Math.round((t * 0.35) / pry)), unitPrice: Number((pry * 0.96).toFixed(4)), date: '2026-10-15', includeBsmv: false },
+        { id: 's2', asset: 'YLB', side: 'buy', qty: Math.max(1, Math.round((t * 0.35) / ylb)), unitPrice: Number((ylb * 0.96).toFixed(4)), date: '2026-10-15', includeBsmv: false },
         { id: 's3', asset: 'THYAO', side: 'buy', qty: Math.max(1, Math.round((t * 0.2) / thyao)), unitPrice: Number((thyao * 0.94).toFixed(2)), date: '2026-10-28', includeBsmv: false }
       ];
       state.pfGoalTry = 10000;
     } else if (t >= 1000000) {
       state.portfolioTx = [
         { id: 's1', asset: 'GRAM24', side: 'buy', qty: Number(((t * 0.3) / g24).toFixed(2)), unitPrice: Number((g24 * 0.89).toFixed(2)), date: '2026-06-18', includeBsmv: true },
-        { id: 's2', asset: 'PRY', side: 'buy', qty: Math.max(1, Math.round((t * 0.25) / pry)), unitPrice: Number((pry * 0.965).toFixed(4)), date: '2026-10-20', includeBsmv: false },
+        { id: 's2', asset: 'YLB', side: 'buy', qty: Math.max(1, Math.round((t * 0.25) / ylb)), unitPrice: Number((ylb * 0.965).toFixed(4)), date: '2026-10-20', includeBsmv: false },
         { id: 's3', asset: 'THYAO', side: 'buy', qty: Math.max(1, Math.round((t * 0.25) / thyao)), unitPrice: Number((thyao * 0.91).toFixed(2)), date: '2026-08-14', includeBsmv: false },
         { id: 's4', asset: 'USDTRY', side: 'buy', qty: Math.max(1, Math.round((t * 0.2) / usd)), unitPrice: Number((usd * 0.94).toFixed(4)), date: '2026-07-22', includeBsmv: true }
       ];
@@ -2353,7 +2353,7 @@ function loadSamplePortfolio(tierTry = null) {
     } else {
       state.portfolioTx = [
         { id: 's1', asset: 'GRAM24', side: 'buy', qty: Number(((t * 0.35) / g24).toFixed(2)), unitPrice: Number((g24 * 0.91).toFixed(2)), date: '2026-07-14', includeBsmv: true },
-        { id: 's2', asset: 'PRY', side: 'buy', qty: Math.max(1, Math.round((t * 0.25) / pry)), unitPrice: Number((pry * 0.965).toFixed(4)), date: '2026-11-01', includeBsmv: false },
+        { id: 's2', asset: 'YLB', side: 'buy', qty: Math.max(1, Math.round((t * 0.25) / ylb)), unitPrice: Number((ylb * 0.965).toFixed(4)), date: '2026-11-01', includeBsmv: false },
         { id: 's3', asset: 'THYAO', side: 'buy', qty: Math.max(1, Math.round((t * 0.25) / thyao)), unitPrice: Number((thyao * 0.92).toFixed(2)), date: '2026-09-05', includeBsmv: false },
         { id: 's4', asset: 'USDTRY', side: 'buy', qty: Math.max(1, Math.round((t * 0.15) / usd)), unitPrice: Number((usd * 0.94).toFixed(4)), date: '2026-08-20', includeBsmv: true }
       ];
@@ -2372,7 +2372,7 @@ function loadSamplePortfolio(tierTry = null) {
     { id: 's2', asset: 'GRAM24', side: 'buy', qty: 5, unitPrice: Number((g24 * 0.95).toFixed(2)), date: '2026-10-03', includeBsmv: true },
     { id: 's3', asset: 'USDTRY', side: 'buy', qty: 1000, unitPrice: Number((usd * 0.94).toFixed(4)), date: '2026-08-20', includeBsmv: true },
     { id: 's4', asset: 'THYAO', side: 'buy', qty: 120, unitPrice: Number((thyao * 0.91).toFixed(2)), date: '2026-09-05', includeBsmv: false },
-    { id: 's5', asset: 'PRY', side: 'buy', qty: 20000, unitPrice: Number((pry * 0.965).toFixed(4)), date: '2026-11-10', includeBsmv: false }
+    { id: 's5', asset: 'YLB', side: 'buy', qty: 20000, unitPrice: Number((ylb * 0.965).toFixed(4)), date: '2026-11-10', includeBsmv: false }
   ];
   saveJson(STORAGE_KEYS.portfolio, state.portfolioTx);
   renderPortfolio();
@@ -3835,7 +3835,7 @@ function bindInteractions() {
             : [
                 { code: 'YFBL1', label: 'YFBL1 (Yapı Kredi PPF)' },
                 { code: 'YLB', label: 'YLB (TEFAS)' },
-                { code: 'PRY', label: 'PRY' },
+                { code: 'TI1', label: 'TI1 (İş Portföy)' },
                 { code: 'PPN', label: 'PPN' },
                 { code: 'TCD', label: 'TCD' },
                 { code: 'IIH', label: 'IIH' }

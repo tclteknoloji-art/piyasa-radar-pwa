@@ -332,7 +332,7 @@ export function simulateCapitalPlan({
 
   const goldPrice = getUnitTryPrice('GRAM24', safeQuotes, 'sell') || 0;
   const usdPrice = getUnitTryPrice('USDTRY', safeQuotes, 'sell') || 0;
-  const ppfUnitPrice = safeQuotes.PRY?.sell || safeQuotes.PPF?.sell || 0;
+  const ppfUnitPrice = safeQuotes.YLB?.sell || safeQuotes.YFBL1?.sell || safeQuotes.PPN?.sell || 0;
 
   const ppfNetPeriodFactor = (safePpfMonthly / 100) * (safeHorizon / 30) * (1 - STOPAJ_PPF_RATE);
   const depositStopajRate = safeHorizon <= 180 ? 0.175 : 0.15;

@@ -619,7 +619,8 @@ test('Live Turkish Bank Deposit Rates parser & /api/deposit-rates endpoint retur
 test('TEFAS T+0/T+1 fund calculator, /api/tefas endpoints, and Ali Cahit 40 bin TL / 11 gün fund advice', async () => {
   const { SEED_TEFAS_FUNDS, calculateFundReturn, recommendBestLiquidFunds } = await import('../server/tefasFeed.js');
 
-  const pry = SEED_TEFAS_FUNDS.find((f) => f.code === 'PRY');
+  assert.equal(SEED_TEFAS_FUNDS.some((f) => f.code === 'PRY' || f.code === 'PPT'), false);
+  const pry = SEED_TEFAS_FUNDS.find((f) => f.code === 'PPN');
   const calc = calculateFundReturn({ fund: pry, principal: 40000, days: 11 });
   assert.ok(calc.grossGain > 400, `Expected grossGain > 400 TL, got ${calc.grossGain}`);
   assert.equal(calc.stopajPct, 17.5);
@@ -684,7 +685,7 @@ test('BIST Fintables fundamentals, /api/price-on-date (Gold/BIST/TEFAS), and Ali
     for (const [asset, date] of [
       ['GRAM24', '2026-06-15'],
       ['THYAO', '2026-06-15'],
-      ['PRY', '2026-10-01']
+      ['YLB', '2026-10-01']
     ]) {
       const pRes = await fetch(`${baseUrl}/api/price-on-date?asset=${asset}&date=${date}`);
       assert.equal(pRes.status, 200, `Expected 200 for ${asset}`);
@@ -701,7 +702,7 @@ test('BIST Fintables fundamentals, /api/price-on-date (Gold/BIST/TEFAS), and Ali
         holdings: [
           { asset: 'GRAM24', name: 'Gram Altın 24K', category: 'gold', currentValue: 120000, weightPct: 60, unrealizedPnl: 22000, unrealizedPnlPct: 22.4 },
           { asset: 'THYAO', name: 'THYAO — Türk Hava Yolları', category: 'bist', currentValue: 50000, weightPct: 25, unrealizedPnl: 8500, unrealizedPnlPct: 20.5 },
-          { asset: 'PRY', name: 'PRY — Pusula PPF', category: 'fund', currentValue: 30000, weightPct: 15, unrealizedPnl: 1200, unrealizedPnlPct: 4.2 }
+          { asset: 'YLB', name: 'YLB — Yapı Kredi PPF', category: 'fund', currentValue: 30000, weightPct: 15, unrealizedPnl: 1200, unrealizedPnlPct: 4.2 }
         ],
         summary: { totalValue: 200000, totalUnrealizedPnl: 31700, totalUnrealizedPnlPct: 18.8 }
       })
