@@ -185,7 +185,7 @@
 
             <div class="radar-stage">
               <div class="radar-main-row">
-                <div class="radar-disc" id="radarDisc" aria-hidden="true">
+                <div class="radar-disc" id="radarDisc">
                   <div class="radar-ticks"></div>
                   <div class="radar-ring r1"></div>
                   <div class="radar-ring r2"></div>
@@ -194,13 +194,13 @@
                   <div class="radar-pulse-wave"></div>
                   <div class="radar-sweep"></div>
                   <div class="radar-core-dot"></div>
-                  <div class="radar-blip b1 is-winner" id="radarBlipStreet">
+                  <div class="radar-blip b1 is-winner" id="radarBlipStreet" data-radar-focus="street" role="button" tabindex="0" aria-label="Serbest Piyasa kanalını öne çıkar">
                     <span class="radar-blip-tag">SP</span>
                   </div>
-                  <div class="radar-blip b2" id="radarBlipBestBank">
+                  <div class="radar-blip b2" id="radarBlipBestBank" data-radar-focus="bestBank" role="button" tabindex="0" aria-label="En İyi Banka kanalını öne çıkar">
                     <span class="radar-blip-tag">B1</span>
                   </div>
-                  <div class="radar-blip b3" id="radarBlipMyBank">
+                  <div class="radar-blip b3" id="radarBlipMyBank" data-radar-focus="myBank" role="button" tabindex="0" aria-label="Senin Bankan kanalını öne çıkar">
                     <span class="radar-blip-tag">BK</span>
                   </div>
                 </div>
@@ -221,17 +221,17 @@
               </div>
 
               <div class="radar-pins-grid">
-                <div class="radar-pin winner" id="radarPinStreet">
+                <div class="radar-pin winner" id="radarPinStreet" data-radar-focus="street" role="button" tabindex="0">
                   <span class="radar-pin-tag"><span class="radar-pin-dot sp"></span>Serbest Piyasa</span>
                   <strong class="mono" id="radarStreetVal">—</strong>
                   <span class="radar-pin-sub" id="radarStreetSub">Kapalıçarşı / Dövizci</span>
                 </div>
-                <div class="radar-pin" id="radarPinBestBank">
+                <div class="radar-pin" id="radarPinBestBank" data-radar-focus="bestBank" role="button" tabindex="0">
                   <span class="radar-pin-tag" id="radarBestBankName">En İyi Banka</span>
                   <strong class="mono" id="radarBestBankVal">—</strong>
                   <span class="radar-pin-sub" id="radarBestBankSub">BSMV Dahil</span>
                 </div>
-                <div class="radar-pin" id="radarPinMyBank">
+                <div class="radar-pin" id="radarPinMyBank" data-radar-focus="myBank" role="button" tabindex="0">
                   <span class="radar-pin-tag" id="radarMyBankName">Yapı Kredi</span>
                   <strong class="mono" id="radarMyBankVal">—</strong>
                   <span class="radar-pin-sub" id="radarMyBankSub">Senin Bankan</span>

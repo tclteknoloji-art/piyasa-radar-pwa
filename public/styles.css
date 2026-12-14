@@ -5657,3 +5657,247 @@ tr.pf-row-selected {
   border: 1px solid rgba(234, 57, 67, 0.32);
   color: var(--down, #ea3943);
 }
+
+/* ===== Piyasalar (#view-markets) — Full-Page 3D Frosted Glass & Deep 3D Crystal Radar ===== */
+#view-markets .card,
+#view-markets .pf-home-strip {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(16, 24, 40, 0.74) 48%,
+    rgba(8, 13, 24, 0.88) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 22px 44px -18px rgba(0, 0, 0, 0.72),
+    0 8px 18px -8px rgba(15, 23, 42, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+}
+#view-markets .card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.09) 0%, transparent 34%, transparent 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+#view-markets .card > * {
+  position: relative;
+  z-index: 1;
+}
+[data-theme='light'] #view-markets .card,
+[data-theme='light'] #view-markets .pf-home-strip {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(241, 245, 249, 0.84) 55%,
+    rgba(226, 232, 240, 0.78) 100%
+  );
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow:
+    0 18px 36px -16px rgba(15, 23, 42, 0.16),
+    0 6px 14px -6px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.05);
+}
+#view-markets .market-clock-strip .mc-pill {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(15, 23, 42, 0.65));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+[data-theme='light'] #view-markets .market-clock-strip .mc-pill {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(241, 245, 249, 0.84));
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 4px 10px -4px rgba(15, 23, 42, 0.1), inset 0 1px 0 #fff;
+}
+
+/* Deep 3D Crystal Dome Opportunity Radar */
+#view-markets .radar-hero-card {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(240, 185, 11, 0.16), transparent 46%),
+    radial-gradient(circle at 86% 78%, rgba(22, 199, 132, 0.14), transparent 50%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.09) 0%, rgba(13, 21, 36, 0.82) 52%, rgba(7, 11, 20, 0.94) 100%);
+  border: 1px solid rgba(240, 185, 11, 0.26);
+}
+[data-theme='light'] #view-markets .radar-hero-card {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(240, 185, 11, 0.18), transparent 48%),
+    radial-gradient(circle at 86% 78%, rgba(16, 185, 129, 0.14), transparent 52%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(241, 245, 249, 0.88) 55%, rgba(226, 232, 240, 0.82) 100%);
+  border-color: rgba(217, 119, 6, 0.28);
+}
+#view-markets .radar-disc {
+  position: relative;
+  background:
+    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.05) 26%, transparent 52%),
+    radial-gradient(circle at 50% 50%, rgba(22, 199, 132, 0.2) 0%, rgba(11, 24, 38, 0.88) 58%, rgba(4, 8, 16, 0.98) 100%);
+  border: 2px solid rgba(240, 185, 11, 0.36);
+  box-shadow:
+    0 24px 44px -12px rgba(0, 0, 0, 0.85),
+    0 0 28px rgba(22, 199, 132, 0.22),
+    0 0 0 5px rgba(255, 255, 255, 0.04),
+    inset 0 10px 22px rgba(255, 255, 255, 0.16),
+    inset 0 -16px 28px rgba(0, 0, 0, 0.72);
+  transform-style: preserve-3d;
+}
+#view-markets .radar-disc::before {
+  content: '';
+  position: absolute;
+  inset: 5px 12px auto 12px;
+  height: 36%;
+  border-radius: 50% 50% 42% 42% / 75% 75% 25% 25%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.03) 75%, transparent 100%);
+  pointer-events: none;
+  z-index: 6;
+}
+[data-theme='light'] #view-markets .radar-disc {
+  background:
+    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0.18) 28%, transparent 52%),
+    radial-gradient(circle at 50% 50%, rgba(16, 185, 129, 0.18) 0%, rgba(226, 232, 240, 0.92) 60%, rgba(148, 163, 184, 0.42) 100%);
+  border-color: rgba(217, 119, 6, 0.42);
+  box-shadow:
+    0 20px 36px -12px rgba(15, 23, 42, 0.28),
+    0 0 22px rgba(16, 185, 129, 0.18),
+    0 0 0 4px rgba(255, 255, 255, 0.65),
+    inset 0 8px 18px rgba(255, 255, 255, 0.85),
+    inset 0 -12px 22px rgba(15, 23, 42, 0.14);
+}
+#view-markets .radar-ring {
+  border-color: rgba(22, 199, 132, 0.34);
+  box-shadow: 0 0 8px rgba(22, 199, 132, 0.16), inset 0 0 6px rgba(255, 255, 255, 0.06);
+}
+#view-markets .radar-blip {
+  cursor: pointer;
+  z-index: 7;
+  box-shadow: 0 0 14px currentColor, inset 0 1px 2px rgba(255, 255, 255, 0.65);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+}
+#view-markets .radar-blip.is-focused {
+  transform: scale(1.42) !important;
+  box-shadow: 0 0 0 4px rgba(240, 185, 11, 0.45), 0 0 22px rgba(240, 185, 11, 0.9);
+  z-index: 9;
+}
+#view-markets .radar-side-readout {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(15, 23, 42, 0.54));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 26px -12px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+[data-theme='light'] #view-markets .radar-side-readout {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(241, 245, 249, 0.8));
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 10px 22px -10px rgba(15, 23, 42, 0.14), inset 0 1px 0 #fff;
+}
+#view-markets .radar-pin {
+  cursor: pointer;
+  min-height: 44px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(15, 23, 42, 0.52));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 20px -10px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease, opacity 0.22s ease;
+}
+#view-markets .radar-pin:hover {
+  transform: translateY(-2px);
+  border-color: rgba(240, 185, 11, 0.45);
+}
+#view-markets .radar-pin.is-focused {
+  transform: translateY(-4px) scale(1.025);
+  border-color: rgba(240, 185, 11, 0.88) !important;
+  background: linear-gradient(145deg, rgba(240, 185, 11, 0.2), rgba(15, 23, 42, 0.72));
+  box-shadow:
+    0 16px 30px -10px rgba(240, 185, 11, 0.42),
+    0 0 0 1px rgba(240, 185, 11, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+#view-markets .radar-pin.is-dimmed {
+  opacity: 0.52;
+}
+[data-theme='light'] #view-markets .radar-pin {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(241, 245, 249, 0.82));
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 8px 18px -8px rgba(15, 23, 42, 0.12), inset 0 1px 0 #fff;
+}
+[data-theme='light'] #view-markets .radar-pin.is-focused {
+  background: linear-gradient(145deg, rgba(254, 243, 199, 0.88), rgba(255, 255, 255, 0.96));
+  border-color: rgba(217, 119, 6, 0.8) !important;
+}
+
+/* 3D Glass Telemetry Sparkline Tiles & Heatmap Cells — Pop-out Selected Elevation */
+#view-markets .nasa-tile {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.085), rgba(15, 23, 42, 0.68));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 14px 28px -12px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(16px) saturate(155%);
+  -webkit-backdrop-filter: blur(16px) saturate(155%);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+}
+#view-markets .nasa-tile:hover {
+  transform: translateY(-2px);
+  border-color: rgba(240, 185, 11, 0.48);
+}
+#view-markets .nasa-tile.active {
+  transform: translateY(-4px) scale(1.02);
+  border-color: rgba(240, 185, 11, 0.85);
+  background: linear-gradient(145deg, rgba(240, 185, 11, 0.2), rgba(15, 23, 42, 0.78));
+  box-shadow:
+    0 18px 34px -10px rgba(240, 185, 11, 0.38),
+    0 0 0 1px rgba(240, 185, 11, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+[data-theme='light'] #view-markets .nasa-tile {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(241, 245, 249, 0.82));
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 12px 24px -10px rgba(15, 23, 42, 0.14), inset 0 1px 0 #fff;
+}
+[data-theme='light'] #view-markets .nasa-tile.active {
+  background: linear-gradient(145deg, rgba(254, 243, 199, 0.82), rgba(255, 255, 255, 0.98));
+  border-color: rgba(217, 119, 6, 0.78);
+  box-shadow: 0 16px 30px -10px rgba(217, 119, 6, 0.28), inset 0 1px 0 #fff;
+}
+#view-markets .nasa-heat-cell {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+#view-markets .nasa-heat-cell:hover {
+  transform: translateY(-2px);
+}
+#view-markets .nasa-heat-cell.is-selected {
+  transform: translateY(-3px) scale(1.04);
+  border-color: rgba(240, 185, 11, 0.9);
+  box-shadow: 0 10px 22px -6px rgba(240, 185, 11, 0.45), 0 0 0 1px rgba(240, 185, 11, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* 3D Glass Active Market Table Row & Chart Stats */
+#view-markets #marketsTbody tr.active-row {
+  background: linear-gradient(90deg, rgba(240, 185, 11, 0.18) 0%, rgba(240, 185, 11, 0.06) 100%) !important;
+  box-shadow: inset 3px 0 0 #f0b90b, 0 4px 14px -6px rgba(240, 185, 11, 0.25);
+}
+#view-markets .chart-stat {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.06), rgba(15, 23, 42, 0.45));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+}
+[data-theme='light'] #view-markets .chart-stat {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(241, 245, 249, 0.8));
+  border-color: rgba(15, 23, 42, 0.08);
+}
+

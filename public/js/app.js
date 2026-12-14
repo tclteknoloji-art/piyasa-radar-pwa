@@ -3654,8 +3654,27 @@ function bindInteractions() {
     if (!btn) return;
     state.radarAsset = btn.dataset.radarAsset;
     state.radarScanIdx = 0;
+    state.radarFocusPin = null;
     setActiveChip($('radarAssetGroup'), btn);
     renderOpportunityRadar();
+  });
+
+  const handleRadarFocusToggle = (target) => {
+    const el = target.closest('[data-radar-focus]');
+    if (!el) return;
+    const key = el.dataset.radarFocus;
+    state.radarFocusPin = state.radarFocusPin === key ? null : key;
+    renderOpportunityRadar();
+  };
+  $('radarHeroCockpit')?.addEventListener('click', (e) => handleRadarFocusToggle(e.target));
+  $('radarHeroCockpit')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      const el = e.target.closest('[data-radar-focus]');
+      if (el) {
+        e.preventDefault();
+        handleRadarFocusToggle(el);
+      }
+    }
   });
 
   const onNasaTilePick = (e) => {
@@ -4895,7 +4914,8 @@ function renderNasaTelemetry() {
       const cls = chg >= 0.6 ? 'heat-up-strong' : chg > 0.05 ? 'heat-up' : chg <= -0.6 ? 'heat-down-strong' : chg < -0.05 ? 'heat-down' : 'heat-flat';
       const label =
         id === 'GRAM24' ? 'Gram' : id === 'USDTRY' ? 'USD' : id === 'EURTRY' ? 'EUR' : id === 'ONS' ? 'Ons' : q.shortName.split(' ')[0];
-      return `<button type="button" class="nasa-heat-cell ${cls}" data-nasa-sym="${id}" title="${escapeHtml(q.name)}">
+      const selCls = state.selectedSymbol === id ? ' is-selected' : '';
+      return `<button type="button" class="nasa-heat-cell ${cls}${selCls}" data-nasa-sym="${id}" title="${escapeHtml(q.name)}">
         <span class="nasa-heat-name">${escapeHtml(label)}</span>
         <strong class="mono">${escapeHtml(formatPct(chg))}</strong>
       </button>`;
@@ -4929,14 +4949,9 @@ function renderOpportunityRadar() {
   const sampleUnits = asset === 'GRAM24' ? 1 : 100;
   const unitLabel = asset === 'GRAM24' ? '1 gr' : asset === 'USDTRY' ? '100 $' : '100 €';
   const unitPerLabel = asset === 'GRAM24' ? 'Gram başına' : asset === 'USDTRY' ? '100 $ başına' : '100 € başına';
-  const bestSource = streetWins
-    ? asset === 'GRAM24'
-      ? 'Kapalıçarşı / Serbest Piyasa'
-      : 'Serbest Piyasa / Dövizci'
-    : bestBank?.name || 'En İyi Banka';
+  const streetLabel = asset === 'GRAM24' ? 'Kapalıçarşı / Serbest Piyasa' : 'Serbest Piyasa / Dövizci';
+  const bestSource = streetWins ? streetLabel : bestBank?.name || 'En İyi Banka';
 
-  if ($('radarBestPrice')) $('radarBestPrice').textContent = formatTRY(bestPrice, dec);
-  if ($('radarBestSource')) $('radarBestSource').textContent = bestSource;
   if ($('radarStreetVal')) $('radarStreetVal').textContent = formatTRY(streetSell, dec);
   if ($('radarStreetSub')) $('radarStreetSub').textContent = asset === 'GRAM24' ? 'Kapalıçarşı Spot' : 'Dövizci Spot';
 
@@ -4946,31 +4961,86 @@ function renderOpportunityRadar() {
   if ($('radarMyBankVal')) $('radarMyBankVal').textContent = formatTRY(prefSellWithBsmv, dec);
 
   const myBankWins = !streetWins && prefBank?.id === bestBank?.id;
+  const focusPin = state.radarFocusPin || null;
+  const pinMap = {
+    street: {
+      pin: $('radarPinStreet'),
+      blip: $('radarBlipStreet'),
+      price: streetSell,
+      name: streetLabel,
+      kicker: 'SEÇİLİ KANAL • SERBEST PİYASA'
+    },
+    bestBank: {
+      pin: $('radarPinBestBank'),
+      blip: $('radarBlipBestBank'),
+      price: bestSellWithBsmv,
+      name: `${bestBank?.name || 'En İyi Banka'} (BSMV Dahil)`,
+      kicker: 'SEÇİLİ KANAL • EN İYİ BANKA'
+    },
+    myBank: {
+      pin: $('radarPinMyBank'),
+      blip: $('radarBlipMyBank'),
+      price: prefSellWithBsmv,
+      name: `${prefBank?.name || 'Yapı Kredi'} (Senin Bankan)`,
+      kicker: 'SEÇİLİ KANAL • SENİN BANKAN'
+    }
+  };
+
   $('radarPinStreet')?.classList.toggle('winner', streetWins);
   $('radarPinBestBank')?.classList.toggle('winner', !streetWins);
   $('radarPinMyBank')?.classList.toggle('winner', myBankWins);
-
-  // Sync unobstructed radar disc target blips
   $('radarBlipStreet')?.classList.toggle('is-winner', streetWins);
   $('radarBlipBestBank')?.classList.toggle('is-winner', !streetWins);
   $('radarBlipMyBank')?.classList.toggle('is-winner', myBankWins);
 
+  for (const [k, item] of Object.entries(pinMap)) {
+    const isF = focusPin === k;
+    const isDim = Boolean(focusPin && !isF);
+    item.pin?.classList.toggle('is-focused', isF);
+    item.pin?.classList.toggle('is-dimmed', isDim);
+    item.blip?.classList.toggle('is-focused', isF);
+  }
+
+  const focusedChan = focusPin ? pinMap[focusPin] : null;
+  if ($('radarCenterLabel')) {
+    $('radarCenterLabel').textContent = focusedChan ? focusedChan.kicker : 'EN UYGUN FİYAT';
+  }
+  if ($('radarBestPrice')) {
+    $('radarBestPrice').textContent = formatTRY(focusedChan ? focusedChan.price : bestPrice, dec);
+  }
+  if ($('radarBestSource')) {
+    $('radarBestSource').textContent = focusedChan ? focusedChan.name : bestSource;
+  }
+
   const totalChannels = banks.length + 1;
   if ($('radarScanCount')) {
-    $('radarScanCount').textContent =
-      banks.length > 0 ? `${totalChannels} kanal canlı taranıyor` : 'Serbest piyasa taranıyor';
+    $('radarScanCount').textContent = focusedChan
+      ? 'Odak kilitlendi • tekrar dokun = serbest tarama'
+      : banks.length > 0
+        ? `${totalChannels} kanal canlı taranıyor`
+        : 'Serbest piyasa taranıyor';
   }
 
   // Universal unit + percentage savings pill
   const savingsEl = $('radarSavingsPill');
   if (savingsEl) {
-    const compareSell = prefBank ? prefSellWithBsmv : bestSellWithBsmv;
-    const unitDiff = Math.max(0, (compareSell - bestPrice) * sampleUnits);
-    const pctDiff = bestPrice > 0 ? Math.max(0, ((compareSell - bestPrice) / bestPrice) * 100) : 0;
-    if (unitDiff >= 0.5 && prefBank) {
-      savingsEl.textContent = `${unitPerLabel} +${formatTRY(unitDiff, 2)} (%${formatNumber(pctDiff, 2)}) daha uygun`;
+    if (focusedChan) {
+      const extraUnit = Math.max(0, (focusedChan.price - bestPrice) * sampleUnits);
+      const extraPct = bestPrice > 0 ? Math.max(0, ((focusedChan.price - bestPrice) / bestPrice) * 100) : 0;
+      if (extraUnit < 0.05) {
+        savingsEl.textContent = `★ En avantajlı kanal bu! (${unitLabel} bazında en dar makas)`;
+      } else {
+        savingsEl.textContent = `En uyguna göre ${unitLabel} başına +${formatTRY(extraUnit, 2)} (%${formatNumber(extraPct, 2)}) fark`;
+      }
     } else {
-      savingsEl.textContent = `En dar makas kilitlendi • ${bestSource}`;
+      const compareSell = prefBank ? prefSellWithBsmv : bestSellWithBsmv;
+      const unitDiff = Math.max(0, (compareSell - bestPrice) * sampleUnits);
+      const pctDiff = bestPrice > 0 ? Math.max(0, ((compareSell - bestPrice) / bestPrice) * 100) : 0;
+      if (unitDiff >= 0.5 && prefBank) {
+        savingsEl.textContent = `${unitPerLabel} +${formatTRY(unitDiff, 2)} (%${formatNumber(pctDiff, 2)}) daha uygun`;
+      } else {
+        savingsEl.textContent = `En dar makas kilitlendi • ${bestSource}`;
+      }
     }
   }
 
