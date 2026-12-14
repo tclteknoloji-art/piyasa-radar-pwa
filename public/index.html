@@ -1454,6 +1454,18 @@
         </div>
       </div>
 
+      <!-- Bottom Home-Screen Shortcut Bar (Apple iOS & Android) -->
+      <div class="card shortcut-footer-card" id="footerShortcutCard">
+        <div class="shortcut-footer-left">
+          <img src="/icons/icon-192.png" alt="" width="38" height="38" class="shortcut-footer-icon" />
+          <div class="shortcut-footer-text">
+            <strong>Ana Ekrana Kısayol Ekle</strong>
+            <span class="inst-code" id="footerShortcutSub">iPhone ve Android telefonuna tek tıkla ekle</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary" id="footerInstallShortcutBtn">Ana Ekrana Ekle</button>
+      </div>
+
       <footer class="footer-note">
         <span>Piyasa Radar PWA • Canlı Altın, Döviz, BIST, TEFAS & Ali Cahit Asistan</span>
         <span id="appVersionFooter" class="mono">v1.0.0</span>
@@ -1547,6 +1559,20 @@
         </div>
         <p class="inst-code" id="accountMsg" role="status" aria-live="polite"></p>
       </form>
+    </dialog>
+
+    <dialog id="installGuideDialog" class="account-dialog" aria-label="Ana Ekrana Kısayol Ekle">
+      <div class="account-sheet">
+        <div class="account-head">
+          <h3 class="card-title" id="installGuideTitle">Ana Ekrana Ekle</h3>
+          <button type="button" class="mini-btn" id="installGuideCloseBtn" aria-label="Kapat">Kapat</button>
+        </div>
+        <p class="inst-code" id="installGuideIntro" style="margin: 0; line-height: 1.45"></p>
+        <ol class="install-steps" id="installGuideSteps"></ol>
+        <div class="account-actions" style="justify-content: flex-end">
+          <button type="button" class="btn btn-primary" id="installGuideOkBtn">Anladım</button>
+        </div>
+      </div>
     </dialog>
 </body>
 </html>

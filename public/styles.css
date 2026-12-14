@@ -5087,3 +5087,44 @@ body.ui-compact .capital-planner-card .planner-tier-note {
   height: 112px;
   display: block;
 }
+
+/* ===== Bottom Home-Screen Shortcut Bar (iOS & Android) ===== */
+.shortcut-footer-card {
+  margin-top: 18px;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-color: rgba(212, 175, 55, 0.32);
+}
+.shortcut-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.shortcut-footer-icon {
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  flex-shrink: 0;
+  display: block;
+}
+.shortcut-footer-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.shortcut-footer-text strong {
+  font-size: 0.92rem;
+}
+.install-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}

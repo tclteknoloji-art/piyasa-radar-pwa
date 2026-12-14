@@ -4176,20 +4176,118 @@ function bindInteractions() {
     if (!document.hidden) updateOfflineBanner();
   }, 15000);
 
-  // PWA Install Prompt
+  // PWA Install Prompt & Bottom Home-Screen Shortcut Bar (Apple iOS & Android)
+  const detectInstallPlatform = () => {
+    const ua = navigator.userAgent || '';
+    const isIos =
+      (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) &&
+      !window.MSStream;
+    const isAndroid = /Android/i.test(ua);
+    const isSafari = isIos && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
+    const isStandalone =
+      window.navigator.standalone === true ||
+      window.matchMedia('(display-mode: standalone)').matches;
+    return { isIos, isAndroid, isSafari, isStandalone };
+  };
+
+  const updateShortcutFooterUi = () => {
+    const card = $('footerShortcutCard');
+    const sub = $('footerShortcutSub');
+    if (!card) return;
+    const { isIos, isAndroid, isStandalone } = detectInstallPlatform();
+    if (isStandalone) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+    if (sub) {
+      sub.textContent = isIos
+        ? 'iPhone / iPad ana ekranına uygulama gibi ekle'
+        : isAndroid
+          ? 'Android ana ekranına tek dokunuşla ekle'
+          : 'Masaüstüne veya telefona kısayol ekle';
+    }
+  };
+
+  const openInstallGuideModal = () => {
+    const dlg = $('installGuideDialog');
+    const titleEl = $('installGuideTitle');
+    const introEl = $('installGuideIntro');
+    const stepsEl = $('installGuideSteps');
+    if (!dlg || !stepsEl) return;
+    const { isIos, isAndroid, isSafari } = detectInstallPlatform();
+    if (isIos) {
+      if (titleEl) titleEl.textContent = 'iPhone / iPad Ana Ekrana Ekle';
+      if (introEl) {
+        introEl.textContent = isSafari
+          ? 'Apple güvenlik kuralı gereği Safari üzerinden 3 dokunuşla ana ekranına eklenir:'
+          : 'iPhone/iPad’de ana ekrana eklemek için önce bu sayfayı Safari ile aç, sonra şu 3 adımı izle:';
+      }
+      stepsEl.innerHTML = [
+        'Alt çubuktaki <strong>Paylaş (↑)</strong> simgesine dokun.',
+        'Listeyi hafifçe yukarı kaydırıp <strong>Ana Ekrana Ekle (+)</strong> seçeneğine dokun.',
+        'Sağ üstten <strong>Ekle</strong> de — <strong>CEVAHİR</strong> ikonu ana ekranına gelir.'
+      ]
+        .map((t) => `<li>${t}</li>`)
+        .join('');
+    } else if (isAndroid) {
+      if (titleEl) titleEl.textContent = 'Android Ana Ekrana Ekle';
+      if (introEl) introEl.textContent = 'Tarayıcında doğrudan yükleme penceresi açılmazsa şu adımlarla ekleyebilirsin:';
+      stepsEl.innerHTML = [
+        'Sağ üstteki <strong>⋮ (Menü)</strong> simgesine dokun.',
+        '<strong>Ana ekrana ekle</strong> veya <strong>Uygulamayı yükle</strong> seçeneğine dokun.',
+        '<strong>Yükle / Ekle</strong> de — <strong>CEVAHİR</strong> ikonu ana ekranına gelir.'
+      ]
+        .map((t) => `<li>${t}</li>`)
+        .join('');
+    } else {
+      if (titleEl) titleEl.textContent = 'Masaüstüne Kısayol Ekle';
+      if (introEl) introEl.textContent = 'Bilgisayarda uygulama gibi kullanmak için:';
+      stepsEl.innerHTML = [
+        'Adres çubuğunun sağındaki <strong>Yükle</strong> simgesine (veya <strong>⋮ → Yayınla, kaydet ve paylaş → Sayfayı uygulama olarak yükle</strong>) tıkla.',
+        '<strong>Yükle</strong> de — <strong>Cevahir Piyasa</strong> masaüstüne eklenir.'
+      ]
+        .map((t) => `<li>${t}</li>`)
+        .join('');
+    }
+    if (typeof dlg.showModal === 'function' && !dlg.open) dlg.showModal();
+  };
+
+  const triggerShortcutInstall = async () => {
+    if (state.deferredPrompt) {
+      state.deferredPrompt.prompt();
+      const choice = await state.deferredPrompt.userChoice;
+      state.deferredPrompt = null;
+      if ($('installPwaBtn')) $('installPwaBtn').style.display = 'none';
+      if (choice?.outcome === 'accepted') {
+        $('footerShortcutCard')?.classList.add('hidden');
+        showToast('Cevahir Piyasa ana ekrana eklendi!', 'up');
+      }
+      return;
+    }
+    openInstallGuideModal();
+  };
+
+  updateShortcutFooterUi();
+
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     state.deferredPrompt = e;
-    $('installPwaBtn').style.display = 'inline-flex';
+    if ($('installPwaBtn')) $('installPwaBtn').style.display = 'inline-flex';
+    updateShortcutFooterUi();
   });
 
-  $('installPwaBtn').addEventListener('click', async () => {
-    if (!state.deferredPrompt) return;
-    state.deferredPrompt.prompt();
-    await state.deferredPrompt.userChoice;
+  window.addEventListener('appinstalled', () => {
     state.deferredPrompt = null;
-    $('installPwaBtn').style.display = 'none';
+    if ($('installPwaBtn')) $('installPwaBtn').style.display = 'none';
+    $('footerShortcutCard')?.classList.add('hidden');
+    showToast('Uygulama ana ekrana eklendi!', 'up');
   });
+
+  $('installPwaBtn')?.addEventListener('click', triggerShortcutInstall);
+  $('footerInstallShortcutBtn')?.addEventListener('click', triggerShortcutInstall);
+  $('installGuideCloseBtn')?.addEventListener('click', () => $('installGuideDialog')?.close());
+  $('installGuideOkBtn')?.addEventListener('click', () => $('installGuideDialog')?.close());
 }
 
 function registerAutoUpdatingServiceWorker() {
