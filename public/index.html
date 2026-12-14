@@ -635,48 +635,87 @@
         </div>
 
         <details class="card pf-add-card" id="pfAddCard">
-          <summary class="btn btn-primary pf-add-summary" id="pfOpenAddBtn">+ Varlık Ekle</summary>
+          <summary class="btn-3d-primary pf-add-summary" id="pfOpenAddBtn">+ Varlık Ekle</summary>
           <div class="pf-add-body">
-            <div class="pf-quick-types" id="pfQuickTypes" role="group" aria-label="Varlık türü seç">
-              <button type="button" class="chip" data-pf-quick="EURTRY">€ Euro</button>
-              <button type="button" class="chip" data-pf-quick="USDTRY">$ Dolar</button>
-              <button type="button" class="chip" data-pf-quick="GRAM24">Gram Altın</button>
-              <button type="button" class="chip" data-pf-quick-search="bist">Hisse</button>
-              <button type="button" class="chip" data-pf-quick-search="fund">Fon</button>
+            <div class="pf-step-label">1. Ne ekliyorsun? Dokunup seç:</div>
+            <div class="pf-3d-grid" id="pfQuickTypes" role="group" aria-label="Varlık türü seç">
+              <button type="button" class="pf-3d-btn" data-pf-quick="GRAM24">
+                <span class="pf-3d-badge gold">Au</span>
+                <strong>Gram Altın</strong>
+                <span class="pf-3d-price mono" id="pfTilePriceGRAM24">—</span>
+              </button>
+              <button type="button" class="pf-3d-btn" data-pf-quick="EURTRY">
+                <span class="pf-3d-badge blue">€</span>
+                <strong>Euro</strong>
+                <span class="pf-3d-price mono" id="pfTilePriceEURTRY">—</span>
+              </button>
+              <button type="button" class="pf-3d-btn" data-pf-quick="USDTRY">
+                <span class="pf-3d-badge green">$</span>
+                <strong>Dolar</strong>
+                <span class="pf-3d-price mono" id="pfTilePriceUSDTRY">—</span>
+              </button>
+              <button type="button" class="pf-3d-btn" data-pf-quick="CEYREK">
+                <span class="pf-3d-badge gold">Ç</span>
+                <strong>Çeyrek Altın</strong>
+                <span class="pf-3d-price mono" id="pfTilePriceCEYREK">—</span>
+              </button>
+              <button type="button" class="pf-3d-btn" data-pf-quick-search="fund">
+                <span class="pf-3d-badge purple">F</span>
+                <strong>Fon (TEFAS)</strong>
+                <span class="pf-3d-price">YFBL1, PPF...</span>
+              </button>
+              <button type="button" class="pf-3d-btn" data-pf-quick-search="bist">
+                <span class="pf-3d-badge teal">B</span>
+                <strong>Hisse (BIST)</strong>
+                <span class="pf-3d-price">THYAO, ASELS...</span>
+              </button>
             </div>
-            <span class="inst-code" id="pfDatePriceHint">Varlığı seç, adedi yaz — alış fiyatı otomatik dolar, istersen değiştir.</span>
+
+            <div class="pf-popular-chips hidden" id="pfPopularChips" aria-label="Popüler hızlı seçimler"></div>
+
+            <div id="pfSelectedBadge" class="pf-selected-badge">
+              <span>Seçili Varlık:</span>
+              <strong id="pfSelectedBadgeText">Gram Altın (24K)</strong>
+            </div>
+
             <div id="pfEditBanner" class="pf-edit-banner hidden" role="status">
               <span id="pfEditBannerText">Düzenleme Modu</span>
               <button type="button" class="mini-btn" id="pfCancelEditTopBtn">Vazgeç</button>
             </div>
-            <form id="portfolioTxForm" class="form-grid">
+
+            <form id="portfolioTxForm" class="form-grid" novalidate>
               <div class="field pf-asset-field">
-                <label for="pfAssetSearch">Varlık (hisse, fon, altın, döviz — kod veya ad)</label>
+                <label for="pfAssetSearch">Başka fon / hisse ara veya kod yaz (Örn: YFBL1, THYAO)</label>
                 <div class="pf-asset-search-wrap">
-                  <input type="search" id="pfAssetSearch" class="input-control pf-asset-search-input" placeholder="Örn: EUR, THYAO, YFBL1, gram altın" autocomplete="off" spellcheck="false" aria-label="Portföye eklenecek varlığı ara veya özel kod yaz" />
+                  <input type="search" id="pfAssetSearch" class="input-control pf-asset-search-input" placeholder="Kod veya ad yaz: YFBL1, YLB, EUR, THYAO..." autocomplete="off" spellcheck="false" aria-label="Portföye eklenecek varlığı ara veya özel kod yaz" />
                   <button type="button" class="bist-search-clear hidden" id="pfAssetSearchClear" aria-label="Aramayı temizle">✕</button>
                   <div class="bist-search-dropdown hidden" id="pfAssetSuggest" role="listbox" aria-label="Varlık arama sonuçları"></div>
                 </div>
               </div>
               <div class="field">
-                <label for="pfQty">Adet</label>
-                <input type="text" inputmode="decimal" class="input-control mono" id="pfQty" placeholder="Örn: 2630" autocomplete="off" required />
+                <label for="pfQty">Adet / Pay / Gram</label>
+                <input type="text" inputmode="decimal" class="input-control mono" id="pfQty" placeholder="Örn: 112.934 veya 2630" autocomplete="off" />
               </div>
               <div class="field">
                 <label for="pfUnitPrice">Alış Fiyatı (₺)</label>
-                <input type="text" inputmode="decimal" class="input-control mono" id="pfUnitPrice" placeholder="Otomatik dolar" autocomplete="off" required />
+                <input type="text" inputmode="decimal" class="input-control mono" id="pfUnitPrice" placeholder="Otomatik dolar" autocomplete="off" />
               </div>
               <div class="field">
-                <label for="pfDate">Tarih</label>
-                <input type="date" class="input-control" id="pfDate" required />
+                <label for="pfDate">Alış Tarihi</label>
+                <input type="date" class="input-control" id="pfDate" />
               </div>
+              <span class="inst-code" id="pfDatePriceHint" style="grid-column: 1 / -1">Tarih seçince o günün fiyatı otomatik dolar, istersen elle değiştirebilirsin.</span>
               <div id="pfTxPreview" class="pf-tx-preview hidden" aria-live="polite"></div>
+              <div class="field field-submit" style="display: flex; gap: 8px; flex-wrap: wrap">
+                <button type="submit" class="btn-3d-primary pf-submit-3d" id="pfSubmitBtn">Portföye Ekle</button>
+                <button type="button" class="btn hidden" id="pfCancelEditBtn">İptal</button>
+              </div>
               <details class="pf-more-opts">
-                <summary>Daha fazla seçenek</summary>
+                <summary>Diğer seçenekler (Satış, BSMV, tüm liste)</summary>
                 <div class="pf-more-grid">
                   <div class="field">
                     <label for="pfAsset">Kayıtlı varlık listesi</label>
-                    <select class="select-control" id="pfAsset" required aria-label="Kayıtlı varlık listesi"></select>
+                    <select class="select-control" id="pfAsset" aria-label="Kayıtlı varlık listesi"></select>
                   </div>
                   <div class="field">
                     <label for="pfSide">İşlem Türü</label>
@@ -692,10 +731,6 @@
                   <button type="button" class="btn" id="pfFetchDatePriceBtn" title="Seçili tarihteki piyasa fiyatını otomatik getir">Tarihteki Fiyatı Getir</button>
                 </div>
               </details>
-              <div class="field field-submit" style="display: flex; gap: 6px; flex-wrap: wrap">
-                <button type="submit" class="btn btn-primary" id="pfSubmitBtn">Portföye Ekle</button>
-                <button type="button" class="btn hidden" id="pfCancelEditBtn">İptal</button>
-              </div>
             </form>
           </div>
         </details>

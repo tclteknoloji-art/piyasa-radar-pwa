@@ -1872,6 +1872,30 @@ def run_e2e_suite(state: QARunnerState, browser: Browser, server: EphemeralServe
         open_portfolio_panels(page)
         page.wait_for_timeout(200)
 
+        # 8-real. REAL USER FLOW with .pf-more-opts CLOSED: click 3D Fon button -> YFBL1 -> 112.934 -> 2026-12-01 -> Portföye Ekle
+        page.evaluate("() => { document.querySelectorAll('.pf-more-opts').forEach(d => d.open = false); }")
+        page.locator("#pfQuickTypes [data-pf-quick-search='fund']").click()
+        page.wait_for_timeout(150)
+        page.locator("#pfPopularChips [data-pf-pop='YFBL1']").click()
+        page.wait_for_timeout(150)
+        page.fill("#pfQty", "112.934")
+        page.fill("#pfDate", "2026-12-01")
+        page.dispatch_event("#pfDate", "change")
+        page.wait_for_timeout(250)
+        page.locator("#pfSubmitBtn").click()
+        page.wait_for_timeout(250)
+        yfbl1_added_closed_opts = "YFBL1" in page.locator("#pfHoldingsTbody").inner_text()
+        state.record(
+            "e2e",
+            "portfolio_real_user_yfbl1_submit_with_more_opts_closed",
+            yfbl1_added_closed_opts,
+            viewport="390x844",
+            view="portfolio",
+            selector="#pfQuickTypes, #pfPopularChips, #pfSubmitBtn, #pfHoldingsTbody",
+            actual=f"yfbl1Added={yfbl1_added_closed_opts}",
+            expected="YFBL1 submits cleanly with .pf-more-opts CLOSED (no silent HTML5 validation block)",
+        )
+
         # 8a. Search YFBL1 in #pfAssetSearch, pick it, test Turkish thousands (112.934) + live preview + in-place edit
         page.fill("#pfAssetSearch", "YFBL1")
         page.wait_for_timeout(150)

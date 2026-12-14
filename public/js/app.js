@@ -106,6 +106,7 @@ const state = {
   pfEditingTxId: null,
   pfExpandedAsset: null,
   pfGrowthRange: '1A',
+  pfSelectedAsset: 'GRAM24',
   pfValuationMode: 'buy',
   pfCurrency: 'TRY',
   pfGoalTry: loadJson(STORAGE_KEYS.portfolioGoal, 500000),
@@ -1216,11 +1217,55 @@ function upsertCustomPortfolioAsset(rawCode, { category = 'fund', name = '', liv
   return code;
 }
 
+function setPortfolioSelectedAsset(rawCode) {
+  const code = resolveAssetAlias(rawCode) || String(rawCode || '').trim().toUpperCase();
+  if (!code) return '';
+  state.pfSelectedAsset = code;
+  const allMap = getAllPortfolioQuotesMap();
+  const sel = $('pfAsset');
+  if (sel) {
+    if (![...sel.options].some((o) => o.value === code)) {
+      const opt = document.createElement('option');
+      opt.value = code;
+      opt.textContent = allMap[code]?.name || code;
+      sel.appendChild(opt);
+    }
+    sel.value = code;
+  }
+  const badgeText = $('pfSelectedBadgeText');
+  if (badgeText) {
+    const item = allMap[code];
+    const lp = Number(item?.sell || item?.buy || 0);
+    const dec = item?.category === 'fund' ? 4 : 2;
+    badgeText.textContent = item
+      ? `${item.name}${lp > 0 ? ` • ${formatTRY(lp, dec)}` : ''}`
+      : code;
+  }
+  document.querySelectorAll('#pfQuickTypes .pf-3d-btn').forEach((b) => {
+    const q = b.dataset.pfQuick;
+    const cat = b.dataset.pfQuickSearch;
+    const itemCat = allMap[code]?.category;
+    b.classList.toggle('active', Boolean((q && q === code) || (cat && cat === itemCat)));
+  });
+  return code;
+}
+
+function updatePf3dTilePrices() {
+  for (const id of ['GRAM24', 'EURTRY', 'USDTRY', 'CEYREK']) {
+    const el = $(`pfTilePrice${id}`);
+    const q = state.quotesMap[id];
+    if (el && q?.sell > 0) {
+      el.textContent = formatTRY(q.sell, id === 'EURTRY' || id === 'USDTRY' ? 2 : 0);
+    }
+  }
+}
+
 function pickPortfolioAsset(code) {
   populatePortfolioAssetSelect();
+  const resolved = setPortfolioSelectedAsset(code);
+  if (!resolved) return;
   const allMap = getAllPortfolioQuotesMap();
-  if ($('pfAsset')) $('pfAsset').value = code;
-  if ($('pfAssetSearch')) $('pfAssetSearch').value = allMap[code]?.name || code;
+  if ($('pfAssetSearch')) $('pfAssetSearch').value = allMap[resolved]?.name || resolved;
   $('pfAssetSuggest')?.classList.add('hidden');
   $('pfAssetSearchClear')?.classList.remove('hidden');
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -1240,8 +1285,7 @@ async function selectOrAddCustomPortfolioAsset(rawCode, category = 'fund') {
     showToast('Lütfen en az 2 karakterli geçerli bir varlık/fon kodu yazın.', 'down');
     return null;
   }
-  const sel = $('pfAsset');
-  if (sel) sel.value = code;
+  setPortfolioSelectedAsset(code);
   if ($('pfAssetSearch')) $('pfAssetSearch').value = code;
   $('pfAssetSuggest')?.classList.add('hidden');
   $('pfAssetSearchClear')?.classList.toggle('hidden', false);
@@ -2097,6 +2141,7 @@ function renderPortfolio() {
 
   renderPortfolioCharts(holdings, summary, masked);
   renderPortfolioGrowthChart(holdings, summary, masked);
+  updatePf3dTilePrices();
   renderHomePortfolioStrip(summary, holdings.length, masked);
 
   // Holdings table (4 crisp columns on mobile, 6 on >=640px)
@@ -3664,18 +3709,58 @@ function bindInteractions() {
   $('pfQuickTypes')?.addEventListener('click', (e) => {
     const fixed = e.target.closest('[data-pf-quick]');
     if (fixed) {
+      $('pfPopularChips')?.classList.add('hidden');
       pickPortfolioAsset(fixed.dataset.pfQuick);
       openPfAddCard();
       $('pfQty')?.focus();
       return;
     }
     const srch = e.target.closest('[data-pf-quick-search]');
-    if (srch && pfSearchInput) {
-      pfSearchInput.value = '';
-      pfSearchInput.placeholder =
-        srch.dataset.pfQuickSearch === 'bist' ? 'Hisse kodu yaz (Örn: THYAO, ASELS)' : 'Fon kodu yaz (Örn: YFBL1, TCD)';
-      pfSearchInput.focus();
+    if (srch) {
+      const mode = srch.dataset.pfQuickSearch;
+      const popBox = $('pfPopularChips');
+      if (popBox) {
+        const list =
+          mode === 'bist'
+            ? [
+                { code: 'THYAO', label: 'THYAO' },
+                { code: 'ASELS', label: 'ASELS' },
+                { code: 'TUPRS', label: 'TUPRS' },
+                { code: 'GARAN', label: 'GARAN' },
+                { code: 'KCHOL', label: 'KCHOL' },
+                { code: 'AKBNK', label: 'AKBNK' }
+              ]
+            : [
+                { code: 'YFBL1', label: 'YFBL1 (Yapı Kredi PPF)' },
+                { code: 'YLB', label: 'YLB (TEFAS)' },
+                { code: 'PRY', label: 'PRY' },
+                { code: 'PPN', label: 'PPN' },
+                { code: 'TCD', label: 'TCD' },
+                { code: 'IIH', label: 'IIH' }
+              ];
+        popBox.innerHTML =
+          `<span class="inst-code" style="width:100%">Hızlı seç veya aşağıya kod yaz:</span>` +
+          list
+            .map(
+              (x) =>
+                `<button type="button" class="mini-btn" data-pf-pop="${escapeHtml(x.code)}">${escapeHtml(x.label)}</button>`
+            )
+            .join('');
+        popBox.classList.remove('hidden');
+      }
+      if (pfSearchInput) {
+        pfSearchInput.value = '';
+        pfSearchInput.placeholder =
+          mode === 'bist' ? 'Hisse kodu yaz (Örn: THYAO, ASELS)' : 'Fon kodu yaz (Örn: YFBL1, YLB, TCD)';
+        pfSearchInput.focus();
+      }
     }
+  });
+  $('pfPopularChips')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pf-pop]');
+    if (!btn) return;
+    pickPortfolioAsset(btn.dataset.pfPop);
+    $('pfQty')?.focus();
   });
   $('pfAssetSearchClear')?.addEventListener('click', () => {
     if (pfSearchInput) pfSearchInput.value = '';
@@ -3686,17 +3771,8 @@ function bindInteractions() {
   pfSuggestDd?.addEventListener('click', (e) => {
     const pickBtn = e.target.closest('[data-pf-pick]');
     if (pickBtn) {
-      const code = pickBtn.dataset.pfPick;
-      if ($('pfAsset')) $('pfAsset').value = code;
-      const allMap = getAllPortfolioQuotesMap();
-      if (pfSearchInput) pfSearchInput.value = allMap[code]?.name || code;
-      pfSuggestDd.classList.add('hidden');
-      const todayIso = new Date().toISOString().slice(0, 10);
-      if ($('pfDate')?.value && $('pfDate').value < todayIso) {
-        fetchPortfolioPriceOnDate();
-      } else {
-        syncPortfolioDefaultPrice();
-      }
+      pickPortfolioAsset(pickBtn.dataset.pfPick);
+      $('pfQty')?.focus();
       return;
     }
     const customBtn = e.target.closest('[data-pf-custom-code]');
@@ -3803,14 +3879,15 @@ function bindInteractions() {
 
   $('portfolioTxForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    let asset = $('pfAsset').value;
-    const side = $('pfSide').value;
-    const date = $('pfDate').value;
-    const includeBsmv = $('pfTxBsmv').checked;
+    let asset = $('pfAsset')?.value || state.pfSelectedAsset || '';
+    const side = $('pfSide')?.value || 'buy';
+    const date = $('pfDate')?.value || new Date().toISOString().slice(0, 10);
+    const includeBsmv = Boolean($('pfTxBsmv')?.checked);
 
-    // Resolve custom typed code BEFORE parsing qty so integerLikely reflects the right asset class
+    // Resolve custom typed code or alias BEFORE parsing qty so integerLikely reflects the right asset class
     const typedRaw = String($('pfAssetSearch')?.value || '').trim();
-    const typedCode = normalizeCustomCode(typedRaw);
+    const aliasResolved = resolveAssetAlias(typedRaw);
+    const typedCode = aliasResolved || normalizeCustomCode(typedRaw);
     const allMap = getAllPortfolioQuotesMap();
     const currentSelectedName = allMap[asset]?.name || asset;
     let pendingCustomCode = null;
@@ -3822,19 +3899,30 @@ function bindInteractions() {
       typedCode !== asset
     ) {
       if (allMap[typedCode]) {
-        asset = typedCode;
-        $('pfAsset').value = asset;
+        asset = setPortfolioSelectedAsset(typedCode);
       } else {
         pendingCustomCode = typedCode;
       }
+    }
+
+    if (!asset && !pendingCustomCode) {
+      showToast('Lütfen eklemek istediğin varlığı seç (ör. Gram Altın, Euro, YFBL1).', 'down');
+      $('pfAssetSearch')?.focus();
+      return;
     }
 
     const integerLikely = pendingCustomCode ? true : isIntegerQtyAsset(asset);
     const qty = parsePortfolioNumber($('pfQty').value, { integerLikely });
     const unitPrice = parsePortfolioNumber($('pfUnitPrice').value, { integerLikely: false });
 
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
-      showToast('Lütfen geçerli miktar ve birim fiyat girin.', 'down');
+    if (!Number.isFinite(qty) || qty <= 0) {
+      showToast('Lütfen geçerli bir adet / miktar yaz (ör. 112.934 veya 5).', 'down');
+      $('pfQty')?.focus();
+      return;
+    }
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+      showToast('Lütfen geçerli bir alış fiyatı (₺) yaz.', 'down');
+      $('pfUnitPrice')?.focus();
       return;
     }
 
