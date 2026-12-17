@@ -1971,11 +1971,11 @@ function renderPortfolioCharts(holdings, summary, masked) {
   if (focused) {
     const fPct = summary.totalValue > 0 ? (focused.currentValue / summary.totalValue) * 100 : 0;
     if (centerLabel) centerLabel.textContent = focused.shortName || focused.name;
-    if (center) center.textContent = masked ? MASK : formatTRY(focused.currentValue, 0);
+    if (center) center.textContent = masked ? MASK : formatTRY(focused.currentValue, 2);
     if (centerSub) centerSub.textContent = `%${formatNumber(fPct, 1)}`;
   } else {
     if (centerLabel) centerLabel.textContent = 'Toplam';
-    if (center) center.textContent = masked ? MASK : formatTRY(summary.totalValue, 0);
+    if (center) center.textContent = masked ? MASK : formatTRY(summary.totalValue, 2);
     if (centerSub) centerSub.textContent = `${sorted.length} varlık`;
   }
 
@@ -2024,7 +2024,7 @@ function renderPortfolioCharts(holdings, summary, masked) {
         <i class="legend-dot" style="background:${color};box-shadow:0 0 8px ${color}"></i>
         <span>${escapeHtml(h.shortName || h.name)}</span>
         <strong class="mono">%${formatNumber(pct, 1)}</strong>
-        <em class="mono">${masked ? MASK : formatTRY(h.currentValue, 0)}</em>
+        <em class="mono">${masked ? MASK : formatTRY(h.currentValue, 2)}</em>
       </button>`;
     })
     .join('');
@@ -2041,7 +2041,7 @@ function renderPortfolioCharts(holdings, summary, masked) {
       const isDim = Boolean(focused && !isSel);
       return `<button type="button" class="pf-pnl-row${isSel ? ' is-selected' : ''}${isDim ? ' is-dimmed' : ''}" data-pf-focus="${escapeHtml(h.asset)}" aria-pressed="${isSel}">
         <div class="pf-pnl-top"><span>${escapeHtml(h.shortName || h.name)}</span><strong class="mono ${up ? 'change-up' : 'change-down'}">${
-          masked ? MASK : `${up ? '+' : ''}${formatTRY(h.unrealizedPnl, 0)}`
+          masked ? MASK : `${up ? '+' : ''}${formatTRY(h.unrealizedPnl, 2)}`
         } (${escapeHtml(formatPct(h.unrealizedPnlPct))})</strong></div>
         <div class="pf-pnl-track"><i class="${up ? 'up' : 'down'}" style="width:${w.toFixed(1)}%"></i></div>
       </button>`;
