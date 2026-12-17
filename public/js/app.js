@@ -5242,17 +5242,17 @@ function buildSparklineSvg(points, color) {
   const max = Math.max(...points);
   const span = Math.max(1e-6, max - min);
   const w = 120;
-  const h = 32;
-  const pad = 3;
+  const h = 44;
+  const pad = 5;
   const coords = points.map((v, i) => {
-    const x = points.length === 1 ? w / 2 : (i / (points.length - 1)) * w;
+    const x = points.length === 1 ? w / 2 : (i / (points.length - 1)) * (w - 4) + 2;
     const y = h - pad - ((v - min) / span) * (h - pad * 2);
     return [Number(x.toFixed(1)), Number(y.toFixed(1))];
   });
   const lineD = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x},${y}`).join(' ');
-  const areaD = `${lineD} L${w},${h} L0,${h} Z`;
+  const areaD = `${lineD} L${w - 2},${h} L2,${h} Z`;
   const [lx, ly] = coords[coords.length - 1];
-  return `<path d="${areaD}" fill="${color}" fill-opacity="0.14" /><path d="${lineD}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /><circle cx="${lx}" cy="${ly}" r="2.4" fill="${color}" />`;
+  return `<path d="${areaD}" fill="${color}" fill-opacity="0.16" /><path d="${lineD}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 4px ${color})" /><circle cx="${lx}" cy="${ly}" r="2.8" fill="${color}" />`;
 }
 
 function renderNasaTelemetry() {
