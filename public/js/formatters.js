@@ -145,14 +145,27 @@ export function convertAssets({
   };
 }
 
+function calcDaysBetween(isoDate, refMs) {
+  if (!isoDate) return 0;
+  const parsed = Date.parse(`${String(isoDate).slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.max(0, Math.floor((refMs - parsed) / 86400000));
+}
+
 /**
  * Weighted Average Cost (Ağırlıklı Ortalama Maliyet) Portfolio Engine.
- * Processes chronological BUY & SELL transactions per asset.
+ * Processes chronological BUY & SELL transactions per asset, tracking:
+ * - Holding duration (days) & daily average return (₺/day)
+ * - Individual buy-lot gains (arada yapılan alımların kendi kazancı)
+ * - Proportional realized P/L per sale (sadece satılan oran kadar kâr/zarar)
  */
-export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy') {
+export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy', nowMs = Date.now()) {
   const sorted = [...transactions].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   const positions = new Map();
+  const realizedEvents = [];
+  const txBreakdown = {};
   let totalRealizedPnl = 0;
+  let earliestBuyDate = null;
 
   for (const tx of sorted) {
     const qty = Number(tx.qty);
@@ -166,31 +179,81 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
       avgCost: 0,
       realizedPnl: 0,
       txCount: 0,
-      firstBuyDate: null
+      firstBuyDate: null,
+      lots: []
     };
 
     if (tx.side === 'buy') {
       const effectiveUnitCost = tx.includeBsmv ? unitPrice * (1 + BSMV_RATE) : unitPrice;
-      current.totalCost += qty * effectiveUnitCost;
+      const buyCost = qty * effectiveUnitCost;
+      current.totalCost += buyCost;
       current.qty += qty;
       current.avgCost = current.qty > 0 ? current.totalCost / current.qty : 0;
       current.txCount += 1;
       if (!current.firstBuyDate && tx.date) current.firstBuyDate = tx.date;
+      if (tx.date && (!earliestBuyDate || tx.date < earliestBuyDate)) earliestBuyDate = tx.date;
+      current.lots.push({
+        id: tx.id,
+        date: tx.date || '',
+        originalQty: qty,
+        remainingQty: qty,
+        unitCost: effectiveUnitCost,
+        originalCost: buyCost
+      });
     } else if (tx.side === 'sell') {
+      const qtyBeforeSell = current.qty;
       const sellQty = Math.min(qty, current.qty);
-      if (sellQty > 0) {
-        const costBasis = sellQty * current.avgCost;
+      if (sellQty > 0 && qtyBeforeSell > 0) {
+        const soldRatio = sellQty / qtyBeforeSell;
+        const soldRatioPct = soldRatio * 100;
+        const avgCostAtSale = current.avgCost;
+        const costBasis = sellQty * avgCostAtSale;
         const proceeds = sellQty * unitPrice;
         const pnl = proceeds - costBasis;
+        const realizedPnlPct = costBasis > 0 ? (pnl / costBasis) * 100 : 0;
+        const saleMs = tx.date ? Date.parse(`${String(tx.date).slice(0, 10)}T00:00:00Z`) : nowMs;
+        const holdingDaysAtSale = current.firstBuyDate
+          ? Math.max(1, calcDaysBetween(current.firstBuyDate, Number.isFinite(saleMs) ? saleMs : nowMs))
+          : 1;
+
         current.realizedPnl += pnl;
         totalRealizedPnl += pnl;
         current.qty = Math.max(0, current.qty - sellQty);
         current.totalCost = Math.max(0, current.qty * current.avgCost);
+
+        // Proportionally reduce each open buy lot so remaining lots sum exactly to current.totalCost
+        const keepRatio = Math.max(0, 1 - soldRatio);
+        for (const lot of current.lots) {
+          lot.remainingQty = current.qty <= 1e-9 ? 0 : lot.remainingQty * keepRatio;
+        }
+
+        const qMeta = quotesMap[tx.asset];
+        const saleRecord = {
+          id: tx.id,
+          asset: tx.asset,
+          name: qMeta?.shortName || qMeta?.name || tx.asset,
+          unit: qMeta?.unit || 'pay',
+          date: tx.date || '',
+          soldQty: sellQty,
+          qtyBeforeSell,
+          soldRatioPct,
+          sellPrice: unitPrice,
+          avgCostAtSale,
+          costBasis,
+          proceeds,
+          realizedPnl: pnl,
+          realizedPnlPct,
+          holdingDaysAtSale
+        };
+        realizedEvents.push(saleRecord);
+        if (tx.id) txBreakdown[tx.id] = { side: 'sell', ...saleRecord };
+
         if (current.qty <= 1e-9) {
           current.qty = 0;
           current.totalCost = 0;
           current.avgCost = 0;
           current.firstBuyDate = null;
+          current.lots = [];
         }
         current.txCount += 1;
       }
@@ -215,6 +278,31 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
     const unrealizedPnlPct = pos.totalCost > 0 ? (unrealizedPnl / pos.totalCost) * 100 : 0;
     const dayChangePct = q?.changePct || 0;
     const dayChangeTry = currentValue - currentValue / (1 + dayChangePct / 100);
+    const holdingDays = pos.firstBuyDate ? Math.max(1, calcDaysBetween(pos.firstBuyDate, nowMs)) : 1;
+    const dailyAvgPnl = unrealizedPnl / holdingDays;
+
+    // Enrich each open buy lot with its own days held and individual gain/loss
+    const enrichedLots = pos.lots
+      .filter((lot) => lot.remainingQty > 1e-9)
+      .map((lot) => {
+        const lotDays = lot.date ? Math.max(1, calcDaysBetween(lot.date, nowMs)) : 1;
+        const remainingCost = lot.remainingQty * lot.unitCost;
+        const lotValue = lot.remainingQty * livePrice;
+        const lotPnl = lotValue - remainingCost;
+        const lotPnlPct = remainingCost > 0 ? (lotPnl / remainingCost) * 100 : 0;
+        const lotDailyPnl = lotPnl / lotDays;
+        const enriched = {
+          ...lot,
+          holdingDays: lotDays,
+          remainingCost,
+          currentValue: lotValue,
+          pnl: lotPnl,
+          pnlPct: lotPnlPct,
+          dailyAvgPnl: lotDailyPnl
+        };
+        if (lot.id) txBreakdown[lot.id] = { side: 'buy', ...enriched };
+        return enriched;
+      });
 
     totalValue += currentValue;
     totalCost += pos.totalCost;
@@ -222,6 +310,9 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
 
     holdings.push({
       ...pos,
+      lots: enrichedLots,
+      holdingDays,
+      dailyAvgPnl,
       name: q?.name || pos.asset,
       shortName: q?.shortName || pos.asset,
       category: q?.category || 'fund',
@@ -242,16 +333,26 @@ export function calculatePortfolio(transactions, quotesMap, valuationMode = 'buy
 
   const totalUnrealizedPnl = totalValue - totalCost;
   const totalUnrealizedPnlPct = totalCost > 0 ? (totalUnrealizedPnl / totalCost) * 100 : 0;
+  const totalNetPnl = totalUnrealizedPnl + totalRealizedPnl;
+  const portfolioDays = earliestBuyDate ? Math.max(1, calcDaysBetween(earliestBuyDate, nowMs)) : 0;
+  const dailyAvgPnl = portfolioDays > 0 ? totalNetPnl / portfolioDays : 0;
+  realizedEvents.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   return {
     holdings,
+    txBreakdown,
     summary: {
       totalValue,
       totalCost,
       totalUnrealizedPnl,
       totalUnrealizedPnlPct,
       totalRealizedPnl,
-      totalDayChange
+      totalNetPnl,
+      totalDayChange,
+      firstBuyDate: earliestBuyDate,
+      portfolioDays,
+      dailyAvgPnl,
+      realizedEvents
     }
   };
 }

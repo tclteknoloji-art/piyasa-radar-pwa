@@ -1048,3 +1048,39 @@ test('Ali Cahit Asistan: wedding gold buy question with "düşerse bekleyeyim" r
     server.close();
   }
 });
+
+test('Portfolio duration (days), per-lot individual buy gains, and proportional partial-sale realized P/L', () => {
+  const quotes = {
+    EURTRY: { buy: 56, sell: 56.2, name: 'Euro', shortName: 'EUR/TRY', category: 'fx', unit: 'EUR', changePct: 0.4 }
+  };
+  const nowMs = Date.parse('2026-12-17T00:00:00Z');
+  const tx = [
+    { id: 'b1', asset: 'EURTRY', side: 'buy', qty: 100, unitPrice: 50, date: '2026-11-17' }, // 30 days ago
+    { id: 'b2', asset: 'EURTRY', side: 'buy', qty: 100, unitPrice: 54, date: '2026-12-12' }, // 5 days ago
+    { id: 's1', asset: 'EURTRY', side: 'sell', qty: 50, unitPrice: 56, date: '2026-12-15' } // sells 25% of 200 EUR
+  ];
+  const { holdings, summary, txBreakdown } = calculatePortfolio(tx, quotes, 'buy', nowMs);
+  assert.equal(summary.portfolioDays, 30);
+  assert.equal(summary.firstBuyDate, '2026-11-17');
+
+  // Sale s1 sold 50/200 = 25% at 56 vs avgCost 52 -> realized profit ONLY on sold 50 EUR = +200 TL
+  assert.equal(summary.realizedEvents.length, 1);
+  assert.ok(Math.abs(summary.realizedEvents[0].soldRatioPct - 25) < 1e-6);
+  assert.ok(Math.abs(summary.realizedEvents[0].realizedPnl - 200) < 1e-6);
+  assert.ok(Math.abs(txBreakdown.s1.realizedPnl - 200) < 1e-6);
+  assert.ok(Math.abs(txBreakdown.s1.soldRatioPct - 25) < 1e-6);
+
+  // Remaining 150 EUR: Lot 1 (75 EUR @ 50 -> +450 TL in 30d), Lot 2 (75 EUR @ 54 -> +150 TL in 5d)
+  const eur = holdings.find((h) => h.asset === 'EURTRY');
+  assert.equal(eur.qty, 150);
+  assert.equal(eur.holdingDays, 30);
+  assert.equal(eur.lots.length, 2);
+  assert.equal(txBreakdown.b1.holdingDays, 30);
+  assert.ok(Math.abs(txBreakdown.b1.pnl - 450) < 1e-6);
+  assert.equal(txBreakdown.b2.holdingDays, 5);
+  assert.ok(Math.abs(txBreakdown.b2.pnl - 150) < 1e-6);
+  assert.ok(Math.abs(txBreakdown.b1.pnl + txBreakdown.b2.pnl - eur.unrealizedPnl) < 1e-6);
+  assert.ok(Math.abs(summary.totalNetPnl - 800) < 1e-6); // 600 unrealized + 200 realized
+  assert.ok(Math.abs(summary.dailyAvgPnl - 800 / 30) < 1e-6);
+});
+

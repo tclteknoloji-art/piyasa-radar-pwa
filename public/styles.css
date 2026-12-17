@@ -5901,3 +5901,93 @@ tr.pf-row-selected {
   border-color: rgba(15, 23, 42, 0.08);
 }
 
+/* ===== Portfolio Duration, Per-Lot Gain & Proportional Realized Sale Breakdown ===== */
+.pf-duration-strip {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 600px) {
+  .pf-duration-strip {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+.pf-dur-cell {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  min-width: 0;
+}
+[data-theme='light'] .pf-dur-cell {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(15, 23, 42, 0.08);
+}
+.pf-dur-cell span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.pf-dur-cell strong {
+  font-size: 0.96rem;
+  overflow-wrap: anywhere;
+}
+.pf-dur-cell small {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.pf-realized-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pf-realized-list {
+  margin-top: 8px;
+  display: grid;
+  gap: 6px;
+}
+.pf-realized-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+[data-theme='light'] .pf-realized-item {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(15, 23, 42, 0.08);
+}
+.pf-lot-gain {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.pf-sell-preview-pnl {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(240, 185, 11, 0.12);
+  border: 1px solid rgba(240, 185, 11, 0.32);
+  font-size: 0.78rem;
+}
+
+

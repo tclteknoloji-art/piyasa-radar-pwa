@@ -1579,15 +1579,30 @@ function updatePortfolioTxPreview() {
   const totalTry = qty * effUnit;
   const livePrice = getUnitTryPrice(asset, allMap, side === 'sell' ? 'sell' : 'buy');
   const liveNowHtml =
-    livePrice > 0 && Math.abs(livePrice - unitPrice) / unitPrice > 0.002
+    side === 'buy' && livePrice > 0 && Math.abs(livePrice - unitPrice) / unitPrice > 0.002
       ? `<span class="inst-code mono">Bugünkü değer: <strong>${formatTRY(qty * livePrice, 2)}</strong></span>`
       : '';
+  let sellBreakdownHtml = '';
+  if (side === 'sell') {
+    const { holdings } = calculatePortfolio(state.portfolioTx, allMap, state.pfValuationMode);
+    const holding = holdings.find((h) => h.asset === asset);
+    if (holding && holding.qty > 0) {
+      const sellQty = Math.min(qty, holding.qty);
+      const ratioPct = (sellQty / holding.qty) * 100;
+      const costBasis = sellQty * holding.avgCost;
+      const estPnl = sellQty * unitPrice - costBasis;
+      const estPct = costBasis > 0 ? (estPnl / costBasis) * 100 : 0;
+      const estUp = estPnl >= 0;
+      sellBreakdownHtml = `<span class="pf-sell-preview-pnl mono">Satış oranı: <strong>%${formatNumber(ratioPct, 1)}</strong> • Sadece satılan kısım kârı: <strong class="${estUp ? 'change-up' : 'change-down'}">${estUp ? '+' : ''}${formatTRY(estPnl, 2)} (${formatPct(estPct)})</strong></span>`;
+    }
+  }
   box.innerHTML = `
     <span class="mono">İşlem Özeti: <strong>${formatNumber(qty, qty % 1 === 0 ? 0 : 3)} ${escapeHtml(unit)}</strong> × ${formatTRY(
       unitPrice,
       priceDec
     )}${side === 'buy' && includeBsmv ? ' (+BSMV)' : ''} = <strong class="change-up">${formatTRY(totalTry, 2)}</strong></span>
     ${liveNowHtml}
+    ${sellBreakdownHtml}
   `;
   box.classList.remove('hidden');
 }
@@ -2029,13 +2044,15 @@ function renderPortfolioCharts(holdings, summary, masked) {
       const priceDec = focused.category === 'fund' ? 4 : 2;
       const up = focused.unrealizedPnl >= 0;
       const catLabel = PF_CAT_LABELS[focused.category] || 'Varlık';
+      const fDays = focused.holdingDays || 1;
+      const fDaily = focused.dailyAvgPnl || 0;
       spotlight.classList.remove('hidden');
       spotlight.innerHTML = `
         <div class="pf-spot-head">
           <div class="pf-spot-title">
             <span class="pf-spot-dot" style="background:${fColor};color:${fColor}"></span>
             <strong>${escapeHtml(focused.name)}</strong>
-            <span class="tag gold">${escapeHtml(catLabel)} • %${formatNumber(fPct, 1)}</span>
+            <span class="tag gold">${escapeHtml(catLabel)} • %${formatNumber(fPct, 1)} • ${fDays} gün</span>
           </div>
           <button type="button" class="mini-btn" data-pf-spot-clear="1">✕ Tüm Portföy</button>
         </div>
@@ -2053,10 +2070,11 @@ function renderPortfolioCharts(holdings, summary, masked) {
             <strong class="mono">${formatTRY(focused.avgCost, priceDec)}</strong>
           </div>
           <div class="pf-spot-cell">
-            <span>Net Kâr / Zarar</span>
+            <span>Net Kâr / Zarar (${fDays} gün)</span>
             <strong class="mono ${up ? 'change-up' : 'change-down'}">${
               masked ? MASK : `${up ? '+' : ''}${formatTRY(focused.unrealizedPnl, 2)}`
             } (${escapeHtml(formatPct(focused.unrealizedPnlPct))})</strong>
+            <small class="inst-code mono">Günlük ort: ${masked ? MASK : `${fDaily >= 0 ? '+' : ''}${formatTRY(fDaily, 0)}/gün`}</small>
           </div>
         </div>
         <div class="pf-spot-actions">
@@ -2216,7 +2234,7 @@ function renderMarketClockStrip() {
   }
 }
 
-function renderPortfolioLots(h, priceDec, masked) {
+function renderPortfolioLots(h, priceDec, masked, txBreakdown = {}) {
   const lots = state.portfolioTx
     .filter((t) => t.asset === h.asset)
     .sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -2224,10 +2242,31 @@ function renderPortfolioLots(h, priceDec, masked) {
     .map((tx) => {
       const effPrice = tx.side === 'buy' && tx.includeBsmv ? tx.unitPrice * (1 + BSMV_RATE) : tx.unitPrice;
       const total = tx.qty * effPrice;
+      const info = txBreakdown[tx.id];
+      let gainHtml = '';
+      if (tx.side === 'buy' && info) {
+        const up = info.pnl >= 0;
+        const partialNote =
+          info.remainingQty < info.originalQty - 1e-6
+            ? ` • Kalan: ${formatNumber(info.remainingQty, info.remainingQty % 1 === 0 ? 0 : 3)}`
+            : '';
+        gainHtml = `<div class="pf-lot-gain mono ${up ? 'change-up' : 'change-down'}">
+          <span>${info.holdingDays} gün</span>
+          <span>• ${masked ? '•••• ₺' : `${up ? '+' : ''}${formatTRY(info.pnl, 2)}`} (${formatPct(info.pnlPct)})</span>
+          <span class="inst-code">• ${masked ? '••••' : `${info.dailyAvgPnl >= 0 ? '+' : ''}${formatTRY(info.dailyAvgPnl, 0)}/gün`}${partialNote}</span>
+        </div>`;
+      } else if (tx.side === 'sell' && info) {
+        const up = info.realizedPnl >= 0;
+        gainHtml = `<div class="pf-lot-gain mono ${up ? 'change-up' : 'change-down'}">
+          <span>%${formatNumber(info.soldRatioPct, 1)} satıldı</span>
+          <span>• Sadece satılan kısım kârı: ${masked ? '•••• ₺' : `${up ? '+' : ''}${formatTRY(info.realizedPnl, 2)}`} (${formatPct(info.realizedPnlPct)})</span>
+        </div>`;
+      }
       return `<div class="pf-lot-item">
         <div class="pf-lot-info">
           <strong>${tx.side === 'buy' ? 'Alış' : 'Satış'} • ${escapeHtml(tx.date)}</strong>
           <span class="inst-code mono">${formatNumber(tx.qty, tx.qty % 1 === 0 ? 0 : 3)} × ${formatTRY(tx.unitPrice, priceDec)} = ${masked ? '•••• ₺' : formatTRY(total, 2)}</span>
+          ${gainHtml}
         </div>
         <span class="pf-tx-actions">
           <button type="button" class="mini-btn" data-edit-tx="${tx.id}">Düzenle</button>
@@ -2237,7 +2276,7 @@ function renderPortfolioLots(h, priceDec, masked) {
     })
     .join('');
   return `<div class="pf-lots" data-pf-lots="${escapeHtml(h.asset)}">
-    <div class="pf-lots-head">${escapeHtml(h.shortName || h.name)} — ${lots.length} işlem (lot)</div>${items}</div>`;
+    <div class="pf-lots-head">${escapeHtml(h.shortName || h.name)} — ${lots.length} işlem (lot bazlı kazanç & satış oranı)</div>${items}</div>`;
 }
 
 function renderPortfolio() {
@@ -2246,7 +2285,7 @@ function renderPortfolio() {
     migratePortfolioAliases();
   }
   const allMap = getAllPortfolioQuotesMap();
-  const { holdings, summary } = calculatePortfolio(
+  const { holdings, summary, txBreakdown } = calculatePortfolio(
     state.portfolioTx,
     allMap,
     state.pfValuationMode
@@ -2290,17 +2329,70 @@ function renderPortfolio() {
   realEl.textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalRealizedPnl, true);
   realEl.className = `kpi-value ${summary.totalRealizedPnl >= 0 ? 'change-up' : 'change-down'}`;
 
+  // Portfolio Duration & Daily Average Return Strip (Kaç günde ne kadar getiri)
+  const durStrip = $('pfDurationStrip');
+  if (durStrip) {
+    if (summary.portfolioDays > 0 && (holdings.length > 0 || summary.realizedEvents.length > 0)) {
+      const netUp = summary.totalNetPnl >= 0;
+      const dayUp = summary.dailyAvgPnl >= 0;
+      durStrip.classList.remove('hidden');
+      durStrip.innerHTML = `
+        <div class="pf-dur-cell">
+          <span>Portföyde Geçen Süre</span>
+          <strong class="mono">${summary.portfolioDays} gün</strong>
+          <small>İlk alım: ${escapeHtml(summary.firstBuyDate || '—')}</small>
+        </div>
+        <div class="pf-dur-cell">
+          <span>${summary.portfolioDays} Günde Toplam Kazanç</span>
+          <strong class="mono ${netUp ? 'change-up' : 'change-down'}">${
+            masked ? MASK_STR : `${netUp ? '+' : ''}${formatTRY(summary.totalNetPnl, 2)}`
+          }</strong>
+          <small>Açık pozisyon + satıştan realize</small>
+        </div>
+        <div class="pf-dur-cell">
+          <span>Günlük Ortalama Getiri</span>
+          <strong class="mono ${dayUp ? 'change-up' : 'change-down'}">${
+            masked ? MASK_STR : `${dayUp ? '+' : ''}${formatTRY(summary.dailyAvgPnl, 2)} / gün`
+          }</strong>
+          <small>Tüm alım & satışlar dahil</small>
+        </div>
+      `;
+    } else {
+      durStrip.classList.add('hidden');
+      durStrip.innerHTML = '';
+    }
+  }
+
+  // Proportional Realized P/L Strip (Sadece satılan oran kadar kâr/zarar)
   const realStrip = $('pfRealizedStrip');
   if (realStrip) {
-    if (Math.abs(summary.totalRealizedPnl) >= 0.5) {
+    if (summary.realizedEvents && summary.realizedEvents.length > 0) {
       const rUp = summary.totalRealizedPnl >= 0;
       realStrip.className = `pf-realized-strip ${rUp ? 'up' : 'down'}`;
-      realStrip.textContent = masked
-        ? `Satışlardan Realize Kâr/Zarar: ${MASK_STR}`
-        : `Satışlardan Realize ${rUp ? 'Kâr' : 'Zarar'}: ${formatPortfolioUnit(summary.totalRealizedPnl, true)}`;
+      const rowsHtml = summary.realizedEvents
+        .slice(0, 6)
+        .map((ev) => {
+          const evUp = ev.realizedPnl >= 0;
+          return `<div class="pf-realized-item">
+            <span><strong>${escapeHtml(ev.name)}</strong> • ${escapeHtml(ev.date)} • <span class="tag gold">%${formatNumber(ev.soldRatioPct, 1)} satıldı</span> (${formatNumber(ev.soldQty, ev.soldQty % 1 === 0 ? 0 : 3)} ${escapeHtml(ev.unit)})</span>
+            <strong class="mono ${evUp ? 'change-up' : 'change-down'}">${
+              masked ? MASK_STR : `${evUp ? '+' : ''}${formatTRY(ev.realizedPnl, 2)}`
+            } (${formatPct(ev.realizedPnlPct)})</strong>
+          </div>`;
+        })
+        .join('');
+      realStrip.innerHTML = `
+        <div class="pf-realized-head">
+          <span>Satışlardan Realize ${rUp ? 'Kâr' : 'Zarar'} (Sadece satılan paylar): <strong>${
+            masked ? MASK_STR : formatPortfolioUnit(summary.totalRealizedPnl, true)
+          }</strong></span>
+          <span class="inst-code">${summary.realizedEvents.length} satış işlemi</span>
+        </div>
+        <div class="pf-realized-list">${rowsHtml}</div>
+      `;
     } else {
       realStrip.className = 'pf-realized-strip hidden';
-      realStrip.textContent = '';
+      realStrip.innerHTML = '';
     }
   }
 
@@ -2365,7 +2457,7 @@ function renderPortfolio() {
             <strong>${escapeHtml(best.name)}</strong>
             <span class="mono change-up" style="font-weight:700">${bestValStr} (${escapeHtml(formatPct(best.unrealizedPnlPct))})</span>
           </div>
-          <div class="inst-code">${best.firstBuyDate ? `İlk alım: ${escapeHtml(best.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(best.weightPct, 1)}</div>
+          <div class="inst-code">${best.holdingDays || 1} gün • ${best.firstBuyDate ? `İlk alım: ${escapeHtml(best.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(best.weightPct, 1)}</div>
         </div>
         ${
           worst && worst.asset !== best.asset
@@ -2375,7 +2467,7 @@ function renderPortfolio() {
                   <strong>${escapeHtml(worst.name)}</strong>
                   <span class="mono ${worst.unrealizedPnl >= 0 ? 'change-up' : 'change-down'}" style="font-weight:700">${worstValStr} (${escapeHtml(formatPct(worst.unrealizedPnlPct))})</span>
                 </div>
-                <div class="inst-code">${worst.firstBuyDate ? `İlk alım: ${escapeHtml(worst.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(worst.weightPct, 1)}</div>
+                <div class="inst-code">${worst.holdingDays || 1} gün • ${worst.firstBuyDate ? `İlk alım: ${escapeHtml(worst.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(worst.weightPct, 1)}</div>
               </div>`
             : ''
         }
@@ -2404,10 +2496,13 @@ function renderPortfolio() {
           ? `<button type="button" class="mini-btn" data-edit-custom-price="${escapeHtml(h.asset)}">Fiyat Güncelle</button>`
           : '';
         const rowCls = state.pfChartFocus === h.asset ? ' class="pf-row-selected"' : '';
+        const hDays = h.holdingDays || 1;
+        const hDaily = h.dailyAvgPnl || 0;
+        const dailyStr = masked ? MASK_STR : `${hDaily >= 0 ? '+' : ''}${formatTRY(hDaily, 0)}/gün`;
         return `<tr${rowCls}>
           <td>
             <div class="inst-name">${escapeHtml(h.name)}${h.isCustom ? ' <span class="tag gold">Özel</span>' : ''}</div>
-            <div class="inst-code">${h.firstBuyDate ? `Alım: ${escapeHtml(h.firstBuyDate)} • ` : ''}Ağırlık: %${formatNumber(h.weightPct, 1)}</div>
+            <div class="inst-code">${hDays} gün${h.firstBuyDate ? ` (${escapeHtml(h.firstBuyDate)})` : ''} • Günlük: ${dailyStr} • %${formatNumber(h.weightPct, 1)}</div>
             <div class="inst-code show-sm-only mono">Ort: ${formatTRY(h.avgCost, priceDec)}</div>
             <div class="pf-row-actions">
               <button type="button" class="mini-btn" data-pf-add-more="${escapeHtml(h.asset)}">+ Ekle</button>
@@ -2430,7 +2525,7 @@ function renderPortfolio() {
           </td>
         </tr>${
           state.pfExpandedAsset === h.asset
-            ? `<tr class="pf-lots-row"><td colspan="6">${renderPortfolioLots(h, priceDec, masked)}</td></tr>`
+            ? `<tr class="pf-lots-row"><td colspan="6">${renderPortfolioLots(h, priceDec, masked, txBreakdown)}</td></tr>`
             : ''
         }`;
       })
@@ -2449,11 +2544,25 @@ function renderPortfolio() {
         const total = tx.qty * effPrice;
         const qtyStr = formatNumber(tx.qty, tx.qty % 1 === 0 ? 0 : 3);
         const txDec = allMap[tx.asset]?.category === 'fund' ? 4 : 2;
+        const info = txBreakdown[tx.id];
+        let txGainNote = '';
+        if (tx.side === 'buy' && info) {
+          const up = info.pnl >= 0;
+          txGainNote = `<div class="inst-code mono ${up ? 'change-up' : 'change-down'}">${info.holdingDays} gün • ${
+            masked ? MASK_STR : `${up ? '+' : ''}${formatTRY(info.pnl, 2)}`
+          } (${formatPct(info.pnlPct)})</div>`;
+        } else if (tx.side === 'sell' && info) {
+          const up = info.realizedPnl >= 0;
+          txGainNote = `<div class="inst-code mono ${up ? 'change-up' : 'change-down'}">%${formatNumber(info.soldRatioPct, 1)} satıldı • Kâr: ${
+            masked ? MASK_STR : `${up ? '+' : ''}${formatTRY(info.realizedPnl, 2)}`
+          } (${formatPct(info.realizedPnlPct)})</div>`;
+        }
         return `<tr>
           <td class="hide-sm mono" style="font-size:0.8rem">${tx.date}</td>
           <td>
             <strong>${getAssetLabel(tx.asset)}</strong>
             <div class="inst-code show-sm-only mono">${tx.date} • ${qtyStr}</div>
+            ${txGainNote}
           </td>
           <td><span class="tag ${tx.side === 'buy' ? 'up' : 'down'}">${tx.side === 'buy' ? 'Alış' : 'Satış'}${
             tx.side === 'buy' && tx.includeBsmv ? ' +BSMV' : ''
