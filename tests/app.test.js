@@ -1124,4 +1124,32 @@ test('Portfolio FIFO vs Weighted Average cost method and %17.5 TEFAS stopaj afte
   assert.equal(iih.netUnrealizedPnl, iih.unrealizedPnl);
 });
 
+test('Portfolio 7-day (1H) return uses real TEFAS 1W rate (~2.523 TL on 363k YFBL1) instead of naive linear scaling', async () => {
+  const { calculatePortfolioPeriodStats } = await import('../public/js/formatters.js');
+  const quotes = {
+    YFBL1: {
+      buy: 2.030641,
+      sell: 2.030641,
+      name: 'Yapı Kredi PPF',
+      shortName: 'YFBL1',
+      category: 'fund',
+      unit: 'pay',
+      stopajPct: 17.5,
+      return1w: 0.7,
+      return1m: 2.9,
+      return1y: 44.71
+    }
+  };
+  const nowMs = Date.parse('2026-12-17T00:00:00Z');
+  // 178,761 units * 2.030641 ≈ 363,000 TL, bought 119 days ago (even if user entered near-current unit price!)
+  const tx = [{ id: 'y1', asset: 'YFBL1', side: 'buy', qty: 178761, unitPrice: 2.01, date: '2026-08-20' }];
+  const { holdings, summary } = calculatePortfolio(tx, quotes, 'buy', nowMs);
+  const w7 = calculatePortfolioPeriodStats({ holdings, summary, quotesMap: quotes, period: '7', nowMs });
+  // Real 7-day gross gain on 363,000 TL at +0.70%/week ≈ 2,523 TL (net after 17.5% stopaj ≈ 2,082 TL)
+  assert.ok(w7.grossPnl > 2400 && w7.grossPnl < 2650, `Expected ~2523 TL, got ${w7.grossPnl}`);
+  assert.ok(w7.afterStopajPnl > 2000 && w7.afterStopajPnl < 2200, `Expected ~2082 TL net, got ${w7.afterStopajPnl}`);
+  assert.equal(w7.effectiveDays, 7);
+});
+
+
 

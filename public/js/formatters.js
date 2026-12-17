@@ -422,6 +422,140 @@ export function calculatePortfolio(
   };
 }
 
+/**
+ * Computes accurate portfolio gain for a specific lookback window ('ALL', 7, 30, 365 days).
+ * Uses each TEFAS fund's real 1W/1M/1Y return and each holding's actual holding days + market history
+ * instead of naively dividing total portfolio P/L across the oldest buy date.
+ */
+export function calculatePortfolioPeriodStats({
+  holdings = [],
+  summary = {},
+  quotesMap = {},
+  period = 'ALL',
+  historyMap = {},
+  nowMs = Date.now()
+}) {
+  const isAll = period === 'ALL' || !Number.isFinite(Number(period)) || Number(period) <= 0;
+  if (isAll) {
+    const grossPnl = Number(summary.totalNetPnl || 0);
+    const afterStopajPnl =
+      Number(summary.totalNetAfterStopajPnl || 0) + Number(summary.totalNetRealizedAfterStopaj || 0);
+    const effectiveDays = Number(summary.portfolioDays || 0);
+    const dailyAvgPnl = effectiveDays > 0 ? grossPnl / effectiveDays : 0;
+    const returnPct = summary.totalCost > 0 ? (grossPnl / summary.totalCost) * 100 : 0;
+    return {
+      period: 'ALL',
+      effectiveDays,
+      grossPnl,
+      afterStopajPnl,
+      stopajTax: Math.max(0, grossPnl - afterStopajPnl),
+      dailyAvgPnl,
+      returnPct,
+      fundPnl: holdings.filter((h) => h.category === 'fund').reduce((s, h) => s + h.unrealizedPnl, 0),
+      otherPnl: holdings.filter((h) => h.category !== 'fund').reduce((s, h) => s + h.unrealizedPnl, 0)
+    };
+  }
+
+  const windowDays = Math.round(Number(period));
+  let grossPnl = 0;
+  let stopajTax = 0;
+  let fundPnl = 0;
+  let otherPnl = 0;
+  let maxHeldInWindow = 0;
+
+  for (const h of holdings) {
+    const q = quotesMap[h.asset];
+    const heldDays = Math.max(1, Number(h.holdingDays || 1));
+    maxHeldInWindow = Math.max(maxHeldInWindow, Math.min(heldDays, windowDays));
+    let hGain = 0;
+
+    if (h.category === 'fund') {
+      let periodPct = null;
+      if (windowDays <= 7) {
+        if (Number.isFinite(Number(q?.return1w))) periodPct = Number(q.return1w);
+        else if (Number.isFinite(Number(q?.return1m))) {
+          periodPct = (Math.pow(1 + Number(q.return1m) / 100, windowDays / 30) - 1) * 100;
+        }
+      } else if (windowDays <= 31) {
+        if (Number.isFinite(Number(q?.return1m))) periodPct = Number(q.return1m);
+      } else {
+        if (Number.isFinite(Number(q?.return1y))) periodPct = Number(q.return1y);
+        else if (Number.isFinite(Number(q?.return1m))) {
+          periodPct = (Math.pow(1 + Number(q.return1m) / 100, windowDays / 30) - 1) * 100;
+        }
+      }
+
+      if (heldDays >= windowDays && periodPct !== null && periodPct > -99) {
+        hGain = h.currentValue - h.currentValue / (1 + periodPct / 100);
+      } else if (heldDays < windowDays) {
+        hGain = h.unrealizedPnl;
+      } else {
+        hGain = h.unrealizedPnl * (windowDays / heldDays);
+      }
+      fundPnl += hGain;
+    } else {
+      if (heldDays <= windowDays) {
+        hGain = h.unrealizedPnl;
+      } else {
+        const pts = historyMap?.[h.asset];
+        let histPct = null;
+        if (Array.isArray(pts) && pts.length >= 2) {
+          const last = pts[pts.length - 1];
+          const lastTs = Number(last.t || last.ts || 0);
+          const targetTs = lastTs - windowDays * 86400000;
+          let base = pts[0];
+          for (const p of pts) {
+            const t = Number(p.t || p.ts || 0);
+            if (t <= targetTs) base = p;
+            else break;
+          }
+          const p0 = Number(base.v ?? base.close ?? base.price);
+          const p1 = Number(last.v ?? last.close ?? last.price);
+          if (p0 > 0 && p1 > 0) histPct = ((p1 - p0) / p0) * 100;
+        }
+        if (histPct !== null && histPct > -99) {
+          hGain = h.currentValue - h.currentValue / (1 + histPct / 100);
+        } else {
+          hGain = h.unrealizedPnl * (windowDays / heldDays);
+        }
+      }
+      otherPnl += hGain;
+    }
+
+    const hStopaj = hGain > 0 && Number(h.stopajPct) > 0 ? hGain * (Number(h.stopajPct) / 100) : 0;
+    grossPnl += hGain;
+    stopajTax += hStopaj;
+  }
+
+  // Include realized sales that actually happened inside this window
+  const cutoffMs = nowMs - windowDays * 86400000;
+  for (const ev of summary.realizedEvents || []) {
+    const saleMs = ev.date ? Date.parse(`${String(ev.date).slice(0, 10)}T00:00:00Z`) : 0;
+    if (Number.isFinite(saleMs) && saleMs >= cutoffMs) {
+      grossPnl += Number(ev.realizedPnl || 0);
+      stopajTax += Number(ev.stopajTax || 0);
+    }
+  }
+
+  const effectiveDays = Math.max(1, maxHeldInWindow || Math.min(Number(summary.portfolioDays || windowDays), windowDays));
+  const afterStopajPnl = grossPnl - stopajTax;
+  const dailyAvgPnl = grossPnl / effectiveDays;
+  const baseVal = Math.max(1, Number(summary.totalValue || 0) - grossPnl);
+  const returnPct = summary.totalValue > 0 ? (grossPnl / baseVal) * 100 : 0;
+
+  return {
+    period: String(windowDays),
+    effectiveDays,
+    grossPnl,
+    afterStopajPnl,
+    stopajTax,
+    dailyAvgPnl,
+    returnPct,
+    fundPnl,
+    otherPnl
+  };
+}
+
 export const CAPITAL_TIERS = [1000, 100000, 5000000];
 
 const STOPAJ_PPF_RATE = 0.175; // 2026 %17,5 TEFAS PPF stopaj oranı

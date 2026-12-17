@@ -16,6 +16,7 @@ import {
 import {
   BSMV_RATE,
   calculatePortfolio,
+  calculatePortfolioPeriodStats,
   computeSpreadCostTry,
   convertAssets,
   formatCompactVolume,
@@ -1122,6 +1123,9 @@ function getAllPortfolioQuotesMap() {
       buy: f.unitPrice,
       sell: f.unitPrice,
       stopajPct: f.stopajPct,
+      return1w: f.return1w,
+      return1m: f.return1m,
+      return1y: f.return1y,
       changePct: f.dailyRatePct || 0
     };
   }
@@ -2295,7 +2299,7 @@ function renderPortfolioLots(h, priceDec, masked, txBreakdown = {}) {
 }
 
 function ensurePfBenchHistory() {
-  for (const sym of ['USDTRY', 'GRAM24']) {
+  for (const sym of ['USDTRY', 'EURTRY', 'GRAM24']) {
     if (state.pfBenchHistory[sym] || state.pfBenchHistory[`_${sym}_loading`]) continue;
     state.pfBenchHistory[`_${sym}_loading`] = true;
     fetch(`/api/history?symbol=${sym}&range=1Y`)
@@ -2502,23 +2506,34 @@ function renderPortfolio() {
   const analyticsBar = $('pfAnalyticsBar');
   if (analyticsBar) analyticsBar.classList.toggle('hidden', !hasData);
 
-  // Portfolio Duration, Period Filter & Stopaj-After-Tax Summary Strip
+  // Portfolio Duration, Period Filter & Stopaj-After-Tax Summary Strip (per-holding accurate!)
   const durStrip = $('pfDurationStrip');
   const periodVal = state.pfPeriod || 'ALL';
-  const windowDays = periodVal === 'ALL' ? summary.portfolioDays : Math.min(summary.portfolioDays, Number(periodVal) || summary.portfolioDays);
-  const periodScale = summary.portfolioDays > 0 ? Math.min(1, windowDays / summary.portfolioDays) : 1;
-  const periodNetPnl = periodVal === 'ALL' ? summary.totalNetPnl : summary.totalNetPnl * periodScale;
-  const periodAfterStopaj =
-    (summary.totalNetAfterStopajPnl + summary.totalNetRealizedAfterStopaj) * periodScale;
-  const periodDailyAvg = windowDays > 0 ? periodNetPnl / windowDays : 0;
-  const periodRetPct = summary.totalCost > 0 ? (periodNetPnl / summary.totalCost) * 100 : 0;
+  const pStats = calculatePortfolioPeriodStats({
+    holdings,
+    summary,
+    quotesMap: allMap,
+    period: periodVal,
+    historyMap: state.pfBenchHistory
+  });
+  const windowDays = pStats.effectiveDays;
+  const periodNetPnl = pStats.grossPnl;
+  const periodAfterStopaj = pStats.afterStopajPnl;
+  const periodDailyAvg = pStats.dailyAvgPnl;
+  const periodRetPct = pStats.returnPct;
   const periodTag = periodVal === '7' ? 'Son 7 Gün' : periodVal === '30' ? 'Son 30 Gün' : periodVal === '365' ? 'Son 1 Yıl' : `${summary.portfolioDays} Gün`;
 
   if (durStrip) {
     if (hasData) {
       const netUp = periodNetPnl >= 0;
       const dayUp = periodDailyAvg >= 0;
-      const hasStopaj = (summary.totalEstimatedStopaj + summary.totalRealizedStopaj) >= 0.5;
+      const hasStopaj = pStats.stopajTax >= 0.5;
+      const hasMixed =
+        holdings.some((h) => h.category === 'fund') && holdings.some((h) => h.category !== 'fund');
+      const mixedNote =
+        hasMixed && !masked
+          ? `Fonlar: ${pStats.fundPnl >= 0 ? '+' : ''}${formatTRY(pStats.fundPnl, 0)} • Diğer: ${pStats.otherPnl >= 0 ? '+' : ''}${formatTRY(pStats.otherPnl, 0)}`
+          : '';
       durStrip.classList.remove('hidden');
       durStrip.innerHTML = `
         <div class="pf-dur-cell">
@@ -2533,8 +2548,8 @@ function renderPortfolio() {
           }</strong>
           <small>${
             hasStopaj && !masked
-              ? `Stopaj sonrası net: <strong>${periodAfterStopaj >= 0 ? '+' : ''}${formatTRY(periodAfterStopaj, 2)}</strong>`
-              : 'Açık pozisyon + satıştan realize'
+              ? `Stopaj sonrası net: <strong>${periodAfterStopaj >= 0 ? '+' : ''}${formatTRY(periodAfterStopaj, 2)}</strong>${mixedNote ? ` • ${mixedNote}` : ''}`
+              : mixedNote || 'Açık pozisyon + satıştan realize'
           }</small>
         </div>
         <div class="pf-dur-cell">
@@ -2543,7 +2558,7 @@ function renderPortfolio() {
             masked ? MASK_STR : `${dayUp ? '+' : ''}${formatTRY(periodDailyAvg, 2)} / gün`
           }</strong>
           <small>${
-            hasStopaj && !masked
+            summary.totalEstimatedStopaj >= 0.5 && !masked
               ? `Net ele geçen değer: ${formatTRY(summary.totalNetTakeHomeValue, 0)}`
               : 'Tüm alım & satışlar dahil'
           }</small>

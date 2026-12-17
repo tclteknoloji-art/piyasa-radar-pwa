@@ -409,6 +409,9 @@ function enrichFund(raw, liveMeta = null) {
   const unitPrice = Number(raw.unitPrice);
   const return1m = Number(raw.return1m);
   const dailyRatePct = Number(((Math.pow(1 + return1m / 100, 1 / 30) - 1) * 100).toFixed(4));
+  const return1w = Number.isFinite(Number(raw.return1w))
+    ? Number(Number(raw.return1w).toFixed(2))
+    : Number(((Math.pow(1 + return1m / 100, 7 / 30) - 1) * 100).toFixed(2));
   const annualizedGrossPct = Number(((Math.pow(1 + dailyRatePct / 100, 365) - 1) * 100).toFixed(2));
   const valorTag = raw.sellValor === 0 ? 'T+0 Aynı Gün' : `T+${raw.sellValor} (${raw.sellValor} İş Günü)`;
   const isLiquidT1 = raw.sellValor <= 1 && raw.risk <= 2;
@@ -417,6 +420,7 @@ function enrichFund(raw, liveMeta = null) {
   return {
     ...raw,
     unitPrice,
+    return1w,
     return1m,
     dailyRatePct,
     annualizedGrossPct,
@@ -618,6 +622,7 @@ export class TefasFeed {
       }
       if (meta?.stale === true) return null;
 
+      const return1w = Number.isFinite(Number(meta?.return_1w)) ? Number(Number(meta.return_1w).toFixed(2)) : null;
       const return1m = Number.isFinite(Number(meta?.return_1m)) ? Number(Number(meta.return_1m).toFixed(2)) : null;
       const return3m = Number.isFinite(Number(meta?.return_3m)) ? Number(Number(meta.return_3m).toFixed(2)) : null;
       const return1y = Number.isFinite(Number(meta?.one_year_return_try))
@@ -636,6 +641,7 @@ export class TefasFeed {
         code,
         unitPrice: Number(price.toFixed(6)),
         priceDate,
+        return1w,
         return1m,
         return3m,
         return1y,
@@ -961,6 +967,7 @@ export class TefasFeed {
           {
             ...seed,
             unitPrice: mirrored.unitPrice,
+            return1w: mirrored.return1w ?? seed.return1w,
             return1m: mirrored.return1m ?? seed.return1m,
             return3m: mirrored.return3m ?? seed.return3m,
             return1y: mirrored.return1y ?? seed.return1y
