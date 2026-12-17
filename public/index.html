@@ -597,7 +597,7 @@
           <div class="kpi-card">
             <div class="kpi-label">Toplam Maliyet</div>
             <div class="kpi-value" id="pfTotalCost">0,00 ₺</div>
-            <div class="kpi-sub">Ağırlıklı ortalama bazlı</div>
+            <div class="kpi-sub" id="pfCostMethodNote">Ağırlıklı ortalama bazlı</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Aldığımdan Bu Yana Kâr / Zarar</div>
@@ -605,7 +605,30 @@
             <div class="kpi-sub" id="pfUnrealizedPct">%0,00</div>
           </div>
         </div>
+        <div id="pfAnalyticsBar" class="pf-analytics-bar pf-glass-3d hidden">
+          <div class="pf-bar-group">
+            <span class="pf-bar-label">Dönem:</span>
+            <div class="chip-group" id="pfPeriodGroup" aria-label="Gelir dönemi filtresi">
+              <button type="button" class="chip" data-pf-period="7" aria-pressed="false">1H</button>
+              <button type="button" class="chip" data-pf-period="30" aria-pressed="false">1A</button>
+              <button type="button" class="chip" data-pf-period="365" aria-pressed="false">1Y</button>
+              <button type="button" class="chip active" data-pf-period="ALL" aria-pressed="true">Tümü</button>
+            </div>
+          </div>
+          <div class="pf-bar-group">
+            <span class="pf-bar-label">Maliyet:</span>
+            <div class="chip-group" id="pfCostMethodGroup" aria-label="Satış maliyet yöntemi">
+              <button type="button" class="chip active" data-pf-cost-method="avg" aria-pressed="true">Ortalama</button>
+              <button type="button" class="chip" data-pf-cost-method="fifo" aria-pressed="false">FIFO</button>
+            </div>
+          </div>
+          <div class="pf-bar-group pf-report-actions">
+            <button type="button" class="mini-btn" id="pfCopyReportBtn" title="WhatsApp / pano için özet kopyala">📋 Özeti Kopyala</button>
+            <button type="button" class="mini-btn" id="pfPrintReportBtn" title="Yazdır veya PDF kaydet">🖨️ PDF Özet</button>
+          </div>
+        </div>
         <div id="pfDurationStrip" class="pf-duration-strip pf-glass-3d hidden" aria-live="polite"></div>
+        <div id="pfBenchmarkStrip" class="pf-benchmark-strip pf-glass-3d hidden" aria-live="polite"></div>
         <div id="pfRealizedStrip" class="pf-realized-strip hidden"></div>
 
         <div class="card pf-charts pf-glass-3d" id="pfChartsCard">

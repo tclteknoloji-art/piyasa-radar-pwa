@@ -1084,3 +1084,44 @@ test('Portfolio duration (days), per-lot individual buy gains, and proportional 
   assert.ok(Math.abs(summary.dailyAvgPnl - 800 / 30) < 1e-6);
 });
 
+test('Portfolio FIFO vs Weighted Average cost method and %17.5 TEFAS stopaj after-tax net return', () => {
+  const quotes = {
+    YLB: { buy: 2.4, sell: 2.4, name: 'Yapı Kredi PPF', shortName: 'YLB', category: 'fund', unit: 'pay', stopajPct: 17.5, changePct: 0.1 },
+    IIH: { buy: 30, sell: 30, name: 'İstanbul Hisse Fonu', shortName: 'IIH', category: 'fund', unit: 'pay', stopajPct: 0, changePct: 0.5 }
+  };
+  const nowMs = Date.parse('2026-12-17T00:00:00Z');
+  const tx = [
+    { id: 'f1', asset: 'YLB', side: 'buy', qty: 1000, unitPrice: 2.0, date: '2026-10-01' },
+    { id: 'f2', asset: 'YLB', side: 'buy', qty: 1000, unitPrice: 2.2, date: '2026-11-15' },
+    { id: 'fs1', asset: 'YLB', side: 'sell', qty: 1000, unitPrice: 2.4, date: '2026-12-10' },
+    { id: 'h1', asset: 'IIH', side: 'buy', qty: 100, unitPrice: 25, date: '2026-11-01' }
+  ];
+
+  const avgRes = calculatePortfolio(tx, quotes, 'buy', nowMs, 'avg');
+  const fifoRes = calculatePortfolio(tx, quotes, 'buy', nowMs, 'fifo');
+
+  // Weighted Average: sold 1000 @ 2.4 vs avgCost 2.1 -> gross realized = +300 TL, stopaj 17.5% = 52.5 TL, net = 247.5 TL
+  assert.ok(Math.abs(avgRes.summary.totalRealizedPnl - 300) < 1e-6);
+  assert.ok(Math.abs(avgRes.summary.totalRealizedStopaj - 52.5) < 1e-6);
+  assert.ok(Math.abs(avgRes.summary.totalNetRealizedAfterStopaj - 247.5) < 1e-6);
+
+  // FIFO: sold first lot (1000 @ 2.0) @ 2.4 -> gross realized = +400 TL, stopaj 17.5% = 70 TL, net = 330 TL
+  // Remaining YLB is strictly second lot (1000 @ 2.2) -> unrealized = +200 TL, stopaj = 35 TL, net = 165 TL
+  assert.equal(fifoRes.summary.costMethod, 'fifo');
+  assert.ok(Math.abs(fifoRes.summary.totalRealizedPnl - 400) < 1e-6);
+  assert.ok(Math.abs(fifoRes.summary.totalRealizedStopaj - 70) < 1e-6);
+  assert.ok(Math.abs(fifoRes.summary.totalNetRealizedAfterStopaj - 330) < 1e-6);
+  const ylbFifo = fifoRes.holdings.find((h) => h.asset === 'YLB');
+  assert.ok(Math.abs(ylbFifo.avgCost - 2.2) < 1e-6);
+  assert.ok(Math.abs(ylbFifo.unrealizedPnl - 200) < 1e-6);
+  assert.ok(Math.abs(ylbFifo.estimatedStopaj - 35) < 1e-6);
+  assert.ok(Math.abs(ylbFifo.netUnrealizedPnl - 165) < 1e-6);
+
+  // IIH is Hisse Yoğun -> 0% stopaj
+  const iih = fifoRes.holdings.find((h) => h.asset === 'IIH');
+  assert.equal(iih.stopajPct, 0);
+  assert.equal(iih.estimatedStopaj, 0);
+  assert.equal(iih.netUnrealizedPnl, iih.unrealizedPnl);
+});
+
+

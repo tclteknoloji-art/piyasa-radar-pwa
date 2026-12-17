@@ -106,6 +106,9 @@ const state = {
   pfEditingTxId: null,
   pfExpandedAsset: null,
   pfGrowthRange: '1A',
+  pfPeriod: 'ALL',
+  pfCostMethod: 'avg',
+  pfBenchHistory: {},
   pfChartFocus: null,
   pfSelectedAsset: 'GRAM24',
   pfInputMode: 'qty',
@@ -1118,6 +1121,7 @@ function getAllPortfolioQuotesMap() {
       unit: 'pay',
       buy: f.unitPrice,
       sell: f.unitPrice,
+      stopajPct: f.stopajPct,
       changePct: f.dailyRatePct || 0
     };
   }
@@ -1584,7 +1588,7 @@ function updatePortfolioTxPreview() {
       : '';
   let sellBreakdownHtml = '';
   if (side === 'sell') {
-    const { holdings } = calculatePortfolio(state.portfolioTx, allMap, state.pfValuationMode);
+    const { holdings } = calculatePortfolio(state.portfolioTx, allMap, state.pfValuationMode, Date.now(), state.pfCostMethod);
     const holding = holdings.find((h) => h.asset === asset);
     if (holding && holding.qty > 0) {
       const sellQty = Math.min(qty, holding.qty);
@@ -1593,7 +1597,14 @@ function updatePortfolioTxPreview() {
       const estPnl = sellQty * unitPrice - costBasis;
       const estPct = costBasis > 0 ? (estPnl / costBasis) * 100 : 0;
       const estUp = estPnl >= 0;
-      sellBreakdownHtml = `<span class="pf-sell-preview-pnl mono">Satış oranı: <strong>%${formatNumber(ratioPct, 1)}</strong> • Sadece satılan kısım kârı: <strong class="${estUp ? 'change-up' : 'change-down'}">${estUp ? '+' : ''}${formatTRY(estPnl, 2)} (${formatPct(estPct)})</strong></span>`;
+      const stopajPct = holding.stopajPct || 0;
+      const estStopaj = estPnl > 0 && stopajPct > 0 ? estPnl * (stopajPct / 100) : 0;
+      const netProceeds = sellQty * unitPrice - estStopaj;
+      const stopajNote =
+        estStopaj >= 0.5
+          ? ` • Stopaj (%${formatNumber(stopajPct, 1)}): -${formatTRY(estStopaj, 2)} • Net ele geçen: <strong>${formatTRY(netProceeds, 2)}</strong>`
+          : '';
+      sellBreakdownHtml = `<span class="pf-sell-preview-pnl mono">Satış oranı: <strong>%${formatNumber(ratioPct, 1)}</strong> • Sadece satılan kısım kârı: <strong class="${estUp ? 'change-up' : 'change-down'}">${estUp ? '+' : ''}${formatTRY(estPnl, 2)} (${formatPct(estPct)})</strong>${stopajNote}</span>`;
     }
   }
   box.innerHTML = `
@@ -2074,7 +2085,11 @@ function renderPortfolioCharts(holdings, summary, masked) {
             <strong class="mono ${up ? 'change-up' : 'change-down'}">${
               masked ? MASK : `${up ? '+' : ''}${formatTRY(focused.unrealizedPnl, 2)}`
             } (${escapeHtml(formatPct(focused.unrealizedPnlPct))})</strong>
-            <small class="inst-code mono">Günlük ort: ${masked ? MASK : `${fDaily >= 0 ? '+' : ''}${formatTRY(fDaily, 0)}/gün`}</small>
+            <small class="inst-code mono">Günlük ort: ${masked ? MASK : `${fDaily >= 0 ? '+' : ''}${formatTRY(fDaily, 0)}/gün`}${
+              focused.estimatedStopaj >= 0.5 && !masked
+                ? ` • Stopaj sonrası net: ${focused.netUnrealizedPnl >= 0 ? '+' : ''}${formatTRY(focused.netUnrealizedPnl, 0)}`
+                : ''
+            }</small>
           </div>
         </div>
         <div class="pf-spot-actions">
@@ -2279,6 +2294,151 @@ function renderPortfolioLots(h, priceDec, masked, txBreakdown = {}) {
     <div class="pf-lots-head">${escapeHtml(h.shortName || h.name)} — ${lots.length} işlem (lot bazlı kazanç & satış oranı)</div>${items}</div>`;
 }
 
+function ensurePfBenchHistory() {
+  for (const sym of ['USDTRY', 'GRAM24']) {
+    if (state.pfBenchHistory[sym] || state.pfBenchHistory[`_${sym}_loading`]) continue;
+    state.pfBenchHistory[`_${sym}_loading`] = true;
+    fetch(`/api/history?symbol=${sym}&range=1Y`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.points?.length >= 2) {
+          state.pfBenchHistory[sym] = data.points;
+          if (state.activeView === 'portfolio') renderPortfolio();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        delete state.pfBenchHistory[`_${sym}_loading`];
+      });
+  }
+}
+
+function getBenchPeriodPct(sym, days, fallbackAnnualPct) {
+  const pts = state.pfBenchHistory[sym];
+  if (Array.isArray(pts) && pts.length >= 2) {
+    const last = pts[pts.length - 1];
+    const lastTs = Number(last.t || last.ts || 0);
+    const targetTs = lastTs - days * 86400000;
+    let base = pts[0];
+    for (const p of pts) {
+      const t = Number(p.t || p.ts || 0);
+      if (t <= targetTs) base = p;
+      else break;
+    }
+    const p0 = Number(base.v ?? base.close ?? base.price);
+    const p1 = Number(last.v ?? last.close ?? last.price);
+    if (p0 > 0 && p1 > 0) return ((p1 - p0) / p0) * 100;
+  }
+  return (Math.pow(1 + fallbackAnnualPct / 100, days / 365) - 1) * 100;
+}
+
+function renderPortfolioBenchmarkStrip(summary, effectiveDays, periodRetPct, masked) {
+  const strip = $('pfBenchmarkStrip');
+  if (!strip) return;
+  if (!effectiveDays || effectiveDays <= 0 || summary.totalCost <= 0) {
+    strip.classList.add('hidden');
+    strip.innerHTML = '';
+    return;
+  }
+  ensurePfBenchHistory();
+
+  // Live best net deposit rate (fallback 42% gross * (1 - 0.175) = 34.65% net)
+  const bestDepositGross = state.depositRates?.bestStandardRate || state.depositRates?.bestWelcomeRate || 42;
+  const netDepositAnnual = bestDepositGross * (1 - 0.175);
+  const depositPct = (Math.pow(1 + netDepositAnnual / 100, effectiveDays / 365) - 1) * 100;
+  const usdPct = getBenchPeriodPct('USDTRY', effectiveDays, 18);
+  const goldPct = getBenchPeriodPct('GRAM24', effectiveDays, 32);
+
+  const beatenCount = [depositPct, usdPct, goldPct].filter((b) => periodRetPct >= b).length;
+  const verdict =
+    beatenCount === 3
+      ? '🏆 Piyasayı yendin! (Mevduat, Dolar ve Altın üstü)'
+      : beatenCount >= 2
+        ? '✅ Güçlü performans (3 kıyasın 2\'sini geçtin)'
+        : beatenCount === 1
+          ? '⚖️ Dengeli seyir (Enflasyon/kur koruması yakında)'
+          : '📉 Kısa vadede piyasanın gerisinde';
+
+  strip.classList.remove('hidden');
+  strip.innerHTML = `
+    <div class="pf-bench-head">
+      <strong>Piyasayı Yendim mi? (Aynı ${effectiveDays} günde)</strong>
+      <span class="tag ${beatenCount >= 2 ? 'up' : beatenCount === 1 ? 'gold' : 'down'}">${verdict}</span>
+    </div>
+    <div class="pf-bench-pills">
+      <div class="pf-bench-pill is-me">
+        <span>Senin Portföyün</span>
+        <strong class="mono ${periodRetPct >= 0 ? 'change-up' : 'change-down'}">${masked ? '••••' : formatPct(periodRetPct)}</strong>
+      </div>
+      <div class="pf-bench-pill">
+        <span>TL Mevduat (Net)</span>
+        <strong class="mono">${formatPct(depositPct)}</strong>
+      </div>
+      <div class="pf-bench-pill">
+        <span>Dolar (USD/TL)</span>
+        <strong class="mono ${usdPct >= 0 ? 'change-up' : 'change-down'}">${formatPct(usdPct)}</strong>
+      </div>
+      <div class="pf-bench-pill">
+        <span>Gram Altın</span>
+        <strong class="mono ${goldPct >= 0 ? 'change-up' : 'change-down'}">${formatPct(goldPct)}</strong>
+      </div>
+    </div>
+  `;
+}
+
+function buildPortfolioReportText() {
+  const allMap = getAllPortfolioQuotesMap();
+  const { holdings, summary } = calculatePortfolio(
+    state.portfolioTx,
+    allMap,
+    state.pfValuationMode,
+    Date.now(),
+    state.pfCostMethod
+  );
+  const masked = Boolean(state.privacyMask);
+  const m = (v, signed = false) => (masked ? '•••• ₺' : `${signed && v >= 0 ? '+' : ''}${formatTRY(v, 2)}`);
+  const today = new Date().toLocaleDateString('tr-TR');
+  const lines = [
+    `📊 PİYASA RADAR — PORTFÖY ÖZETİ (${today})`,
+    `Yöntem: ${summary.costMethod === 'fifo' ? 'FIFO (İlk Giren İlk Çıkar)' : 'Ağırlıklı Ortalama'} • Süre: ${summary.portfolioDays} gün`,
+    `────────────────────────`,
+    `Toplam Değer: ${m(summary.totalValue)}`,
+    `Toplam Maliyet: ${m(summary.totalCost)}`,
+    `Açık Kâr/Zarar: ${m(summary.totalUnrealizedPnl, true)} (${formatPct(summary.totalUnrealizedPnlPct)})`
+  ];
+  if (summary.totalEstimatedStopaj >= 0.5) {
+    lines.push(`Stopaj Sonrası Net Ele Geçen: ${m(summary.totalNetTakeHomeValue)} (Tahmini stopaj: -${m(summary.totalEstimatedStopaj)})`);
+  }
+  if (summary.realizedEvents.length > 0) {
+    lines.push(`Satışlardan Realize Kâr: ${m(summary.totalRealizedPnl, true)} (${summary.realizedEvents.length} satış)`);
+  }
+  lines.push(`Günlük Ortalama Getiri: ${m(summary.dailyAvgPnl, true)} / gün`);
+  if (holdings.length > 0) {
+    lines.push(`────────────────────────`, `VARLIKLAR:`);
+    for (const h of holdings) {
+      lines.push(
+        `• ${h.shortName || h.name}: ${formatNumber(h.qty, h.qty % 1 === 0 ? 0 : 3)} ${h.unit} | Değer: ${m(h.currentValue)} | ${h.holdingDays}g Kâr: ${m(h.unrealizedPnl, true)} (${formatPct(h.unrealizedPnlPct)})`
+      );
+    }
+  }
+  return lines.join('\n');
+}
+
+function openPortfolioPrintReport() {
+  const txt = buildPortfolioReportText();
+  const w = window.open('', '_blank', 'width=760,height=840');
+  if (!w) {
+    showToast('Yazdırma penceresi engellendi — Özeti Kopyala butonunu kullanabilirsin.', 'warn');
+    return;
+  }
+  w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Piyasa Radar — Portföy Özeti</title>
+    <style>body{font-family:system-ui,-apple-system,sans-serif;padding:28px;color:#0f172a;background:#fff;line-height:1.6}
+    pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;background:#f8fafc;padding:20px;border-radius:12px;border:1px solid #cbd5e1}</style>
+    </head><body><h2>Piyasa Radar — Portföy Özet Raporu</h2><pre>${escapeHtml(txt)}</pre>
+    <script>window.onload=function(){window.print();}</script></body></html>`);
+  w.document.close();
+}
+
 function renderPortfolio() {
   if (!state._aliasMigrated) {
     state._aliasMigrated = true;
@@ -2288,13 +2448,19 @@ function renderPortfolio() {
   const { holdings, summary, txBreakdown } = calculatePortfolio(
     state.portfolioTx,
     allMap,
-    state.pfValuationMode
+    state.pfValuationMode,
+    Date.now(),
+    state.pfCostMethod
   );
   const masked = Boolean(state.privacyMask);
   const MASK_STR = '•••• ₺';
 
   $('pfTotalValue').textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalValue, false);
   $('pfTotalCost').textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalCost, false);
+  if ($('pfCostMethodNote')) {
+    $('pfCostMethodNote').textContent =
+      summary.costMethod === 'fifo' ? 'FIFO (İlk Giren İlk Çıkar) bazlı' : 'Ağırlıklı ortalama bazlı';
+  }
   const unitNote =
     state.pfCurrency === 'USD'
       ? 'Canlı Dolar ($) bazlı gerçek değer'
@@ -2322,19 +2488,37 @@ function renderPortfolio() {
   pnlEl.className = `kpi-value ${summary.totalUnrealizedPnl >= 0 ? 'change-up' : 'change-down'}`;
 
   const pctEl = $('pfUnrealizedPct');
-  pctEl.textContent = formatPct(summary.totalUnrealizedPnlPct);
+  pctEl.textContent =
+    summary.totalEstimatedStopaj >= 0.5 && !masked
+      ? `${formatPct(summary.totalUnrealizedPnlPct)} • Net: ${summary.totalNetAfterStopajPnl >= 0 ? '+' : ''}${formatTRY(summary.totalNetAfterStopajPnl, 0)}`
+      : formatPct(summary.totalUnrealizedPnlPct);
   pctEl.className = `kpi-sub mono ${summary.totalUnrealizedPnlPct >= 0 ? 'change-up' : 'change-down'}`;
 
   const realEl = $('pfRealizedPnl');
   realEl.textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalRealizedPnl, true);
   realEl.className = `kpi-value ${summary.totalRealizedPnl >= 0 ? 'change-up' : 'change-down'}`;
 
-  // Portfolio Duration & Daily Average Return Strip (Kaç günde ne kadar getiri)
+  const hasData = summary.portfolioDays > 0 && (holdings.length > 0 || summary.realizedEvents.length > 0);
+  const analyticsBar = $('pfAnalyticsBar');
+  if (analyticsBar) analyticsBar.classList.toggle('hidden', !hasData);
+
+  // Portfolio Duration, Period Filter & Stopaj-After-Tax Summary Strip
   const durStrip = $('pfDurationStrip');
+  const periodVal = state.pfPeriod || 'ALL';
+  const windowDays = periodVal === 'ALL' ? summary.portfolioDays : Math.min(summary.portfolioDays, Number(periodVal) || summary.portfolioDays);
+  const periodScale = summary.portfolioDays > 0 ? Math.min(1, windowDays / summary.portfolioDays) : 1;
+  const periodNetPnl = periodVal === 'ALL' ? summary.totalNetPnl : summary.totalNetPnl * periodScale;
+  const periodAfterStopaj =
+    (summary.totalNetAfterStopajPnl + summary.totalNetRealizedAfterStopaj) * periodScale;
+  const periodDailyAvg = windowDays > 0 ? periodNetPnl / windowDays : 0;
+  const periodRetPct = summary.totalCost > 0 ? (periodNetPnl / summary.totalCost) * 100 : 0;
+  const periodTag = periodVal === '7' ? 'Son 7 Gün' : periodVal === '30' ? 'Son 30 Gün' : periodVal === '365' ? 'Son 1 Yıl' : `${summary.portfolioDays} Gün`;
+
   if (durStrip) {
-    if (summary.portfolioDays > 0 && (holdings.length > 0 || summary.realizedEvents.length > 0)) {
-      const netUp = summary.totalNetPnl >= 0;
-      const dayUp = summary.dailyAvgPnl >= 0;
+    if (hasData) {
+      const netUp = periodNetPnl >= 0;
+      const dayUp = periodDailyAvg >= 0;
+      const hasStopaj = (summary.totalEstimatedStopaj + summary.totalRealizedStopaj) >= 0.5;
       durStrip.classList.remove('hidden');
       durStrip.innerHTML = `
         <div class="pf-dur-cell">
@@ -2343,18 +2527,26 @@ function renderPortfolio() {
           <small>İlk alım: ${escapeHtml(summary.firstBuyDate || '—')}</small>
         </div>
         <div class="pf-dur-cell">
-          <span>${summary.portfolioDays} Günde Toplam Kazanç</span>
+          <span>${escapeHtml(periodTag)} Toplam Kazanç</span>
           <strong class="mono ${netUp ? 'change-up' : 'change-down'}">${
-            masked ? MASK_STR : `${netUp ? '+' : ''}${formatTRY(summary.totalNetPnl, 2)}`
+            masked ? MASK_STR : `${netUp ? '+' : ''}${formatTRY(periodNetPnl, 2)}`
           }</strong>
-          <small>Açık pozisyon + satıştan realize</small>
+          <small>${
+            hasStopaj && !masked
+              ? `Stopaj sonrası net: <strong>${periodAfterStopaj >= 0 ? '+' : ''}${formatTRY(periodAfterStopaj, 2)}</strong>`
+              : 'Açık pozisyon + satıştan realize'
+          }</small>
         </div>
         <div class="pf-dur-cell">
           <span>Günlük Ortalama Getiri</span>
           <strong class="mono ${dayUp ? 'change-up' : 'change-down'}">${
-            masked ? MASK_STR : `${dayUp ? '+' : ''}${formatTRY(summary.dailyAvgPnl, 2)} / gün`
+            masked ? MASK_STR : `${dayUp ? '+' : ''}${formatTRY(periodDailyAvg, 2)} / gün`
           }</strong>
-          <small>Tüm alım & satışlar dahil</small>
+          <small>${
+            hasStopaj && !masked
+              ? `Net ele geçen değer: ${formatTRY(summary.totalNetTakeHomeValue, 0)}`
+              : 'Tüm alım & satışlar dahil'
+          }</small>
         </div>
       `;
     } else {
@@ -2363,7 +2555,9 @@ function renderPortfolio() {
     }
   }
 
-  // Proportional Realized P/L Strip (Sadece satılan oran kadar kâr/zarar)
+  renderPortfolioBenchmarkStrip(summary, hasData ? windowDays : 0, periodRetPct, masked);
+
+  // Proportional Realized P/L Strip (Sadece satılan oran kadar kâr/zarar + stopaj sonrası net)
   const realStrip = $('pfRealizedStrip');
   if (realStrip) {
     if (summary.realizedEvents && summary.realizedEvents.length > 0) {
@@ -2373,11 +2567,15 @@ function renderPortfolio() {
         .slice(0, 6)
         .map((ev) => {
           const evUp = ev.realizedPnl >= 0;
+          const stopajSub =
+            ev.stopajTax >= 0.5 && !masked
+              ? ` • Net: ${ev.netRealizedPnl >= 0 ? '+' : ''}${formatTRY(ev.netRealizedPnl, 2)}`
+              : '';
           return `<div class="pf-realized-item">
             <span><strong>${escapeHtml(ev.name)}</strong> • ${escapeHtml(ev.date)} • <span class="tag gold">%${formatNumber(ev.soldRatioPct, 1)} satıldı</span> (${formatNumber(ev.soldQty, ev.soldQty % 1 === 0 ? 0 : 3)} ${escapeHtml(ev.unit)})</span>
             <strong class="mono ${evUp ? 'change-up' : 'change-down'}">${
               masked ? MASK_STR : `${evUp ? '+' : ''}${formatTRY(ev.realizedPnl, 2)}`
-            } (${formatPct(ev.realizedPnlPct)})</strong>
+            } (${formatPct(ev.realizedPnlPct)})${stopajSub}</strong>
           </div>`;
         })
         .join('');
@@ -2386,7 +2584,7 @@ function renderPortfolio() {
           <span>Satışlardan Realize ${rUp ? 'Kâr' : 'Zarar'} (Sadece satılan paylar): <strong>${
             masked ? MASK_STR : formatPortfolioUnit(summary.totalRealizedPnl, true)
           }</strong></span>
-          <span class="inst-code">${summary.realizedEvents.length} satış işlemi</span>
+          <span class="inst-code">${summary.realizedEvents.length} satış işlemi (${summary.costMethod === 'fifo' ? 'FIFO' : 'Ortalama'})</span>
         </div>
         <div class="pf-realized-list">${rowsHtml}</div>
       `;
@@ -3720,6 +3918,59 @@ function bindInteractions() {
     state.pfGrowthRange = btn.dataset.pfRange;
     setActiveChip($('pfGrowthRangeGroup'), btn);
     renderPortfolio();
+  });
+
+  $('pfPeriodGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pf-period]');
+    if (!btn) return;
+    state.pfPeriod = btn.dataset.pfPeriod;
+    setActiveChip($('pfPeriodGroup'), btn);
+    renderPortfolio();
+  });
+
+  $('pfCostMethodGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pf-cost-method]');
+    if (!btn) return;
+    state.pfCostMethod = btn.dataset.pfCostMethod === 'fifo' ? 'fifo' : 'avg';
+    setActiveChip($('pfCostMethodGroup'), btn);
+    updatePortfolioTxPreview();
+    renderPortfolio();
+    showToast(
+      state.pfCostMethod === 'fifo'
+        ? 'Maliyet yöntemi: FIFO (İlk Giren İlk Çıkar)'
+        : 'Maliyet yöntemi: Ağırlıklı Ortalama',
+      'info'
+    );
+  });
+
+  $('pfCopyReportBtn')?.addEventListener('click', async () => {
+    const txt = buildPortfolioReportText();
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(txt);
+        showToast('Portföy özeti panoya kopyalandı — WhatsApp/Notlara yapıştırabilirsin!', 'up');
+        return;
+      }
+    } catch {
+      // fallback below
+    }
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      showToast('Portföy özeti panoya kopyalandı!', 'up');
+    } catch {
+      showToast('Kopyalama desteklenmedi — PDF Özet butonunu kullanabilirsin.', 'warn');
+    }
+    ta.remove();
+  });
+
+  $('pfPrintReportBtn')?.addEventListener('click', () => {
+    openPortfolioPrintReport();
   });
 
   const handlePfChartSelect = (target) => {
