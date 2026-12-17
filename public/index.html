@@ -628,16 +628,16 @@
           <div class="pf-donut-section">
             <div class="pf-donut-head">
               <h3 class="card-title">Portföy Dağılımı</h3>
-              <span class="pf-glass-hint">Dilime dokun → ürünü öne çıkar</span>
+              <span class="pf-glass-hint">Dilim = ürün • Orta = tüm portföy</span>
             </div>
             <div class="pf-donut-wrap">
               <div class="pf-donut pf-donut-3d" id="pfDonut" role="group" aria-label="İnteraktif 3D portföy dağılımı grafiği">
                 <svg class="pf-donut-svg" id="pfDonutSvg" viewBox="0 0 200 200" aria-hidden="false"></svg>
-                <div class="pf-donut-hole pf-glass-lens">
+                <button type="button" class="pf-donut-hole pf-glass-lens" id="pfDonutHole" data-pf-spot-clear="1" title="Tüm portföyü göster" aria-label="Tüm portföy toplamını göster">
                   <span id="pfDonutLabel">Toplam</span>
                   <strong id="pfDonutCenter">0 ₺</strong>
                   <small id="pfDonutSub" class="mono"></small>
-                </div>
+                </button>
               </div>
               <div class="pf-donut-legend" id="pfDonutLegend"></div>
             </div>

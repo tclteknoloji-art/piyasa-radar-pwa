@@ -1968,15 +1968,18 @@ function renderPortfolioCharts(holdings, summary, masked) {
   const focused = state.pfChartFocus ? sorted.find((h) => h.asset === state.pfChartFocus) : null;
   const focusedIdx = focused ? sorted.indexOf(focused) : -1;
 
+  const donutHole = $('pfDonutHole');
   if (focused) {
     const fPct = summary.totalValue > 0 ? (focused.currentValue / summary.totalValue) * 100 : 0;
     if (centerLabel) centerLabel.textContent = focused.shortName || focused.name;
     if (center) center.textContent = masked ? MASK : formatTRY(focused.currentValue, 2);
-    if (centerSub) centerSub.textContent = `%${formatNumber(fPct, 1)}`;
+    if (centerSub) centerSub.textContent = `%${formatNumber(fPct, 1)} • Tümü ↺`;
+    donutHole?.classList.add('is-filtered');
   } else {
     if (centerLabel) centerLabel.textContent = 'Toplam';
     if (center) center.textContent = masked ? MASK : formatTRY(summary.totalValue, 2);
     if (centerSub) centerSub.textContent = `${sorted.length} varlık`;
+    donutHole?.classList.remove('is-filtered');
   }
 
   // Build 3D frosted-glass interactive SVG arcs per holding
