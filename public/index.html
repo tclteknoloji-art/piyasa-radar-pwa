@@ -168,13 +168,13 @@
           <span class="mc-pill" id="mcTefas"><i class="mc-dot"></i>TEFAS 13:30: —</span>
           <span class="mc-pill" id="mcBank"><i class="mc-dot"></i>Banka: —</span>
         </div>
-        <!-- Karma A: Animated Opportunity Radar + Action Keys + Gauge / Ali Cahit Live Alert -->
-        <div class="karma-cockpit" id="radarHeroCockpit">
-          <div class="card radar-hero-card">
+        <!-- Taslak C: Executive Liquid Glass Radar Kokpiti (3D Crystal Dome + Price & 3D Gauge) -->
+        <div class="karma-cockpit cockpit-v3" id="radarHeroCockpit">
+          <div class="card radar-hero-card cockpit-radar-card">
             <div class="radar-hero-top">
               <div>
-                <span class="radar-kicker"><span class="live-dot"></span> FIRSAT RADARI • CANLI</span>
-                <h1 class="section-title radar-title">En Uygun Altın & Döviz Radarı</h1>
+                <span class="radar-kicker"><span class="live-dot"></span> RADAR KOKPİTİ • CANLI</span>
+                <h1 class="section-title radar-title">Fırsat Radarı</h1>
               </div>
               <div class="chip-group" id="radarAssetGroup" aria-label="Radar varlığı">
                 <button type="button" class="chip active" data-radar-asset="GRAM24" aria-pressed="true">Altın</button>
@@ -184,41 +184,66 @@
             </div>
 
             <div class="radar-stage">
-              <div class="radar-main-row">
-                <div class="radar-disc" id="radarDisc">
-                  <div class="radar-ticks"></div>
-                  <div class="radar-ring r1"></div>
-                  <div class="radar-ring r2"></div>
-                  <div class="radar-ring r3"></div>
-                  <div class="radar-crosshair"></div>
-                  <div class="radar-pulse-wave"></div>
-                  <div class="radar-sweep"></div>
-                  <div class="radar-core-dot"></div>
-                  <div class="radar-blip b1 is-winner" id="radarBlipStreet" data-radar-focus="street" role="button" tabindex="0" aria-label="Serbest Piyasa kanalını öne çıkar">
-                    <span class="radar-blip-tag">SP</span>
+              <div class="radar-main-row cockpit-radar-split">
+                <div class="radar-dome-stage">
+                  <div class="radar-disc" id="radarDisc">
+                    <div class="radar-ticks"></div>
+                    <div class="radar-ring r1"></div>
+                    <div class="radar-ring r2"></div>
+                    <div class="radar-ring r3"></div>
+                    <div class="radar-crosshair"></div>
+                    <div class="radar-pulse-wave"></div>
+                    <div class="radar-sweep"></div>
+                    <div class="radar-core-dot"></div>
+                    <div class="radar-blip b1 is-winner" id="radarBlipStreet" data-radar-focus="street" role="button" tabindex="0" aria-label="Serbest Piyasa kanalını öne çıkar">
+                      <span class="radar-blip-tag">SP</span>
+                    </div>
+                    <div class="radar-blip b2" id="radarBlipBestBank" data-radar-focus="bestBank" role="button" tabindex="0" aria-label="En İyi Banka kanalını öne çıkar">
+                      <span class="radar-blip-tag">B1</span>
+                    </div>
+                    <div class="radar-blip b3" id="radarBlipMyBank" data-radar-focus="myBank" role="button" tabindex="0" aria-label="Senin Bankan kanalını öne çıkar">
+                      <span class="radar-blip-tag">BK</span>
+                    </div>
                   </div>
-                  <div class="radar-blip b2" id="radarBlipBestBank" data-radar-focus="bestBank" role="button" tabindex="0" aria-label="En İyi Banka kanalını öne çıkar">
-                    <span class="radar-blip-tag">B1</span>
-                  </div>
-                  <div class="radar-blip b3" id="radarBlipMyBank" data-radar-focus="myBank" role="button" tabindex="0" aria-label="Senin Bankan kanalını öne çıkar">
-                    <span class="radar-blip-tag">BK</span>
-                  </div>
-                </div>
-
-                <div class="radar-side-readout" id="radarSideReadout">
                   <div class="radar-scan-pill">
                     <span class="radar-scan-dot" aria-hidden="true"></span>
                     <span id="radarScanCount">13 kanal taranıyor</span>
                   </div>
+                </div>
+
+                <div class="radar-side-readout cockpit-readout-col" id="radarSideReadout">
                   <div class="radar-best-block">
                     <span class="radar-center-label" id="radarCenterLabel">EN UYGUN FİYAT</span>
                     <strong class="radar-center-price mono" id="radarBestPrice">—</strong>
                     <span class="radar-center-sub" id="radarBestSource">Taranıyor...</span>
                   </div>
                   <div class="radar-savings-pill" id="radarSavingsPill">En avantajlı kanal kilitleniyor...</div>
-                  <div class="radar-live-ticker" id="radarScanTicker">Canlı fiyat taraması başlatılıyor...</div>
+
+                  <div class="karma-gauge-col cockpit-inline-gauge" id="karmaGaugeCol" role="button" tabindex="0" title="Seçili varlığın teknik özetini incele">
+                    <span class="radar-kicker" id="karmaGaugeKicker">GRAM ALTIN • ANLIK İVME</span>
+                    <svg class="gauge-3d-svg" viewBox="0 0 180 105" role="img" aria-label="Teknik özet kadranı">
+                      <defs>
+                        <linearGradient id="gaugeArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                          <stop offset="0%" stop-color="#ea3943" />
+                          <stop offset="50%" stop-color="#f0b90b" />
+                          <stop offset="100%" stop-color="#16c784" />
+                        </linearGradient>
+                      </defs>
+                      <path d="M 20 92 A 70 70 0 0 1 160 92" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="14" stroke-linecap="round" />
+                      <path d="M 20 92 A 70 70 0 0 1 160 92" fill="none" stroke="url(#gaugeArcGrad)" stroke-width="10" stroke-linecap="round" />
+                      <g id="karmaGaugeNeedle" transform="rotate(0 90 92)">
+                        <line x1="90" y1="92" x2="90" y2="30" stroke="#f6df8c" stroke-width="3.2" stroke-linecap="round" />
+                        <circle cx="90" cy="92" r="6" fill="#d4af37" stroke="#0b0e11" stroke-width="2" />
+                      </g>
+                    </svg>
+                    <strong class="karma-gauge-label" id="karmaGaugeLabel">Veri bekleniyor</strong>
+                    <span class="inst-code" id="karmaGaugeSub">Ali Cahit 7 göstergeli teknik özet</span>
+                    <span class="inst-code" style="font-size: 0.65rem; opacity: 0.72">Teknik gösterge • YTD değildir</span>
+                  </div>
                 </div>
               </div>
+
+              <div class="radar-live-ticker" id="radarScanTicker">Canlı fiyat taraması başlatılıyor...</div>
 
               <div class="radar-pins-grid">
                 <div class="radar-pin winner" id="radarPinStreet" data-radar-focus="street" role="button" tabindex="0">
@@ -241,7 +266,7 @@
           </div>
 
           <div class="karma-side-stack">
-            <!-- NASA-Style Live Telemetry Sparkline Deck (4 Visual Cards: Gram Altın, USD, EUR, Ons) -->
+            <!-- 2x2 Tactile 3D Glass Telemetry Sparkline Deck -->
             <div class="nasa-telemetry-grid" id="nasaTelemetryGrid" aria-label="Canlı piyasa telemetri kartları">
               <button type="button" class="nasa-tile" data-nasa-sym="GRAM24">
                 <div class="nasa-tile-head">
@@ -281,32 +306,22 @@
               </button>
             </div>
 
-            <!-- NASA Cockpit Split: 3D Technical Gauge + Live Market Pulse Heatmap -->
-            <div class="card karma-pro-split">
-              <div class="karma-gauge-col" id="karmaGaugeCol" role="button" tabindex="0" title="Seçili varlığın teknik özetini incele">
-                <span class="radar-kicker" id="karmaGaugeKicker">GRAM ALTIN • ANLIK İVME</span>
-                <svg class="gauge-3d-svg" viewBox="0 0 180 105" role="img" aria-label="Teknik özet kadranı">
-                  <defs>
-                    <linearGradient id="gaugeArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-                      <stop offset="0%" stop-color="#ea3943" />
-                      <stop offset="50%" stop-color="#d4af37" />
-                      <stop offset="100%" stop-color="#16c784" />
-                    </linearGradient>
-                  </defs>
-                  <path d="M 20 92 A 70 70 0 0 1 160 92" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="14" stroke-linecap="round" />
-                  <path d="M 20 92 A 70 70 0 0 1 160 92" fill="none" stroke="url(#gaugeArcGrad)" stroke-width="10" stroke-linecap="round" />
-                  <g id="karmaGaugeNeedle" transform="rotate(0 90 92)">
-                    <line x1="90" y1="92" x2="90" y2="30" stroke="#f6df8c" stroke-width="3.2" stroke-linecap="round" />
-                    <circle cx="90" cy="92" r="6" fill="#d4af37" stroke="#0b0e11" stroke-width="2" />
-                  </g>
-                </svg>
-                <strong class="karma-gauge-label" id="karmaGaugeLabel">Veri bekleniyor</strong>
-                <span class="inst-code" id="karmaGaugeSub">Ali Cahit 7 göstergeli teknik özet</span>
-                <span class="inst-code" style="font-size: 0.66rem; opacity: 0.72">Teknik gösterge • YTD değildir</span>
+            <!-- Taslak A Style Sleek 3D Glass Portföyüm Bar -->
+            <a href="#portfolio" class="card pf-home-strip pf-home-glass-a" id="pfHomeStrip" data-view-link="portfolio" aria-label="Portföyüm özeti">
+              <div class="pf-home-left">
+                <span class="pf-home-label">Portföyüm</span>
+                <strong class="mono pf-home-val-lg" id="pfHomeValue">Varlık ekle</strong>
               </div>
+              <div class="pf-home-right">
+                <span class="mono pf-home-pnl" id="pfHomePnl">Kâr/zararını gör</span>
+                <span class="pf-home-chev" aria-hidden="true">›</span>
+              </div>
+            </a>
 
+            <!-- Live Market Pulse Heatmap Card -->
+            <div class="card cockpit-heatmap-card">
               <div class="karma-ai-col">
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px">
                   <span class="radar-kicker">PİYASA ISI HARİTASI</span>
                   <span class="tag gold">CANLI</span>
                 </div>
@@ -318,12 +333,6 @@
             </div>
           </div>
         </div>
-
-        <a href="#portfolio" class="card pf-home-strip" id="pfHomeStrip" data-view-link="portfolio" aria-label="Portföyüm özeti">
-          <span class="pf-home-label">Portföyüm</span>
-          <strong class="mono" id="pfHomeValue">Varlık ekle</strong>
-          <span class="mono pf-home-pnl" id="pfHomePnl">Kâr/zararını burada gör →</span>
-        </a>
 
         <!-- Sabah / Günün 10 Sn Özeti + Kritik Ekonomik Takvim -->
         <div class="card digest-card" id="dailyDigestCard" style="margin-top: 14px">
