@@ -5243,16 +5243,24 @@ function buildSparklineSvg(points, color) {
   const span = Math.max(1e-6, max - min);
   const w = 120;
   const h = 44;
-  const pad = 5;
+  const pad = 6;
   const coords = points.map((v, i) => {
-    const x = points.length === 1 ? w / 2 : (i / (points.length - 1)) * (w - 4) + 2;
+    const x = points.length === 1 ? w / 2 : (i / (points.length - 1)) * (w - 6) + 3;
     const y = h - pad - ((v - min) / span) * (h - pad * 2);
     return [Number(x.toFixed(1)), Number(y.toFixed(1))];
   });
-  const lineD = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x},${y}`).join(' ');
-  const areaD = `${lineD} L${w - 2},${h} L2,${h} Z`;
-  const [lx, ly] = coords[coords.length - 1];
-  return `<path d="${areaD}" fill="${color}" fill-opacity="0.16" /><path d="${lineD}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 4px ${color})" /><circle cx="${lx}" cy="${ly}" r="2.8" fill="${color}" />`;
+  let lineD = `M${coords[0][0]},${coords[0][1]}`;
+  for (let i = 1; i < coords.length; i++) {
+    const [x0, y0] = coords[i - 1];
+    const [x1, y1] = coords[i];
+    const cx = Number(((x0 + x1) / 2).toFixed(1));
+    const cy = Number(((y0 + y1) / 2).toFixed(1));
+    lineD += i === coords.length - 1 ? ` Q${x0},${y0} ${x1},${y1}` : ` Q${x0},${y0} ${cx},${cy}`;
+  }
+  const [fx] = coords[0];
+  const [lx] = coords[coords.length - 1];
+  const areaD = `${lineD} L${lx},${h} L${fx},${h} Z`;
+  return `<path d="${areaD}" fill="${color}" fill-opacity="0.14" /><path d="${lineD}" fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 5px ${color})" />`;
 }
 
 function renderNasaTelemetry() {
