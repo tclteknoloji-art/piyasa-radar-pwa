@@ -3,34 +3,34 @@
    ========================================================================== */
 
 :root {
-  --bg: #090c10;
-  --bg-elevated: #10151c;
-  --topbar-solid: rgba(16, 21, 28, 0.96);
-  --bg-surface: #151b24;
-  --bg-surface-2: #1a222d;
-  --bg-surface-hover: #1f2836;
-  --bg-input: #0d1117;
+  --bg: #121923;
+  --bg-elevated: #182230;
+  --topbar-solid: rgba(24, 34, 47, 0.92);
+  --bg-surface: #1d2836;
+  --bg-surface-2: #243142;
+  --bg-surface-hover: #2a394c;
+  --bg-input: #141d29;
   --surface: var(--bg-surface);
   --surface-2: var(--bg-surface-2);
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.15);
-  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border: rgba(216, 228, 245, 0.12);
+  --border-strong: rgba(226, 236, 250, 0.2);
+  --border-subtle: rgba(216, 228, 245, 0.07);
 
-  --text: #f3f6fa;
-  --text-secondary: #a1adbd;
-  --text-muted: #7f8c9e;
+  --text: #f1f5f9;
+  --text-secondary: #a8b6c8;
+  --text-muted: #8494a8;
 
-  --gold: #c9a23f;
-  --gold-bright: #e5c467;
-  --gold-soft: rgba(201, 162, 63, 0.12);
-  --gold-border: rgba(201, 162, 63, 0.3);
+  --gold: #d6be86;
+  --gold-bright: #ece0b8;
+  --gold-soft: rgba(214, 190, 134, 0.14);
+  --gold-border: rgba(214, 190, 134, 0.36);
 
-  --up: #16c784;
-  --up-soft: rgba(22, 199, 132, 0.13);
-  --down: #f04854;
-  --down-soft: rgba(240, 72, 84, 0.13);
-  --info: #3b82f6;
-  --info-soft: rgba(59, 130, 246, 0.13);
+  --up: #3cd4a0;
+  --up-soft: rgba(60, 212, 160, 0.15);
+  --down: #f0606b;
+  --down-soft: rgba(240, 96, 107, 0.15);
+  --info: #5aa9e6;
+  --info-soft: rgba(90, 169, 230, 0.15);
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -6090,7 +6090,15 @@ tr.pf-row-selected {
   font-size: 0.88rem;
 }
 
-/* ===== Taslak 3: Executive Liquid Glass Radar Kokpiti + Taslak 1 Portföyüm Bar ===== */
+/* ===== Taslak 3: Executive Smoked Slate-Glass Radar Kokpiti + Taslak 1 Portföyüm Bar ===== */
+body:not([data-theme='light']) {
+  background:
+    radial-gradient(90% 55% at 18% 0%, rgba(56, 82, 114, 0.36) 0%, transparent 62%),
+    radial-gradient(70% 50% at 88% 22%, rgba(214, 190, 134, 0.08) 0%, transparent 55%),
+    linear-gradient(180deg, #17212d 0%, #111822 52%, #0d131b 100%) !important;
+  background-attachment: fixed;
+}
+
 .t3-sr-only {
   position: absolute !important;
   width: 1px !important;
@@ -6103,26 +6111,86 @@ tr.pf-row-selected {
   border: 0 !important;
 }
 
-@media (max-width: 480px) {
+/* Taslak 3 Clean Smoked-Glass Topbar — Never Truncate 'Piyasa Radar | CEVAHİR' on Mobile */
+body:not([data-theme='light']) .topbar {
+  background: linear-gradient(180deg, rgba(28, 39, 53, 0.94), rgba(20, 29, 40, 0.92)) !important;
+  border-bottom: 1px solid rgba(216, 228, 245, 0.12) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+body:not([data-theme='light']) .ticker-strip {
+  background: rgba(18, 26, 36, 0.72) !important;
+  border-top: 1px solid rgba(216, 228, 245, 0.07) !important;
+  min-height: 24px;
+  padding: 2px 0;
+}
+.ticker-strip .ticker-item {
+  font-size: 0.72rem;
+  padding: 1px 10px;
+}
+
+@media (max-width: 600px) {
   .topbar-inner {
-    gap: 6px;
-    padding-left: 10px;
-    padding-right: 10px;
+    min-height: 50px;
+    gap: 4px;
+    padding: 4px 10px;
   }
-  .brand-logo {
-    width: 30px;
-    height: 30px;
-    flex-shrink: 0;
+  .brand {
+    gap: 0;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .brand-icon,
+  .brand-sub,
+  .top-brand-gem {
+    display: none !important;
+  }
+  .brand-title-row {
+    gap: 6px;
+    flex-wrap: nowrap;
   }
   .brand-title {
-    font-size: 0.86rem;
-    gap: 4px;
+    font-size: 0.94rem !important;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: visible !important;
+    text-overflow: clip !important;
+  }
+  .top-brand-signature {
+    font-size: 0.84rem !important;
+    letter-spacing: 0.06em;
+    padding-left: 7px;
+    border-left: 1px solid rgba(216, 228, 245, 0.25);
+    color: var(--text) !important;
+    background: none !important;
+    border-top: none !important;
+    border-right: none !important;
+    border-bottom: none !important;
+    border-radius: 0 !important;
+    white-space: nowrap;
   }
   .topbar-actions {
-    gap: 4px;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .topbar-actions .icon-btn {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    min-height: 38px;
+    padding: 0;
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    color: rgba(226, 236, 250, 0.86);
+  }
+  [data-theme='light'] .topbar-actions .icon-btn {
+    color: #1e293b;
   }
 }
 
+/* Single-Row Smoked Glass Status Capsule */
 #view-markets .market-clock-strip {
   display: grid !important;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -6131,11 +6199,11 @@ tr.pf-row-selected {
   padding: 5px 6px;
   margin-bottom: 10px;
   border-radius: 13px;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(13, 20, 34, 0.72));
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(150deg, rgba(44, 59, 78, 0.56), rgba(22, 31, 43, 0.72));
+  border: 1px solid rgba(216, 228, 245, 0.16);
   box-shadow:
-    0 10px 22px -14px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    0 10px 22px -14px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
@@ -6152,8 +6220,8 @@ tr.pf-row-selected {
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(216, 228, 245, 0.12);
 }
 [data-theme='light'] #view-markets .market-clock-strip {
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(241, 245, 249, 0.86));
@@ -6167,23 +6235,23 @@ tr.pf-row-selected {
 .taslak3-top-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 9px;
+  margin-bottom: 10px;
 }
 
 .taslak3-radar-card {
-  padding: 12px 12px 10px !important;
-  border-radius: 20px !important;
+  padding: 11px 12px 9px !important;
+  border-radius: 18px !important;
   overflow: hidden;
   background:
-    radial-gradient(120% 90% at 12% 0%, rgba(148, 197, 255, 0.11), transparent 55%),
-    radial-gradient(90% 80% at 88% 100%, rgba(240, 185, 11, 0.08), transparent 55%),
-    linear-gradient(155deg, rgba(28, 37, 54, 0.78), rgba(11, 16, 26, 0.86)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    radial-gradient(110% 85% at 14% 0%, rgba(152, 188, 228, 0.16), transparent 56%),
+    radial-gradient(85% 75% at 88% 100%, rgba(214, 190, 134, 0.1), transparent 56%),
+    linear-gradient(155deg, rgba(44, 58, 76, 0.62), rgba(21, 30, 42, 0.78)) !important;
+  border: 1px solid rgba(216, 228, 245, 0.17) !important;
   box-shadow:
-    0 22px 44px -18px rgba(0, 0, 0, 0.78),
+    0 20px 38px -18px rgba(0, 0, 0, 0.72),
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.05) !important;
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06) !important;
 }
 [data-theme='light'] .taslak3-radar-card {
   background:
@@ -6194,7 +6262,31 @@ tr.pf-row-selected {
 }
 
 .taslak3-radar-card .radar-hero-top {
-  margin-bottom: 4px;
+  margin-bottom: 2px;
+}
+.taslak3-radar-card #radarAssetGroup {
+  background: rgba(15, 23, 34, 0.45);
+  border: 1px solid rgba(216, 228, 245, 0.14);
+  border-radius: 10px;
+  padding: 2px;
+  gap: 2px;
+}
+.taslak3-radar-card #radarAssetGroup .chip {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 0.72rem;
+  border-radius: 8px;
+  border: none;
+}
+.taslak3-radar-card #radarAssetGroup .chip.active {
+  background: linear-gradient(150deg, rgba(214, 190, 134, 0.28), rgba(214, 190, 134, 0.14)) !important;
+  color: #f3e6c2 !important;
+  border: 1px solid rgba(214, 190, 134, 0.52) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+[data-theme='light'] .taslak3-radar-card #radarAssetGroup .chip.active {
+  background: #fef3c7 !important;
+  color: #92400e !important;
 }
 .taslak3-radar-head {
   display: flex;
@@ -6202,8 +6294,8 @@ tr.pf-row-selected {
   gap: 7px;
 }
 .taslak3-radar-card .radar-title {
-  font-size: 0.98rem;
-  font-weight: 800;
+  font-size: 0.96rem;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 
@@ -6217,11 +6309,11 @@ tr.pf-row-selected {
 @media (min-width: 360px) {
   .cockpit-radar-split,
   .taslak3-radar-split {
-    grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+    grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
     gap: 8px;
   }
   .taslak3-readout-col {
-    border-left: 1px solid rgba(255, 255, 255, 0.1);
+    border-left: 1px solid rgba(216, 228, 245, 0.13);
     padding-left: 10px !important;
   }
   [data-theme='light'] .taslak3-readout-col {
@@ -6238,27 +6330,30 @@ tr.pf-row-selected {
   min-width: 0;
 }
 
-/* Tilted 3D Isometric Crystal Dome Radar */
+/* Stronger Tilted 3D Isometric Crystal Dome Radar */
 .radar-dome-3d-shell {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  perspective: 520px;
+  perspective: 460px;
   padding: 2px 2px 6px;
 }
 .radar-dome-3d-shell::after {
   content: '';
   position: absolute;
-  inset: 0 4px 10px;
-  border-radius: 50%;
-  background: radial-gradient(
-    ellipse 72% 54% at 48% 20%,
-    rgba(255, 255, 255, 0.26) 0%,
-    rgba(190, 232, 255, 0.08) 42%,
-    transparent 74%
-  );
-  border-top: 1.5px solid rgba(255, 255, 255, 0.36);
+  inset: -4px 4px 12px;
+  border-radius: 50% 50% 44% 44%;
+  background:
+    radial-gradient(
+      ellipse 78% 58% at 48% 18%,
+      rgba(225, 244, 255, 0.34) 0%,
+      rgba(166, 212, 245, 0.1) 42%,
+      transparent 74%
+    );
+  border-top: 1.8px solid rgba(235, 248, 255, 0.45);
+  border-left: 1px solid rgba(235, 248, 255, 0.16);
+  border-right: 1px solid rgba(235, 248, 255, 0.16);
   pointer-events: none;
   z-index: 4;
 }
@@ -6271,15 +6366,15 @@ tr.pf-row-selected {
   );
 }
 .radar-dome-3d-shell .radar-disc {
-  transform: rotateX(22deg);
+  transform: rotateX(30deg);
   transform-style: preserve-3d;
-  border: 2.5px solid rgba(232, 198, 114, 0.68) !important;
+  border: 2.8px solid rgba(218, 198, 144, 0.72) !important;
   box-shadow:
-    0 15px 24px -10px rgba(0, 0, 0, 0.84),
-    0 5px 0 0 rgba(142, 114, 52, 0.62),
-    0 0 22px rgba(22, 199, 132, 0.18),
-    inset 0 0 26px rgba(16, 185, 129, 0.16),
-    inset 0 2px 6px rgba(255, 255, 255, 0.3) !important;
+    0 18px 26px -10px rgba(0, 0, 0, 0.85),
+    0 6px 0 0 rgba(124, 108, 70, 0.68),
+    0 0 24px rgba(60, 212, 160, 0.2),
+    inset 0 0 28px rgba(60, 212, 160, 0.18),
+    inset 0 2px 8px rgba(255, 255, 255, 0.32) !important;
 }
 [data-theme='light'] .radar-dome-3d-shell .radar-disc {
   border-color: rgba(202, 138, 4, 0.55) !important;
@@ -6292,7 +6387,7 @@ tr.pf-row-selected {
 .cockpit-readout-col,
 .taslak3-readout-col {
   display: grid;
-  gap: 4px;
+  gap: 3px;
   align-content: center;
   text-align: center;
   min-width: 0;
@@ -6314,20 +6409,20 @@ tr.pf-row-selected {
 .taslak3-readout-col .radar-center-label {
   font-size: 0.64rem;
   letter-spacing: 0.08em;
-  color: var(--text-muted);
-  font-weight: 700;
+  color: var(--text-secondary);
+  font-weight: 600;
 }
 .cockpit-readout-col .radar-center-price,
 .taslak3-readout-col .radar-center-price {
-  font-size: clamp(1.28rem, 4.5vw, 1.88rem);
+  font-size: clamp(1.26rem, 4.4vw, 1.85rem);
   font-weight: 800;
   line-height: 1.1;
-  background: linear-gradient(180deg, #fff8de 0%, #f0c95c 62%, #d4af37 100%);
+  background: linear-gradient(180deg, #f9f0d4 0%, #e1ca92 64%, #bfa464 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  letter-spacing: -0.025em;
-  filter: drop-shadow(0 2px 8px rgba(240, 185, 11, 0.25));
+  letter-spacing: -0.02em;
+  filter: drop-shadow(0 2px 8px rgba(214, 190, 134, 0.22));
 }
 [data-theme='light'] .cockpit-readout-col .radar-center-price,
 [data-theme='light'] .taslak3-readout-col .radar-center-price {
@@ -6336,8 +6431,8 @@ tr.pf-row-selected {
   filter: none;
 }
 .taslak3-readout-col .radar-center-sub {
-  font-size: 0.69rem;
-  color: var(--green);
+  font-size: 0.68rem;
+  color: var(--up);
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -6362,18 +6457,19 @@ tr.pf-row-selected {
 .taslak3-gauge:hover {
   transform: translateY(-1px);
   background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(240, 185, 11, 0.35);
+  border-color: rgba(214, 190, 134, 0.35);
 }
 .taslak3-gauge .gauge-3d-svg {
-  width: 128px;
+  width: 126px;
   max-width: 100%;
   height: auto;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45));
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.42));
 }
 .taslak3-gauge .karma-gauge-label {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 800;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
+  color: var(--up);
 }
 
 @media (min-width: 360px) and (max-width: 479px) {
@@ -6389,29 +6485,14 @@ tr.pf-row-selected {
   }
 }
 
-/* Whisper-thin footer + collapsible 3-channel drawer */
+/* Single-line ultra-slim footer + collapsible 3-channel drawer */
 .taslak3-radar-footer {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-  display: grid;
-  gap: 4px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(216, 228, 245, 0.09);
 }
 [data-theme='light'] .taslak3-radar-footer {
-  border-top-color: rgba(15, 23, 42, 0.07);
-}
-.taslak3-radar-card .radar-live-ticker {
-  margin: 0 !important;
-  padding: 0 2px !important;
-  font-size: 0.66rem;
-  color: var(--text-muted);
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  min-height: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  border-top-color: rgba(15, 23, 42, 0.08);
 }
 .taslak3-channel-details {
   width: 100%;
@@ -6423,17 +6504,30 @@ tr.pf-row-selected {
   gap: 8px;
   cursor: pointer;
   list-style: none;
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--green);
-  padding: 2px 2px;
+  padding: 1px 2px;
 }
 .taslak3-channel-summary::-webkit-details-marker {
   display: none;
 }
+.taslak3-radar-card .radar-live-ticker {
+  margin: 0 !important;
+  padding: 0 !important;
+  font-size: 0.65rem;
+  color: var(--text-secondary);
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .taslak3-summary-chev {
-  color: var(--text-muted);
+  color: var(--gold-bright);
   font-size: 0.66rem;
+  font-weight: 700;
   flex-shrink: 0;
 }
 .taslak3-pins {
@@ -6448,11 +6542,11 @@ tr.pf-row-selected {
   font-size: 0.78rem;
 }
 
-/* Taslak 3: 2x2 Horizontal-Split 3D Glass Telemetry Cards */
+/* Taslak 3: 2x2 Horizontal-Split Smoked Slate-Glass Telemetry Cards */
 #view-markets .taslak3-tiles {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 9px;
 }
 @media (min-width: 360px) {
   #view-markets .taslak3-tiles {
@@ -6470,37 +6564,37 @@ tr.pf-row-selected {
   grid-template-columns: minmax(0, 1.2fr) minmax(56px, 0.8fr);
   align-items: center;
   gap: 6px;
-  padding: 12px 12px !important;
-  min-height: 78px;
-  border-radius: 16px !important;
+  padding: 11px 11px !important;
+  min-height: 74px;
+  border-radius: 15px !important;
   text-align: left;
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(90% 80% at 15% 0%, rgba(255, 255, 255, 0.08), transparent 60%),
-    linear-gradient(155deg, rgba(30, 41, 59, 0.72), rgba(12, 18, 30, 0.84)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    radial-gradient(95% 80% at 15% 0%, rgba(164, 198, 236, 0.12), transparent 62%),
+    linear-gradient(155deg, rgba(44, 58, 76, 0.6), rgba(22, 31, 43, 0.78)) !important;
+  border: 1px solid rgba(216, 228, 245, 0.16) !important;
   box-shadow:
-    0 14px 28px -14px rgba(0, 0, 0, 0.78),
+    0 12px 24px -14px rgba(0, 0, 0, 0.72),
     inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
 }
 #view-markets .taslak3-tiles .nasa-tile:hover {
   transform: translateY(-2px);
-  border-color: rgba(255, 255, 255, 0.28) !important;
+  border-color: rgba(226, 236, 250, 0.3) !important;
 }
 #view-markets .taslak3-tiles .nasa-tile.active {
   transform: translateY(-2px);
   background:
-    radial-gradient(110% 90% at 50% 100%, rgba(240, 185, 11, 0.28), transparent 65%),
-    radial-gradient(80% 70% at 0% 0%, rgba(255, 246, 214, 0.16), transparent 60%),
-    linear-gradient(155deg, rgba(46, 44, 36, 0.88), rgba(18, 22, 32, 0.9)) !important;
-  border: 1.6px solid rgba(240, 201, 92, 0.88) !important;
+    radial-gradient(110% 90% at 50% 100%, rgba(214, 190, 134, 0.3), transparent 65%),
+    radial-gradient(85% 75% at 8% 0%, rgba(248, 238, 208, 0.2), transparent 60%),
+    linear-gradient(155deg, rgba(72, 74, 72, 0.74), rgba(30, 38, 48, 0.86)) !important;
+  border: 1.6px solid rgba(232, 212, 162, 0.85) !important;
   box-shadow:
-    0 18px 34px -12px rgba(240, 185, 11, 0.38),
-    0 0 18px rgba(240, 185, 11, 0.22),
-    inset 0 1px 0 rgba(255, 248, 220, 0.55),
-    inset 0 -1px 0 rgba(240, 185, 11, 0.45) !important;
+    0 16px 30px -12px rgba(214, 190, 134, 0.32),
+    0 0 16px rgba(214, 190, 134, 0.18),
+    inset 0 1px 0 rgba(255, 250, 232, 0.55),
+    inset 0 -1px 0 rgba(214, 190, 134, 0.45) !important;
 }
 [data-theme='light'] #view-markets .taslak3-tiles .nasa-tile {
   background: linear-gradient(155deg, rgba(255, 255, 255, 0.94), rgba(241, 245, 249, 0.88)) !important;
@@ -6523,7 +6617,7 @@ tr.pf-row-selected {
 #view-markets .taslak3-tiles .nasa-tile-code {
   font-size: 0.74rem;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   text-transform: none;
   letter-spacing: 0;
   white-space: nowrap;
@@ -6531,11 +6625,11 @@ tr.pf-row-selected {
   text-overflow: ellipsis;
 }
 #view-markets .taslak3-tiles .nasa-tile-price {
-  font-size: clamp(0.95rem, 3.2vw, 1.18rem);
+  font-size: clamp(0.95rem, 3.2vw, 1.16rem);
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: -0.02em;
-  color: var(--text-primary);
+  color: var(--text);
   white-space: nowrap;
 }
 #view-markets .taslak3-tiles .nasa-tile-chg {
@@ -6544,12 +6638,12 @@ tr.pf-row-selected {
 }
 #view-markets .taslak3-tiles .nasa-spark-svg {
   width: 100%;
-  height: 44px;
+  height: 42px;
   display: block;
   overflow: visible;
 }
 
-/* Taslak 1 Sleek 3D Glass Portföyüm Bar (strictly 1-row horizontal) */
+/* Taslak 1 Sleek 3D Smoked-Glass Portföyüm Bar (strictly 1-row horizontal) */
 #pfHomeStrip.pf-home-glass-a {
   display: flex !important;
   flex-direction: row !important;
@@ -6557,17 +6651,17 @@ tr.pf-row-selected {
   align-items: center !important;
   justify-content: space-between !important;
   gap: 10px;
-  padding: 12px 15px !important;
-  border-radius: 16px !important;
+  padding: 10px 14px !important;
+  border-radius: 15px !important;
   text-decoration: none;
   color: inherit;
-  min-height: 58px;
+  min-height: 54px;
   background:
-    radial-gradient(90% 120% at 0% 50%, rgba(240, 185, 11, 0.1), transparent 55%),
-    linear-gradient(150deg, rgba(28, 37, 54, 0.78), rgba(11, 16, 26, 0.86)) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    radial-gradient(90% 120% at 0% 50%, rgba(214, 190, 134, 0.12), transparent 55%),
+    linear-gradient(155deg, rgba(44, 58, 76, 0.62), rgba(22, 31, 43, 0.78)) !important;
+  border: 1px solid rgba(216, 228, 245, 0.16) !important;
   box-shadow:
-    0 14px 28px -16px rgba(0, 0, 0, 0.75),
+    0 12px 24px -14px rgba(0, 0, 0, 0.7),
     inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -6577,25 +6671,25 @@ tr.pf-row-selected {
 }
 #pfHomeStrip.pf-home-glass-a:hover {
   transform: translateY(-2px);
-  border-color: rgba(240, 185, 11, 0.55) !important;
+  border-color: rgba(214, 190, 134, 0.55) !important;
   box-shadow:
-    0 18px 34px -14px rgba(240, 185, 11, 0.28),
+    0 16px 30px -14px rgba(214, 190, 134, 0.26),
     inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
 }
 .pf-home-left {
   display: grid;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 #pfHomeStrip.pf-home-glass-a .pf-home-label {
-  font-size: 0.72rem;
-  color: var(--text-muted);
+  font-size: 0.68rem;
+  color: var(--text-secondary);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
 .pf-home-val-lg {
-  font-size: clamp(0.96rem, 3.6vw, 1.12rem);
+  font-size: clamp(0.95rem, 3.6vw, 1.1rem);
   font-weight: 800;
   letter-spacing: -0.015em;
   white-space: nowrap;
@@ -6609,33 +6703,78 @@ tr.pf-row-selected {
 #pfHomeStrip.pf-home-glass-a .pf-home-pnl {
   font-size: 0.72rem;
   font-weight: 700;
-  padding: 4px 8px;
+  padding: 4px 9px;
   border-radius: 999px;
   white-space: nowrap;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(216, 228, 245, 0.14);
 }
 [data-theme='light'] #pfHomeStrip.pf-home-glass-a .pf-home-pnl {
   background: rgba(15, 23, 42, 0.05);
   border-color: rgba(15, 23, 42, 0.08);
 }
 .pf-home-chev {
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   line-height: 1;
-  opacity: 0.65;
+  opacity: 0.68;
 }
 
-/* Taslak 3: Chart FIRST, Live Markets Table Right Below */
+/* Taslak 3: Unified Smoked-Glass Chart + Live Markets Flow */
 .taslak3-markets-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: 0;
   margin-bottom: 14px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(216, 228, 245, 0.16);
+  background: linear-gradient(160deg, rgba(44, 58, 76, 0.56), rgba(21, 30, 42, 0.78));
+  box-shadow:
+    0 18px 36px -18px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+[data-theme='light'] .taslak3-markets-layout {
+  background: #fff;
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 14px 28px -16px rgba(15, 23, 42, 0.16);
+}
+.taslak3-markets-layout > .card {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.taslak3-chart-card {
+  padding: 12px 13px 10px !important;
+  border-bottom: 1px solid rgba(216, 228, 245, 0.1) !important;
+}
+[data-theme='light'] .taslak3-chart-card {
+  border-bottom-color: rgba(15, 23, 42, 0.08) !important;
+}
+.taslak3-chart-card .card-header {
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.taslak3-chart-card .chart-price-hero {
+  margin-bottom: 6px;
+}
+.taslak3-chart-card .chart-canvas-wrap {
+  height: 180px;
+}
+.taslak3-table-card {
+  padding: 10px 12px 12px !important;
 }
 @media (min-width: 1080px) {
   .taslak3-markets-layout {
     grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
     align-items: start;
+  }
+  .taslak3-chart-card {
+    border-bottom: none !important;
+    border-right: 1px solid rgba(216, 228, 245, 0.1) !important;
+  }
+  .taslak3-chart-card .chart-canvas-wrap {
+    height: 240px;
   }
 }
 
@@ -6654,6 +6793,38 @@ tr.pf-row-selected {
 .cockpit-heatmap-card {
   padding: 14px;
 }
+
+/* Taslak 3 Smoked Glass Bottom Navigation + Luminous Active Radar Tab */
+body:not([data-theme='light']) .bottom-nav {
+  background: linear-gradient(180deg, rgba(26, 36, 49, 0.94), rgba(16, 23, 33, 0.97)) !important;
+  border-top: 1px solid rgba(216, 228, 245, 0.14) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.bottom-nav-btn {
+  position: relative;
+}
+.bottom-nav-btn.active {
+  color: #efe2ba !important;
+}
+.bottom-nav-btn.active::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 18%;
+  right: 18%;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #f3e6c2, transparent);
+  box-shadow: 0 0 10px rgba(236, 224, 184, 0.75);
+}
+.bottom-nav-btn.active svg {
+  filter: drop-shadow(0 0 6px rgba(214, 190, 134, 0.65));
+}
+[data-theme='light'] .bottom-nav-btn.active {
+  color: #b45309 !important;
+}
+
 
 
 
