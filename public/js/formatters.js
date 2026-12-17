@@ -174,7 +174,7 @@ export function calculatePortfolio(
   nowMs = Date.now(),
   costMethod = 'avg'
 ) {
-  const method = costMethod === 'fifo' ? 'fifo' : 'avg';
+  const method = costMethod === 'fifo' ? 'fifo' : costMethod === 'auto' ? 'auto' : 'avg';
   const sorted = [...transactions].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   const positions = new Map();
   const realizedEvents = [];
@@ -222,10 +222,13 @@ export function calculatePortfolio(
       if (sellQty > 0 && qtyBeforeSell > 0) {
         const soldRatio = sellQty / qtyBeforeSell;
         const soldRatioPct = soldRatio * 100;
+        const qMeta = quotesMap[tx.asset];
+        const isFundAsset = (qMeta?.category || (!qMeta ? 'fund' : '')) === 'fund';
+        const useFifo = method === 'fifo' || (method === 'auto' && isFundAsset);
         let costBasis = 0;
         let avgCostAtSale = current.avgCost;
 
-        if (method === 'fifo') {
+        if (useFifo) {
           let remToSell = sellQty;
           for (const lot of current.lots) {
             if (remToSell <= 1e-9) break;
@@ -255,7 +258,6 @@ export function calculatePortfolio(
         const proceeds = sellQty * unitPrice;
         const pnl = proceeds - costBasis;
         const realizedPnlPct = costBasis > 0 ? (pnl / costBasis) * 100 : 0;
-        const qMeta = quotesMap[tx.asset];
         const stopajPct = getAssetStopajPct(tx.asset, qMeta);
         const stopajTax = pnl > 0 && stopajPct > 0 ? pnl * (stopajPct / 100) : 0;
         const netRealizedPnl = pnl - stopajTax;

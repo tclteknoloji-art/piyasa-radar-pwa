@@ -108,7 +108,7 @@ const state = {
   pfExpandedAsset: null,
   pfGrowthRange: '1A',
   pfPeriod: 'ALL',
-  pfCostMethod: 'avg',
+  pfCostMethod: 'auto',
   pfBenchHistory: {},
   pfChartFocus: null,
   pfSelectedAsset: 'GRAM24',
@@ -2404,7 +2404,7 @@ function buildPortfolioReportText() {
   const today = new Date().toLocaleDateString('tr-TR');
   const lines = [
     `📊 PİYASA RADAR — PORTFÖY ÖZETİ (${today})`,
-    `Yöntem: ${summary.costMethod === 'fifo' ? 'FIFO (İlk Giren İlk Çıkar)' : 'Ağırlıklı Ortalama'} • Süre: ${summary.portfolioDays} gün`,
+    `Portföy Süresi: ${summary.portfolioDays} gün`,
     `────────────────────────`,
     `Toplam Değer: ${m(summary.totalValue)}`,
     `Toplam Maliyet: ${m(summary.totalCost)}`,
@@ -2462,8 +2462,10 @@ function renderPortfolio() {
   $('pfTotalValue').textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalValue, false);
   $('pfTotalCost').textContent = masked ? MASK_STR : formatPortfolioUnit(summary.totalCost, false);
   if ($('pfCostMethodNote')) {
-    $('pfCostMethodNote').textContent =
-      summary.costMethod === 'fifo' ? 'FIFO (İlk Giren İlk Çıkar) bazlı' : 'Ağırlıklı ortalama bazlı';
+    const hasFunds = holdings.some((h) => h.category === 'fund');
+    $('pfCostMethodNote').textContent = hasFunds
+      ? 'Ağırlıklı ort. • Fonlarda yasal GVK 67 kuralı'
+      : 'Ağırlıklı ortalama bazlı';
   }
   const unitNote =
     state.pfCurrency === 'USD'
@@ -2599,7 +2601,7 @@ function renderPortfolio() {
           <span>Satışlardan Realize ${rUp ? 'Kâr' : 'Zarar'} (Sadece satılan paylar): <strong>${
             masked ? MASK_STR : formatPortfolioUnit(summary.totalRealizedPnl, true)
           }</strong></span>
-          <span class="inst-code">${summary.realizedEvents.length} satış işlemi (${summary.costMethod === 'fifo' ? 'FIFO' : 'Ortalama'})</span>
+          <span class="inst-code">${summary.realizedEvents.length} satış işlemi</span>
         </div>
         <div class="pf-realized-list">${rowsHtml}</div>
       `;
@@ -3941,21 +3943,6 @@ function bindInteractions() {
     state.pfPeriod = btn.dataset.pfPeriod;
     setActiveChip($('pfPeriodGroup'), btn);
     renderPortfolio();
-  });
-
-  $('pfCostMethodGroup')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-pf-cost-method]');
-    if (!btn) return;
-    state.pfCostMethod = btn.dataset.pfCostMethod === 'fifo' ? 'fifo' : 'avg';
-    setActiveChip($('pfCostMethodGroup'), btn);
-    updatePortfolioTxPreview();
-    renderPortfolio();
-    showToast(
-      state.pfCostMethod === 'fifo'
-        ? 'Maliyet yöntemi: FIFO (İlk Giren İlk Çıkar)'
-        : 'Maliyet yöntemi: Ağırlıklı Ortalama',
-      'info'
-    );
   });
 
   $('pfCopyReportBtn')?.addEventListener('click', async () => {

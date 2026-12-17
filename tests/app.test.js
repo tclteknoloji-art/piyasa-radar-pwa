@@ -1122,6 +1122,21 @@ test('Portfolio FIFO vs Weighted Average cost method and %17.5 TEFAS stopaj afte
   assert.equal(iih.stopajPct, 0);
   assert.equal(iih.estimatedStopaj, 0);
   assert.equal(iih.netUnrealizedPnl, iih.unrealizedPnl);
+
+  // Auto mode: TEFAS fund (YLB) uses GVK Geçici 67 FIFO (+400), while FX (EURTRY) uses Weighted Average (+200)
+  const mixedQuotes = {
+    ...quotes,
+    EURTRY: { buy: 56, sell: 56.2, name: 'Euro', shortName: 'EUR/TRY', category: 'fx', unit: 'EUR', changePct: 0.2 }
+  };
+  const mixedTx = [
+    ...tx,
+    { id: 'e1', asset: 'EURTRY', side: 'buy', qty: 100, unitPrice: 50, date: '2026-10-01' },
+    { id: 'e2', asset: 'EURTRY', side: 'buy', qty: 100, unitPrice: 54, date: '2026-11-15' },
+    { id: 'es1', asset: 'EURTRY', side: 'sell', qty: 50, unitPrice: 56, date: '2026-12-10' }
+  ];
+  const autoRes = calculatePortfolio(mixedTx, mixedQuotes, 'buy', nowMs, 'auto');
+  assert.ok(Math.abs(autoRes.txBreakdown.fs1.realizedPnl - 400) < 1e-6); // Fund -> FIFO
+  assert.ok(Math.abs(autoRes.txBreakdown.es1.realizedPnl - 200) < 1e-6); // FX -> Weighted Avg
 });
 
 test('Portfolio 7-day (1H) return uses real TEFAS 1W rate (~2.523 TL on 363k YFBL1) instead of naive linear scaling', async () => {
