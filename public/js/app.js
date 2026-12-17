@@ -2130,17 +2130,53 @@ function renderPortfolioGrowthChart(holdings, summary, masked) {
     return;
   }
 
-  // Blend cost-to-current return scaled to the selected window
-  const fullRet = costVal > 0 ? (endVal - costVal) / costVal : 0;
-  const scale = range === '1H' ? 0.25 : range === '1Y' ? 1.0 : 0.6;
-  const startVal = Math.max(1, endVal / (1 + fullRet * scale));
+  const allMap = getAllPortfolioQuotesMap();
+  const targetHoldings = focused ? [focused] : holdings;
+  const targetSummary = focused
+    ? {
+        ...summary,
+        totalValue: focused.currentValue,
+        totalCost: focused.totalCost,
+        portfolioDays: focused.holdingDays || 1,
+        realizedEvents: []
+      }
+    : summary;
+  const pStats = calculatePortfolioPeriodStats({
+    holdings: targetHoldings,
+    summary: targetSummary,
+    quotesMap: allMap,
+    period: String(days),
+    historyMap: state.pfBenchHistory
+  });
 
+  const startVal = Math.max(1, endVal - pStats.grossPnl);
   const pts = [];
-  for (let i = 0; i < steps; i++) {
-    const t = i / (steps - 1);
-    const wave = Math.sin(t * Math.PI * 2.5) * 0.008 * (1 - t);
-    const val = startVal + (endVal - startVal) * Math.pow(t, 0.92) + endVal * wave;
-    pts.push(i === steps - 1 ? endVal : Math.max(0, val));
+  const histPts = focused && focused.category !== 'fund' ? state.pfBenchHistory[focused.asset] : null;
+  if (Array.isArray(histPts) && histPts.length >= 4) {
+    const lastTs = Number(histPts[histPts.length - 1].t || histPts[histPts.length - 1].ts || 0);
+    const cutoff = lastTs - days * 86400000;
+    const windowPts = histPts.filter((p) => Number(p.t || p.ts || 0) >= cutoff);
+    const src = windowPts.length >= 2 ? windowPts : histPts.slice(-steps);
+    const stride = Math.max(1, Math.floor(src.length / steps));
+    for (let i = 0; i < src.length; i += stride) {
+      const v = Number(src[i].v ?? src[i].close ?? src[i].price);
+      if (v > 0) pts.push(v * focused.qty);
+    }
+    if (pts.length < 2) {
+      pts.length = 0;
+    } else {
+      pts[pts.length - 1] = endVal;
+    }
+  }
+
+  if (!pts.length) {
+    // Strictly monotonic compound growth curve (no artificial sine-wave dips, matching real PPF daily compounding)
+    const ratio = startVal > 0 ? endVal / startVal : 1;
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1);
+      const val = ratio > 0 ? startVal * Math.pow(ratio, t) : startVal + (endVal - startVal) * t;
+      pts.push(i === steps - 1 ? endVal : Math.max(0, val));
+    }
   }
 
   const delta = endVal - pts[0];
@@ -2150,7 +2186,7 @@ function renderPortfolioGrowthChart(holdings, summary, masked) {
 
   sub.textContent = masked
     ? `${range}: •••• ₺`
-    : `${range}: ${up ? '+' : ''}${formatTRY(delta, 0)} (${formatPct(deltaPct)}) • ${days} günlük seyir`;
+    : `${range}: ${up ? '+' : ''}${formatTRY(delta, 0)} (${formatPct(deltaPct)}) • ${pStats.effectiveDays} günlük seyir`;
   sub.className = `inst-code mono ${up ? 'change-up' : 'change-down'}`;
 
   const min = Math.min(...pts);
