@@ -1279,6 +1279,74 @@ test('Ali Cahit auto-detects Tüpraş -> TUPRS with 15dk–200g Borsa Uzmanı an
   }
 });
 
+test('Ali Cahit QA stress-test suite: 10d allocation, 1k/5M plans, Katılım filter, portfolio review, silver, BIST compare/sell', async () => {
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const userContext = {
+    preferredBank: 'Yapı Kredi',
+    totalPortfolioTry: 508000,
+    portfolio: [
+      { id: 'YFBL1', name: 'Yapı Kredi PPF (YFBL1)', valueTry: 363000, qty: 178761 },
+      { id: 'EURTRY', name: 'Euro', valueTry: 145000, qty: 2630 }
+    ],
+    favorites: ['YFBL1', 'GRAM24', 'TUPRS']
+  };
+  const ask = async (q, intent = 'compare') => {
+    const r = await fetch(`${base}/api/advisor/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol: 'GRAM24', intent, q, userContext })
+    });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  try {
+    // 1) Short-horizon (10d) general investment question -> routes to PPF (YFBL1 from portfolio)
+    const d10 = await ask('60 binliramı 10 gün nerede yatrıı yapmalıyım');
+    assert.equal(d10.intent, 'fund');
+    assert.ok(d10.simpleAnswer.shortSummary.includes('60.000') && d10.simpleAnswer.shortSummary.includes('YFBL1'));
+
+    // 2) 1.000 TL & 5.000.000 TL low-risk allocation plans
+    const d1k = await ask('1000 TL ile neye yatırım yapmalıyım');
+    assert.ok(d1k.simpleAnswer.subjectLabel.includes('1.000'));
+    const d5m = await ask('5 milyon TL param var nereye yatırmalıyım riskim düşük olsun');
+    assert.ok(d5m.simpleAnswer.badge.includes('DÜŞÜK RİSKLİ') && d5m.simpleAnswer.shortSummary.includes('5.000.000'));
+
+    // 3) Faizsiz katılım fonu -> must pick a Katılım fund, NOT conventional YFBL1
+    const dKat = await ask('Faizsiz katılım fonunda 100 bin TL 15 günde ne kazandırır');
+    assert.equal(dKat.intent, 'fund');
+    assert.ok(!dKat.simpleAnswer.badge.includes('YFBL1'), `Katılım query must not return conventional YFBL1: ${dKat.simpleAnswer.badge}`);
+    assert.ok(dKat.simpleAnswer.shortSummary.toLowerCase().includes('katılım'));
+
+    // 4) Portfolio review -> analyzes user's real holdings (508.000 TL, %71 YFBL1)
+    const dPf = await ask('Portföyüm nasıl sence ne yapmalıyım');
+    assert.ok(dPf.simpleAnswer.subjectLabel.includes('Portföy Röntgeni'));
+    assert.ok(dPf.simpleAnswer.shortSummary.includes('508.000') && dPf.simpleAnswer.shortSummary.includes('%71'));
+
+    // 5) BIST stock under compare tab (Garanti, Aselsan) & sell (THY)
+    const dGaran = await ask('Garanti bankası hissesi nasıl', 'compare');
+    assert.equal(dGaran.symbol, 'GARAN');
+    assert.notEqual(dGaran.intent, 'compare');
+    assert.ok(dGaran.simpleAnswer.shortSummary.includes('GARAN') && dGaran.simpleAnswer.shortSummary.includes('F/K'));
+
+    const dThy = await ask('THY hissesi satayım mı bekleyeyim mi', 'compare');
+    assert.equal(dThy.symbol, 'THYAO');
+    assert.equal(dThy.intent, 'sell');
+    assert.ok(dThy.simpleAnswer.badge.includes('THYAO'));
+
+    // 6) Honest silver guidance (no fake 100 TL) & "bu hafta" = 7 gün on Tam Altın
+    const dSilv = await ask('Gümüş alınır mı uzun vadede kazandırır mı');
+    assert.ok(dSilv.simpleAnswer.subjectLabel.includes('Gümüş') && !dSilv.simpleAnswer.shortSummary.includes('100,00'));
+    const dTam = await ask('1 adet tam altın alacağım bu hafta mı alayım bekleyeyim mi');
+    assert.equal(dTam.symbol, 'TAM');
+    assert.ok(dTam.simpleAnswer.shortSummary.includes('7 gün'));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+
 
 
 

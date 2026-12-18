@@ -459,6 +459,7 @@ export function parseTurkishQuestionParams(question, now = new Date()) {
     const daysMatch = q.match(/(\d{1,3})\s*g[üu]n/);
     const weeksNumMatch = q.match(/(\d{1,2})\s*hafta/);
     const weeksWordMatch = q.match(/\b(bir|iki|[üu][çc]|d[öo]rt|be[şs]|alt[ıi])\s*hafta/);
+    const thisWeekMatch = /\bbu\s+hafta\b/.test(q);
     const monthsMatch = q.match(/(\d{1,2})\s*ay/);
     const wordMap = { bir: 1, iki: 2, uc: 3, üç: 3, dort: 4, dört: 4, bes: 5, beş: 5, alti: 6, altı: 6 };
     if (daysMatch) {
@@ -468,6 +469,8 @@ export function parseTurkishQuestionParams(question, now = new Date()) {
     } else if (weeksWordMatch) {
       const wKey = weeksWordMatch[1].replace(/[üçöşı]/g, (c) => ({ ü: 'u', ç: 'c', ö: 'o', ş: 's', ı: 'i' }[c] || c));
       parsed.days = (wordMap[wKey] || 1) * 7;
+    } else if (thisWeekMatch) {
+      parsed.days = 7;
     } else if (monthsMatch) {
       parsed.days = Math.max(7, Math.min(730, Number.parseInt(monthsMatch[1], 10) * 30));
     }
@@ -486,6 +489,20 @@ export function parseTurkishQuestionParams(question, now = new Date()) {
       .replace(/ü/g, 'u');
   const qNorm = normTr(qRaw);
   const asksStock = /(hisse|borsa|bist|senedi|senet|lot|temettu|temettü|f\/k|pd\/dd|teknik|grafik)/.test(qNorm);
+
+  // Detect portfolio review, general allocation/budget planning, risk preference, and silver
+  parsed.isPortfolioReview = /(portfoyum|sepetim|varliklarim)/.test(qNorm);
+  parsed.isAllocation =
+    !parsed.isPortfolioReview &&
+    /(neye\s+yat|nereye\s+yat|nerede\s+yat|nerede\s+degerlendir|nasil\s+degerlendir|sepet\s+oner|ne\s+almaliyim|yatirim\s+yapmaliyim)/.test(
+      qNorm
+    );
+  parsed.riskPref = /(dusuk\s*risk|riskim\s*dusuk|risksiz|guvenli|garanti|kaybetmek\s*isteme)/.test(qNorm)
+    ? 'low'
+    : /(yuksek\s*getiri|agresif|risk\s*al)/.test(qNorm)
+      ? 'high'
+      : 'balanced';
+  parsed.asksSilver = /\bgumus\b/.test(qNorm);
 
   const BIST_ALIASES = [
     { re: /\b(tupras|tuprash|tuprs)\b/, id: 'TUPRS' },
@@ -591,7 +608,6 @@ export function parseTurkishQuestionParams(question, now = new Date()) {
   else if (/gram\s*alt[ıi]n|\bgram\b/.test(q)) parsed.detectedSymbol = 'GRAM24';
   else if (/(dolar|\busd\b)/.test(q) && !parsed.isFund) parsed.detectedSymbol = 'USDTRY';
   else if (/(euro|avro|\beur\b)/.test(q) && !parsed.isFund) parsed.detectedSymbol = 'EURTRY';
-  else if (/g[üu]m[üu][şs]/.test(q)) parsed.detectedSymbol = 'GUMUS';
 
   // Detect single indivisible piece (e.g. "bir adet çeyrek altın", "1 tam altın") so advisor never says "split into 2-3 pieces"
   const pluralCountMatch = q.match(/\b([2-9]|\d{2,})\s*(adet|tane|[çc]eyrek|yar[ıi]m|tam|ata|gram)/);
@@ -1443,7 +1459,13 @@ export class AliCahitAdvisor {
     allowNetwork = true
   } = {}) {
     const parsedQ = parseTurkishQuestionParams(question);
-    const resolvedIntent = detectIntent(intent, question);
+    let resolvedIntent = detectIntent(intent, question);
+    if (parsedQ.isBist && !parsedQ.isFund && !/(faiz|mevduat|vadeli)/.test(String(question || '').toLowerCase())) {
+      if (resolvedIntent === 'compare') resolvedIntent = 'buy';
+    }
+    if (parsedQ.isAllocation && !parsedQ.detectedSymbol && !parsedQ.asksSilver && parsedQ.days && parsedQ.days <= 25) {
+      resolvedIntent = 'fund';
+    }
     const cleanSymbol = (parsedQ.detectedSymbol && !parsedQ.isFund ? parsedQ.detectedSymbol : String(symbol || 'GRAM24'))
       .trim()
       .toUpperCase();
@@ -1528,21 +1550,23 @@ export class AliCahitAdvisor {
         limit: 5
       });
 
+      const eligibleFunds = parsedQ.onlyKatilim ? tefasData.funds.filter((f) => f.isKatilim) : tefasData.funds;
+
       // Resolve user's PERSONAL focus fund: 1) explicitly named in question, 2) held in portfolio, 3) favorite, 4) preferred bank
       let focusFundObj = null;
       let requestedReason = 'top';
       if (parsedQ.requestedFundCode) {
-        focusFundObj = findTefasFund(tefasData.funds, parsedQ.requestedFundCode);
+        focusFundObj = findTefasFund(eligibleFunds, parsedQ.requestedFundCode);
         if (focusFundObj) requestedReason = 'question';
       }
-      const portfolioFundHolding = personal.portfolio.find((h) => findTefasFund(tefasData.funds, h.id));
+      const portfolioFundHolding = personal.portfolio.find((h) => findTefasFund(eligibleFunds, h.id));
       if (!focusFundObj && portfolioFundHolding) {
-        focusFundObj = findTefasFund(tefasData.funds, portfolioFundHolding.id);
+        focusFundObj = findTefasFund(eligibleFunds, portfolioFundHolding.id);
         if (focusFundObj) requestedReason = 'portfolio';
       }
       if (!focusFundObj && personal.favorites.length) {
         for (const fav of personal.favorites) {
-          const hit = findTefasFund(tefasData.funds, fav);
+          const hit = findTefasFund(eligibleFunds, fav);
           if (hit) {
             focusFundObj = hit;
             requestedReason = 'favorite';
@@ -1553,7 +1577,7 @@ export class AliCahitAdvisor {
       if (!focusFundObj && personal.preferredBank) {
         for (const entry of BANK_TO_FUND_MAP) {
           if (entry.re.test(personal.preferredBank)) {
-            const hit = findTefasFund(tefasData.funds, entry.code);
+            const hit = findTefasFund(eligibleFunds, entry.code);
             if (hit) {
               focusFundObj = hit;
               requestedReason = 'preferredBank';
@@ -1976,6 +2000,78 @@ export class AliCahitAdvisor {
           fScen.fund.sellValor === 0 ? ' Üstelik T+0 olduğu için ihtiyaç anında aynı gün nakde dönebilirsin.' : ''
         }`;
       }
+    } else if (parsedQ.isPortfolioReview) {
+      if (personal.portfolio.length > 0 && personal.totalPortfolioTry > 0) {
+        const sorted = [...personal.portfolio].sort((a, b) => (b.valueTry || 0) - (a.valueTry || 0));
+        const topH = sorted[0];
+        const topPct = Math.round(((topH.valueTry || 0) / personal.totalPortfolioTry) * 100);
+        const listStr = sorted
+          .slice(0, 3)
+          .map((h) => `${h.name || h.id} (%${Math.round(((h.valueTry || 0) / personal.totalPortfolioTry) * 100)})`)
+          .join(', ');
+        const hasGold = sorted.some((h) => /GRAM|HAS|CEYREK|YARIM|TAM|ATA|ALTIN/i.test(`${h.id} ${h.name}`));
+        const hasBist = sorted.some((h) => BIST_SYMBOLS.some((b) => b.id === String(h.id || '').toUpperCase()));
+        simpleBadge = topPct >= 65 ? 'PORTFÖYÜN TEK VARLIĞA AĞIR — DENGELE' : 'PORTFÖY DAĞILIMIN DENGELİ';
+        simpleTone = topPct >= 65 ? 'gold' : 'up';
+        simpleShort = `Toplam ${fmtTR(personal.totalPortfolioTry, 0)} ₺ portföyün şu an ${listStr} ağırlığında. ${
+          topPct >= 65
+            ? `Portföyünün %${topPct}'i tek varlıkta (${topH.name || topH.id}) toplanmış — riski dağıtmak için yeni nakit girişlerini ${
+                !hasGold ? 'Gram Altın' : !hasBist ? 'temettü ödeyen BIST 30 hisseleri' : 'farklı enstrümanlar'
+              } tarafına yönlendirmek daha sağlıklı olur.`
+            : `Dağılımın tek varlığa aşırı yığılmamış. ${
+                !hasGold ? 'Enflasyon ve kur koruması için portföyün %15–20’sine kademeli Altın eklemeyi düşünebilirsin.' : 'Mevcut dengeni koruyup düşüşlerde kademeli ekleme yapabilirsin.'
+              }`
+        }`;
+      } else {
+        simpleBadge = 'PORTFÖYÜN HENÜZ BOŞ';
+        simpleTone = 'gold';
+        simpleShort =
+          'Portföyüm sekmesinde henüz kayıtlı varlık görünmüyor. Elindeki Altın, Döviz, TEFAS Fon veya BIST hisselerini Portföyüm ekranına eklediğinde ağırlık dağılımını, riskini ve getiri dengesini anında analiz edebilirim.';
+      }
+    } else if (parsedQ.asksSilver) {
+      simpleBadge = 'GÜMÜŞ — YÜKSEK OYNAKLIK, KADEMELİ';
+      simpleTone = 'gold';
+      simpleShort =
+        'Gümüş şu an canlı fiyat akışımızda yer almıyor; ancak kıymetli maden uzmanı olarak şunu net söyleyeyim: Gümüş uzun vadede altına paralel ama 2 kat daha sert inip çıkar, ayrıca bankalarda alış-satış makası yüksektir. Kısa vade için uygun değil; uzun vadede portföyün en fazla %10–15’i kadar ve makasın dar olduğu TEFAS gümüş fonları (GMSTR / Gümüş Fonu) üzerinden kademeli almak daha mantıklıdır.';
+    } else if (parsedQ.isAllocation && !parsedQ.detectedSymbol && resolvedIntent !== 'fund') {
+      const p = resolvedPrincipal;
+      if (p <= 10000) {
+        simpleBadge = `${fmtTR(p, 0)} ₺ İÇİN SIFIR MAKASLI BAŞLANGIÇ`;
+        simpleTone = 'up';
+        simpleShort = `${fmtTR(p, 0)} ₺ gibi küçük tutarlarda fiziki altın/döviz al-sat makası getiriyi eritir. En verimli yol: %50’sini (${fmtTR(
+          p * 0.5,
+          0
+        )} ₺) T+0 Para Piyasası Fonunda günlük bileşik getiride tutup, %50’sini (${fmtTR(
+          p * 0.5,
+          0
+        )} ₺) düşük komisyonlu TEFAS Altın Fonu veya parça gram altında düzenli biriktirmektir.`;
+      } else if (parsedQ.riskPref === 'low') {
+        const b1 = Math.round(p * 0.55);
+        const b2 = Math.round(p * 0.3);
+        const b3 = p - b1 - b2;
+        simpleBadge = 'DÜŞÜK RİSKLİ KURUMSAL SEPET';
+        simpleTone = 'up';
+        simpleShort = `${fmtTR(p, 0)} ₺ için düşük riskli en dengeli dağılım: %55 (${fmtTR(b1, 0)} ₺) T+0 Para Piyasası Fonu / Kademeli TL Mevduat (garanti nakit akışı), %30 (${fmtTR(
+          b2,
+          0
+        )} ₺) Gram Altın / Altın Fonu (enflasyon ve kur kalkanı), %15 (${fmtTR(
+          b3,
+          0
+        )} ₺) Döviz veya yüksek temettülü BIST 30 hisseleri. Büyük tutarlarda tek banka yerine makas ve hoş geldin faizini bölerek kullanmak ekstra avantaj sağlar.`;
+      } else {
+        const b1 = Math.round(p * 0.4);
+        const b2 = Math.round(p * 0.35);
+        const b3 = p - b1 - b2;
+        simpleBadge = `${fmtTR(p, 0)} ₺ İÇİN DENGELİ SEPET ÖNERİSİ`;
+        simpleTone = 'up';
+        simpleShort = `${fmtTR(p, 0)} ₺ için tek enstrümana bağlanmak yerine 3’lü denge en akıllıca strateji: %40 (${fmtTR(
+          b1,
+          0
+        )} ₺) T+0 Para Piyasası Fonu (günlük nakit getiri + fırsat nakdi), %35 (${fmtTR(b2, 0)} ₺) Gram Altın (uzun vadeli koruma), %25 (${fmtTR(
+          b3,
+          0
+        )} ₺) güçlü bilançolu BIST 30 temettü hisseleri (TUPRS, THYAO, FROTO gibi).`;
+      }
     } else if (resolvedIntent === 'compare' && comparison?.deposit && comparison?.gold) {
       const depNet = comparison.deposit.totalNetGain;
       const goldBase = comparison.gold.scenarios.base.netGain;
@@ -1992,20 +2088,6 @@ export class AliCahitAdvisor {
         simpleBadge = 'YARI YARIYA BÖLMEK EN MANTIKLISI';
         simpleTone = 'gold';
         simpleShort = `Mevduat kesin +${fmtTR(depNet, 0)} ₺ veriyor, altın ise buna yakın bir senaryoda. Tek tarafa bağlanmak yerine parayı yarı yarıya bölmek seni sürprizden korur.`;
-      }
-    } else if (resolvedIntent === 'sell') {
-      if (tech.gauge.score >= 25 && !tech.gauge.overbought) {
-        simpleBadge = 'HAYIR — 2–3 GÜN BEKLE';
-        simpleTone = 'up';
-        simpleShort = `${name} şu an ${fmtPrice(tech.current)} seviyesinde ve yükseliş ivmesini koruyor (${recentMoveText}). Acil nakit ihtiyacın yoksa hemen bozdurmak yerine 2–3 gün daha izlemen daha iyi fiyat yakalamanı sağlayabilir.`;
-      } else if (tech.gauge.overbought) {
-        simpleBadge = 'EVET — ŞİMDİ SATABİLİRSİN';
-        simpleTone = 'gold';
-        simpleShort = `${name} ${fmtPrice(tech.current)} ile kısa vadede hızlı yükselip dirence yaklaştı; ufak bir geri çekilme gelebilir. Satmayı düşünüyorsan bugün en azından bir kısmını nakde dönmek mantıklı.`;
-      } else {
-        simpleBadge = 'EVET — İHTİYACIN VARSA SAT';
-        simpleTone = 'down';
-        simpleShort = `${name} şu an ${fmtPrice(tech.current)} seviyesinde ve güçlü bir yükseliş ivmesi göstermiyor. Nakit ihtiyacın varsa beklemek ekstra kazanç garantisi vermiyor, ihtiyacın kadarını bozdurabilirsin.`;
       }
     } else if (bistItem && resolvedIntent !== 'fund' && resolvedIntent !== 'compare') {
       // Authentic Borsa Uzmanı (Institutional Equity Multi-Timeframe 15dk/1s/4s/7g/15g/30g/50g/100g/200g + Fundamentals)
@@ -2074,6 +2156,24 @@ export class AliCahitAdvisor {
         )}) altında işlem görüyor (50g: ${fmtPrice(ma.sma50)}, 100g: ${fmtPrice(ma.sma100)}). Kısa vadede (15dk–4s: ${intr.summary}) tepki gelse de kalıcı yükseliş için ${fmtPrice(
           tech.levels.resistance1
         )} üzeri kapanış görmek gerekir.${fundTag}`;
+      }
+    } else if (resolvedIntent === 'sell') {
+      if (tech.gauge.score >= 25 && !tech.gauge.overbought) {
+        simpleBadge = 'HAYIR — 2–3 GÜN BEKLE';
+        simpleTone = 'up';
+        simpleShort = `${name} şu an ${fmtPrice(tech.current)} seviyesinde; ${
+          recentMovePct >= 0
+            ? `son dönemde ${recentMoveText} ile yukarı yönlü ivmesini koruyor`
+            : `son günlerde hafif yatay/geri çekilme (${recentMoveText}) yaşasa da ana teknik görünüm pozitif`
+        }. Acil nakit ihtiyacın yoksa hemen bozdurmak yerine 2–3 gün daha izlemen daha iyi fiyat yakalamanı sağlayabilir.`;
+      } else if (tech.gauge.overbought) {
+        simpleBadge = 'EVET — ŞİMDİ SATABİLİRSİN';
+        simpleTone = 'gold';
+        simpleShort = `${name} ${fmtPrice(tech.current)} ile kısa vadede hızlı yükselip dirence yaklaştı; ufak bir geri çekilme gelebilir. Satmayı düşünüyorsan bugün en azından bir kısmını nakde dönmek mantıklı.`;
+      } else {
+        simpleBadge = 'EVET — İHTİYACIN VARSA SAT';
+        simpleTone = 'down';
+        simpleShort = `${name} şu an ${fmtPrice(tech.current)} seviyesinde ve güçlü bir yükseliş ivmesi göstermiyor. Nakit ihtiyacın varsa beklemek ekstra kazanç garantisi vermiyor, ihtiyacın kadarını bozdurabilirsin.`;
       }
     } else if (parsedQ.isSinglePiece) {
       // Indivisible single physical piece (e.g. 1 adet Çeyrek / Yarım / Tam Altın) — Senior Private Wealth Advisor tone
@@ -2253,11 +2353,17 @@ export class AliCahitAdvisor {
       shortSummary: simpleShort,
       plainWhy,
       subjectLabel:
-        resolvedIntent === 'fund' && primaryFundScenario
-          ? `${primaryFundScenario.fund.code} • ${resolvedDays} Gün • ${fmtTR(resolvedPrincipal, 0)} ₺`
-          : bistItem
-            ? `${cleanSymbol} • ${name} (${bistItem.sector})`
-            : name,
+        parsedQ.isPortfolioReview
+          ? `Portföy Röntgeni • ${fmtTR(personal.totalPortfolioTry, 0)} ₺`
+          : parsedQ.asksSilver
+            ? 'Gümüş (Kıymetli Maden)'
+            : parsedQ.isAllocation && !parsedQ.detectedSymbol && resolvedIntent !== 'fund'
+              ? `Kişisel Sepet Planı • ${fmtTR(resolvedPrincipal, 0)} ₺`
+              : resolvedIntent === 'fund' && primaryFundScenario
+                ? `${primaryFundScenario.fund.code} • ${resolvedDays} Gün • ${fmtTR(resolvedPrincipal, 0)} ₺`
+                : bistItem
+                  ? `${cleanSymbol} • ${name} (${bistItem.sector})`
+                  : name,
       priceGuide:
         resolvedIntent === 'fund' && primaryFundScenario
           ? {
