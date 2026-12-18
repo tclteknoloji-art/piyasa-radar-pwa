@@ -1166,5 +1166,72 @@ test('Portfolio 7-day (1H) return uses real TEFAS 1W rate (~2.523 TL on 363k YFB
   assert.equal(w7.effectiveDays, 7);
 });
 
+test('Ali Cahit answers YFBL1/YKB 60k 10-day credit card on user fund & 1 adet Çeyrek Altın wedding without split-buy', async () => {
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    // 1) YFBL1 / YKB 60 bin TL 10 günlük kredi kartı borcu + kullanıcı portföyünde YFBL1 mevcut
+    const r1 = await fetch(`${baseUrl}/api/advisor/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        symbol: 'GRAM24',
+        intent: 'compare',
+        q: 'Yfbl1 ykb para piyasası fonu alarak 60 binlira kart borcumu 10 günlük kredi kartının borcunu son günde yapmak bana ne kwzandırır.',
+        userContext: {
+          preferredBank: 'Yapı Kredi',
+          totalPortfolioTry: 363000,
+          portfolio: [{ id: 'YFBL1', name: 'Yapı Kredi PPF (YFBL1)', valueTry: 363000, qty: 178761 }],
+          favorites: ['YFBL1', 'GRAM24']
+        }
+      })
+    });
+    assert.equal(r1.status, 200);
+    const d1 = await r1.json();
+    assert.equal(d1.intent, 'fund');
+    assert.equal(d1.fundRecommendation?.requestedFund?.fund?.code, 'YFBL1');
+    assert.equal(d1.fundRecommendation?.inUserPortfolio, true);
+    assert.ok(d1.simpleAnswer.badge.includes('YFBL1'), `Expected YFBL1 badge, got: ${d1.simpleAnswer.badge}`);
+    assert.ok(d1.simpleAnswer.shortSummary.includes('60.000'), `Expected 60.000 TL in answer: ${d1.simpleAnswer.shortSummary}`);
+    assert.ok(d1.simpleAnswer.shortSummary.includes('10 gün'), `Expected 10 gün in answer: ${d1.simpleAnswer.shortSummary}`);
+    assert.ok(d1.simpleAnswer.shortSummary.includes('YFBL1'), `Expected YFBL1 in answer: ${d1.simpleAnswer.shortSummary}`);
+    assert.ok(d1.simpleAnswer.shortSummary.includes('portföyünde'), `Expected portfolio awareness: ${d1.simpleAnswer.shortSummary}`);
+
+    // 2) İki hafta sonra düğün + bir adet çeyrek altın -> CEYREK çözülmeli, "2–3 parçaya böl" DEMEMELİ
+    const r2 = await fetch(`${baseUrl}/api/advisor/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        symbol: 'GRAM24',
+        intent: 'buy',
+        q: 'İki hafta sonra düğüne gideceğim. Arkadaşıma bir adet çeyrek altın alacağım. Altını en kısa sürede mi alayım yoksa düşer mi',
+        userContext: {
+          preferredBank: 'Yapı Kredi',
+          totalPortfolioTry: 363000,
+          portfolio: [{ id: 'YFBL1', name: 'Yapı Kredi PPF', valueTry: 363000 }],
+          favorites: ['CEYREK']
+        }
+      })
+    });
+    assert.equal(r2.status, 200);
+    const d2 = await r2.json();
+    assert.equal(d2.symbol, 'CEYREK', `Expected CEYREK, got ${d2.symbol}`);
+    assert.ok(d2.name.toLowerCase().includes('çeyrek'), `Expected Çeyrek in name, got ${d2.name}`);
+    assert.ok(
+      !d2.simpleAnswer.shortSummary.includes('parçaya böl') && !d2.simpleAnswer.shortSummary.includes('yarısını'),
+      `Single Çeyrek must NEVER say split into pieces: ${d2.simpleAnswer.shortSummary}`
+    );
+    assert.ok(
+      d2.simpleAnswer.shortSummary.includes('10:00–17:00') || d2.simpleAnswer.shortSummary.includes('hafta içi'),
+      `Expected real-world senior advisor weekday spread advice: ${d2.simpleAnswer.shortSummary}`
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+
 
 

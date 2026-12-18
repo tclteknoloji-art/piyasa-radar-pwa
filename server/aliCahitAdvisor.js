@@ -1,6 +1,6 @@
 import { BIST_SYMBOLS, INSTRUMENT_BY_ID } from './config.js';
 import { computeBankSpreads } from './banksFeed.js';
-import { TefasFeed, recommendBestLiquidFunds } from './tefasFeed.js';
+import { TefasFeed, calculateFundReturn, recommendBestLiquidFunds } from './tefasFeed.js';
 import { getUpcomingEconomicEvents } from './economicCalendar.js';
 
 const NEWS_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min
@@ -358,11 +358,52 @@ export function getDepositStopajRate(days) {
  * Parses natural Turkish investor questions like:
  * "300 bin tl var şubat ayının 14 üne kadar kalacak altın mı faizde mi kalsın"
  */
+const BANK_TO_FUND_MAP = [
+  { re: /(yap[ıi]\s*kredi|\bykb\b|yfbl1|\bylb\b)/i, code: 'YFBL1', bank: 'Yapı Kredi' },
+  { re: /(i[şs]\s*bank|\bti1\b|\bti2\b)/i, code: 'TI1', bank: 'İş Bankası' },
+  { re: /(garanti|\bgtl\b|\bgal\b)/i, code: 'GTL', bank: 'Garanti BBVA' },
+  { re: /(akbank|\bale\b|\bapf\b)/i, code: 'ALE', bank: 'Akbank' },
+  { re: /(ziraat|\bzbj\b|\btzl\b)/i, code: 'ZBJ', bank: 'Ziraat Bankası' },
+  { re: /(kuveyt|\bklu\b|\bktm\b)/i, code: 'KLU', bank: 'Kuveyt Türk' },
+  { re: /(denizbank|deniz\s*portf|\bdly\b)/i, code: 'DLY', bank: 'DenizBank' },
+  { re: /(\bqnb\b|finansbank|\bfi5\b)/i, code: 'FI5', bank: 'QNB' },
+  { re: /(vak[ıi]f|\bvk6\b)/i, code: 'VK6', bank: 'VakıfBank' }
+];
+
+const KNOWN_FUND_CODES_RE = /\b(YFBL1|YLB|TI1|TI2|PPN|HVT|ALE|ZBJ|KLU|RPP|BGP|NVB|DLY|NRG|GTL|FI5|VK6|IJP|AC4|PPZ|HYV|EIL|MPF|DCB|GO6|OJK|TP2|KTV|KZL|AFT|YAY|MAC|NNF|IIH|GMR|TCD|TCA|GGK|MKG|KZL)\b/i;
+
 export function parseTurkishQuestionParams(question, now = new Date()) {
   const q = String(question || '').toLowerCase();
-  const parsed = { amount: null, days: null, targetDateIso: null, isCompare: false, isFund: false, onlyKatilim: false };
+  const qRaw = String(question || '');
+  const parsed = {
+    amount: null,
+    days: null,
+    targetDateIso: null,
+    isCompare: false,
+    isFund: false,
+    onlyKatilim: false,
+    requestedFundCode: null,
+    requestedBank: null,
+    isCreditCard: false
+  };
   if (!q) return parsed;
 
+  const explicitCodeMatch = qRaw.match(KNOWN_FUND_CODES_RE);
+  if (explicitCodeMatch) {
+    parsed.requestedFundCode = explicitCodeMatch[1].toUpperCase();
+    parsed.isFund = true;
+  }
+  for (const entry of BANK_TO_FUND_MAP) {
+    if (entry.re.test(qRaw)) {
+      parsed.requestedBank = entry.bank;
+      if (!parsed.requestedFundCode) parsed.requestedFundCode = entry.code;
+      break;
+    }
+  }
+  if (/(kredi kart|kart borc|ekstre|son [öo]deme|son g[üu]n)/.test(q)) {
+    parsed.isCreditCard = true;
+    parsed.isFund = true;
+  }
   if (/(fon|fonda|fondan|fonu|tefas|para piyasas|ppf|kredi kart|t\+1|t\+0|\bt1\b|\bt0\b|likit)/.test(q)) {
     parsed.isFund = true;
   }
@@ -415,14 +456,42 @@ export function parseTurkishQuestionParams(question, now = new Date()) {
     parsed.days = Math.min(730, diffDays);
     parsed.targetDateIso = new Date(cand).toISOString().slice(0, 10);
   } else {
-    const daysMatch = q.match(/(\d{1,3})\s*gün/);
+    const daysMatch = q.match(/(\d{1,3})\s*g[üu]n/);
+    const weeksNumMatch = q.match(/(\d{1,2})\s*hafta/);
+    const weeksWordMatch = q.match(/\b(bir|iki|[üu][çc]|d[öo]rt|be[şs]|alt[ıi])\s*hafta/);
     const monthsMatch = q.match(/(\d{1,2})\s*ay/);
+    const wordMap = { bir: 1, iki: 2, uc: 3, üç: 3, dort: 4, dört: 4, bes: 5, beş: 5, alti: 6, altı: 6 };
     if (daysMatch) {
       parsed.days = Math.max(1, Math.min(730, Number.parseInt(daysMatch[1], 10)));
+    } else if (weeksNumMatch) {
+      parsed.days = Math.max(7, Math.min(730, Number.parseInt(weeksNumMatch[1], 10) * 7));
+    } else if (weeksWordMatch) {
+      const wKey = weeksWordMatch[1].replace(/[üçöşı]/g, (c) => ({ ü: 'u', ç: 'c', ö: 'o', ş: 's', ı: 'i' }[c] || c));
+      parsed.days = (wordMap[wKey] || 1) * 7;
     } else if (monthsMatch) {
       parsed.days = Math.max(7, Math.min(730, Number.parseInt(monthsMatch[1], 10) * 30));
     }
   }
+
+  // Detect specific instrument mentioned in free-text question
+  if (/[çc]eyrek/.test(q)) parsed.detectedSymbol = 'CEYREK';
+  else if (/yar[ıi]m\s*alt[ıi]n/.test(q)) parsed.detectedSymbol = 'YARIM';
+  else if (/tam\s*alt[ıi]n/.test(q)) parsed.detectedSymbol = 'TAM';
+  else if (/(ata\s*alt[ıi]n|cumhuriyet\s*alt[ıi]n)/.test(q)) parsed.detectedSymbol = 'ATA';
+  else if (/has\s*alt[ıi]n/.test(q)) parsed.detectedSymbol = 'HAS';
+  else if (/ons\s*alt[ıi]n|\bons\b/.test(q)) parsed.detectedSymbol = 'ONS';
+  else if (/gram\s*alt[ıi]n|\bgram\b/.test(q)) parsed.detectedSymbol = 'GRAM24';
+  else if (/(dolar|\busd\b)/.test(q) && !parsed.isFund) parsed.detectedSymbol = 'USDTRY';
+  else if (/(euro|avro|\beur\b)/.test(q) && !parsed.isFund) parsed.detectedSymbol = 'EURTRY';
+  else if (/g[üu]m[üu][şs]/.test(q)) parsed.detectedSymbol = 'GUMUS';
+
+  // Detect single indivisible piece (e.g. "bir adet çeyrek altın", "1 tam altın") so advisor never says "split into 2-3 pieces"
+  const pluralCountMatch = q.match(/\b([2-9]|\d{2,})\s*(adet|tane|[çc]eyrek|yar[ıi]m|tam|ata|gram)/);
+  const explicitSingle = /(bir\s+adet|\b1\s+adet|tek\s+adet|bir\s+tane|\b1\s+tane|tek\s+[çc]eyrek|bir\s+[çc]eyrek|tek\s+yar[ıi]m|bir\s+yar[ıi]m|tek\s+tam|bir\s+tam|tek\s+ata|bir\s+ata|bir\s+gram|\b1\s+gram)/.test(
+    q
+  );
+  parsed.isSinglePiece =
+    explicitSingle || (['CEYREK', 'YARIM', 'TAM', 'ATA'].includes(parsed.detectedSymbol) && !pluralCountMatch);
 
   return parsed;
 }
@@ -1154,9 +1223,14 @@ export class AliCahitAdvisor {
     welcomeRate = DEPOSIT_DEFAULTS.welcomeRatePct,
     followUpRate = DEPOSIT_DEFAULTS.followUpRatePct,
     welcomeDays = DEPOSIT_DEFAULTS.welcomeDays,
+    userContext = null,
     allowNetwork = true
   } = {}) {
-    const cleanSymbol = String(symbol || 'GRAM24').trim().toUpperCase();
+    const parsedQ = parseTurkishQuestionParams(question);
+    const resolvedIntent = detectIntent(intent, question);
+    const cleanSymbol = (parsedQ.detectedSymbol && !parsedQ.isFund ? parsedQ.detectedSymbol : String(symbol || 'GRAM24'))
+      .trim()
+      .toUpperCase();
     const haremQuote = this.haremFeed.getQuote(cleanSymbol);
     const bistItem = BIST_SYMBOLS.find((b) => b.id === cleanSymbol);
     const bistQuote = bistItem
@@ -1180,9 +1254,15 @@ export class AliCahitAdvisor {
 
     const tech = computeTechnicalProfile(hist5Y.points, hist1M.points, livePrice, decimals);
     const windows = computeMultiWindowReturns(hist1Y.points, livePrice, decimals);
-    const parsedQ = parseTurkishQuestionParams(question);
-    const resolvedIntent = detectIntent(intent, question);
     const unitSymbol = currency === 'USD' ? '$' : currency === 'TRY' ? '₺' : 'puan';
+
+    // Normalize optional personal user context (portfolio holdings, favorites, preferred bank)
+    const personal = {
+      preferredBank: String(userContext?.preferredBank || '').trim() || null,
+      portfolio: Array.isArray(userContext?.portfolio) ? userContext.portfolio.slice(0, 12) : [],
+      favorites: Array.isArray(userContext?.favorites) ? userContext.favorites.slice(0, 20).map((x) => String(x).toUpperCase()) : [],
+      totalPortfolioTry: Number(userContext?.totalPortfolioTry) || 0
+    };
 
     // Resolve principal & horizon days (explicit free-text NLP takes priority if typed in question)
     let resolvedDays = parsedQ.days || (Number.isFinite(Number(days)) && Number(days) > 0 ? Math.round(Number(days)) : null);
@@ -1206,6 +1286,17 @@ export class AliCahitAdvisor {
             ? 40000
             : 300000;
 
+    // Helper: match TEFAS fund by code or tefasCode alias (e.g. YFBL1 <-> YLB)
+    const findTefasFund = (fundsList, codeOrAlias) => {
+      if (!codeOrAlias) return null;
+      const target = String(codeOrAlias).trim().toUpperCase();
+      return (
+        fundsList.find((f) => String(f.code || '').toUpperCase() === target) ||
+        fundsList.find((f) => String(f.tefasCode || '').toUpperCase() === target) ||
+        null
+      );
+    };
+
     // TEFAS T+0 / T+1 Liquid Fund Recommendation (always computed for fund intent or short <= 25d horizons)
     let fundRecommendation = null;
     if (resolvedIntent === 'fund' || resolvedDays <= 25) {
@@ -1218,8 +1309,61 @@ export class AliCahitAdvisor {
         onlyKatilim: parsedQ.onlyKatilim,
         limit: 5
       });
+
+      // Resolve user's PERSONAL focus fund: 1) explicitly named in question, 2) held in portfolio, 3) favorite, 4) preferred bank
+      let focusFundObj = null;
+      let requestedReason = 'top';
+      if (parsedQ.requestedFundCode) {
+        focusFundObj = findTefasFund(tefasData.funds, parsedQ.requestedFundCode);
+        if (focusFundObj) requestedReason = 'question';
+      }
+      const portfolioFundHolding = personal.portfolio.find((h) => findTefasFund(tefasData.funds, h.id));
+      if (!focusFundObj && portfolioFundHolding) {
+        focusFundObj = findTefasFund(tefasData.funds, portfolioFundHolding.id);
+        if (focusFundObj) requestedReason = 'portfolio';
+      }
+      if (!focusFundObj && personal.favorites.length) {
+        for (const fav of personal.favorites) {
+          const hit = findTefasFund(tefasData.funds, fav);
+          if (hit) {
+            focusFundObj = hit;
+            requestedReason = 'favorite';
+            break;
+          }
+        }
+      }
+      if (!focusFundObj && personal.preferredBank) {
+        for (const entry of BANK_TO_FUND_MAP) {
+          if (entry.re.test(personal.preferredBank)) {
+            const hit = findTefasFund(tefasData.funds, entry.code);
+            if (hit) {
+              focusFundObj = hit;
+              requestedReason = 'preferredBank';
+              break;
+            }
+          }
+        }
+      }
+
+      const requestedFund = focusFundObj
+        ? calculateFundReturn({ fund: focusFundObj, principal: resolvedPrincipal, days: resolvedDays })
+        : null;
+      const inUserPortfolio = Boolean(
+        focusFundObj &&
+          personal.portfolio.some((h) => {
+            const hid = String(h.id || '').toUpperCase();
+            return (
+              hid === String(focusFundObj.code || '').toUpperCase() ||
+              (focusFundObj.tefasCode && hid === String(focusFundObj.tefasCode).toUpperCase())
+            );
+          })
+      );
+
       fundRecommendation = {
         ...rec,
+        requestedFund,
+        requestedReason,
+        inUserPortfolio,
         source: tefasData.source,
         sourceLabel: tefasData.sourceLabel,
         stopajNote: tefasData.stopajNote
@@ -1268,26 +1412,29 @@ export class AliCahitAdvisor {
     const newsBullish = news.sentimentScore >= 2;
     const newsBearish = news.sentimentScore <= -2;
 
-    if (resolvedIntent === 'fund' && fundRecommendation?.topFund) {
-      const top = fundRecommendation.topFund;
-      verdict = `En İyi T+0/T+1 Fon: ${top.fund.code} (+${fmtTR(top.netGain, 2)} ₺ Net)`;
+    const primaryFundScenario = fundRecommendation?.requestedFund || fundRecommendation?.topFund || null;
+
+    if (resolvedIntent === 'fund' && primaryFundScenario) {
+      verdict = fundRecommendation?.requestedFund
+        ? `${primaryFundScenario.fund.code}: +${fmtTR(primaryFundScenario.netGain, 2)} ₺ Net (${resolvedDays} Gün)`
+        : `En İyi T+0/T+1 Fon: ${primaryFundScenario.fund.code} (+${fmtTR(primaryFundScenario.netGain, 2)} ₺ Net)`;
       verdictTone = 'up';
-      confidence = 89;
+      confidence = 91;
     } else if (resolvedIntent === 'compare') {
       verdict = comparison.winnerTitle;
       verdictTone = comparison.winnerTone;
       confidence = comparison.deposit.days <= 45 ? 84 : 79;
     } else if (resolvedIntent === 'buy') {
       if (isDipOpportunity && tech.gauge.score >= 0) {
-        verdict = 'Güçlü Kademeli Alım Bölgesi';
+        verdict = parsedQ.isSinglePiece ? 'Uygun Alım Bölgesi — Hafta İçi Al' : 'Güçlü Kademeli Alım Bölgesi';
         verdictTone = 'up';
         confidence = 82;
       } else if (isOverbought) {
-        verdict = 'Tek Seferde Alma — Geri Çekilme Bekle';
+        verdict = parsedQ.isSinglePiece ? 'Kısa Vadede Şişkin — 3–5 Gün İzle' : 'Tek Seferde Alma — Geri Çekilme Bekle';
         verdictTone = 'gold';
         confidence = 79;
       } else if (tech.gauge.score >= 20 || newsBullish) {
-        verdict = 'Kademeli Alım Uygun';
+        verdict = parsedQ.isSinglePiece ? 'Yukarı İvme — Mesai Saatinde Al' : 'Kademeli Alım Uygun';
         verdictTone = 'up';
         confidence = 77;
       } else if (tech.gauge.score <= -20 && newsBearish) {
@@ -1295,7 +1442,7 @@ export class AliCahitAdvisor {
         verdictTone = 'down';
         confidence = 75;
       } else {
-        verdict = 'Dengeli — 3 Kademede Giriş Planla';
+        verdict = parsedQ.isSinglePiece ? 'Dengeli Seyir — Hafta İçi Almak Mantıklı' : 'Dengeli — 3 Kademede Giriş Planla';
         verdictTone = 'gold';
         confidence = 73;
       }
@@ -1333,38 +1480,98 @@ export class AliCahitAdvisor {
 
     // Senior Advisor First-Person Commentary
     const paragraphs = [];
-    if (resolvedIntent === 'fund' && fundRecommendation?.topFund) {
+    if (resolvedIntent === 'fund' && primaryFundScenario) {
+      const fScen = primaryFundScenario;
       const top = fundRecommendation.topFund;
       const sameDay = fundRecommendation.bestSameDay;
-      paragraphs.push(
-        `Merhaba, ben Ali Cahit. ${fmtTR(resolvedPrincipal, 0)} ₺ tutarını ${resolvedDays} gün boyunca vadeli mevduata bağlamadan, ödeme gününde anında nakde dönebileceğin T+0 / T+1 TEFAS fonlarında değerlendirmek için en yüksek getirili likit fonları taradım.`
-      );
-      paragraphs.push(
-        `EN İYİ T+0/T+1 FON ÖNERİSİ — ${top.fund.code} (${top.fund.name}): Güncel birim fiyatı ${fmtTR(
-          top.unitPrice,
-          5
-        )} ₺ (${fmtTR(top.unitsBought, 0)} pay). Son 30 günlük %${fmtTR(
-          top.fund.return1m,
-          2
-        )} performansıyla ${resolvedDays} günde brüt +${fmtTR(top.grossGain, 2)} ₺ getiri sağlar. %${fmtTR(
-          top.stopajPct,
-          1
-        )} bireysel stopaj (-${fmtTR(top.stopajTax, 2)} ₺) düşüldükten sonra cebine KALACAK NET KAZANÇ +${fmtTR(
-          top.netGain,
-          2
-        )} ₺ (toplam ${fmtTR(top.finalBalance, 2)} ₺, günde ort. +${fmtTR(top.dailyNetTl, 2)} ₺ net).`
-      );
-      if (sameDay && sameDay.fund.code !== top.fund.code) {
+      const isPersonalFund = Boolean(fundRecommendation.requestedFund);
+      const isYkb = /(YFBL1|YLB)/i.test(fScen.fund.code);
+
+      if (isPersonalFund) {
+        const reasonTag =
+          fundRecommendation.requestedReason === 'question'
+            ? `Sorduğun ${fScen.fund.code} (${fScen.fund.name})`
+            : fundRecommendation.requestedReason === 'portfolio'
+              ? `Portföyünde zaten bulunan ${fScen.fund.code} (${fScen.fund.name})`
+              : `${fScen.fund.code} (${fScen.fund.name})`;
         paragraphs.push(
-          `VALÖR VE ÖDEME GÜNÜ UYARISI: ${top.fund.code} fonu T+${top.fund.sellValor} valörlüdür (ödeme gününden 1 iş günü önce satmalısın). Eğer ödeme günü sabahı 13:30'a kadar bozup AYNI GÜN hesaba geçmesini istiyorsan en iyi T+0 alternatifin ${sameDay.fund.code} (${sameDay.fund.name}) fonudur: Birim fiyat ${fmtTR(
-            sameDay.unitPrice,
+          `Merhaba, ben Ali Cahit. ${reasonTag} fonu için ${fmtTR(resolvedPrincipal, 0)} ₺ tutarının ${resolvedDays} günlük net getirisini güncel TEFAS birim fiyatı (${fmtTR(
+            fScen.unitPrice,
             5
-          )} ₺, ${resolvedDays} günde stopaj sonrası +${fmtTR(sameDay.netGain, 2)} ₺ net kazanç verir.`
+          )} ₺) ve %${fmtTR(fScen.stopajPct, 1)} bireysel stopaj üzerinden birebir hesapladım.${
+            fundRecommendation.inUserPortfolio
+              ? ' Bu fon halihazırda portföyünde yer aldığı için mevcut pozisyonuna geçici ekleme yapıp vade günü sadece borç tutarını satarak tek hesaptan yönetebilirsin.'
+              : ''
+          }`
         );
+        paragraphs.push(
+          `NET HESAP (${fScen.fund.code}): ${fmtTR(resolvedPrincipal, 0)} ₺ ile yaklaşık ${fmtTR(fScen.unitsBought, 0)} pay alırsın. Son 30 günlük %${fmtTR(
+            fScen.fund.return1m,
+            2
+          )} performansıyla ${resolvedDays} günde brüt +${fmtTR(fScen.grossGain, 2)} ₺ getiri oluşur; %${fmtTR(
+            fScen.stopajPct,
+            1
+          )} stopaj (-${fmtTR(fScen.stopajTax, 2)} ₺) kesildikten sonra cebine KALACAK NET KAZANÇ +${fmtTR(
+            fScen.netGain,
+            2
+          )} ₺ olur (günde ortalama +${fmtTR(fScen.dailyNetTl, 2)} ₺ net, dönem sonu bakiye ${fmtTR(fScen.finalBalance, 2)} ₺).`
+        );
+        paragraphs.push(
+          parsedQ.isCreditCard
+            ? `KREDİ KARTI SON ÖDEME GÜNÜ STRATEJİSİ: ${fScen.fund.code} fonu T+${fScen.fund.sellValor} valörlüdür.${
+                fScen.fund.sellValor === 0
+                  ? ` ${isYkb ? "Yapı Kredi'de YFBL1/YLB 7/24 (diğer bankalarda 13:30 öncesi) aynı gün nakde döner." : "Saat 13:30'dan önce satış verdiğinde para aynı gün hesabına geçer."} Dolayısıyla son ödeme günü sabahı ${fmtTR(
+                      resolvedPrincipal,
+                      0
+                    )} ₺'lik kısmı bozup kart borcunu sıfır gecikme faiziyle ödeyebilir, +${fmtTR(fScen.netGain, 2)} ₺ net kazancı cebinde bırakabilirsin.`
+                  : ` Ödeme gününden 1 iş günü önce saat 13:30'a kadar satış emri vermeyi unutma.`
+              }`
+            : `VALÖR VE LİKİDİTE: ${fScen.fund.code} fonu T+${fScen.fund.sellValor} valörlüdür (${
+                fScen.fund.sellValor === 0 ? 'aynı gün nakit' : '1 iş günü sonra nakit'
+              }).`
+        );
+        if (top && top.fund.code !== fScen.fund.code && top.netGain > fScen.netGain + 5) {
+          const diff = top.netGain - fScen.netGain;
+          paragraphs.push(
+            `TEFAS KIYAS NOTU: Piyasadaki en yüksek getirili alternatif olan ${top.fund.code} fonu aynı ${resolvedDays} günde +${fmtTR(
+              top.netGain,
+              2
+            )} ₺ net verir (aradaki fark sadece +${fmtTR(diff, 2)} ₺). Banka değiştirmeden kendi hesabında ${
+              fScen.fund.code
+            } ile devam etmek bu kadar küçük fark için çok daha pratik ve zahmetsizdir.`
+          );
+        }
       } else {
         paragraphs.push(
-          `VALÖR AVANTAJI: ${top.fund.code} fonu T+0 aynı gün valörlüdür. Kredi kartı veya fatura ödeme gününde saat 13:30'dan önce satış emri verdiğinde para aynı gün hesabına geçer. ${resolvedDays} gün gibi kısa sürede altın/döviz al-sat makası (%0,2 BSMV + banka makası) ve 32 günlük mevduat kilidi yerine Para Piyasası Fonu (Risk 1/7) en rasyonel ve güvenli nakit yönetimidir.`
+          `Merhaba, ben Ali Cahit. ${fmtTR(resolvedPrincipal, 0)} ₺ tutarını ${resolvedDays} gün boyunca vadeli mevduata bağlamadan, ödeme gününde anında nakde dönebileceğin T+0 / T+1 TEFAS fonlarında değerlendirmek için en yüksek getirili likit fonları taradım.`
         );
+        paragraphs.push(
+          `EN İYİ T+0/T+1 FON ÖNERİSİ — ${top.fund.code} (${top.fund.name}): Güncel birim fiyatı ${fmtTR(
+            top.unitPrice,
+            5
+          )} ₺ (${fmtTR(top.unitsBought, 0)} pay). Son 30 günlük %${fmtTR(
+            top.fund.return1m,
+            2
+          )} performansıyla ${resolvedDays} günde brüt +${fmtTR(top.grossGain, 2)} ₺ getiri sağlar. %${fmtTR(
+            top.stopajPct,
+            1
+          )} bireysel stopaj (-${fmtTR(top.stopajTax, 2)} ₺) düşüldükten sonra cebine KALACAK NET KAZANÇ +${fmtTR(
+            top.netGain,
+            2
+          )} ₺ (toplam ${fmtTR(top.finalBalance, 2)} ₺, günde ort. +${fmtTR(top.dailyNetTl, 2)} ₺ net).`
+        );
+        if (sameDay && sameDay.fund.code !== top.fund.code) {
+          paragraphs.push(
+            `VALÖR VE ÖDEME GÜNÜ UYARISI: ${top.fund.code} fonu T+${top.fund.sellValor} valörlüdür (ödeme gününden 1 iş günü önce satmalısın). Eğer ödeme günü sabahı 13:30'a kadar bozup AYNI GÜN hesaba geçmesini istiyorsan en iyi T+0 alternatifin ${sameDay.fund.code} (${sameDay.fund.name}) fonudur: Birim fiyat ${fmtTR(
+              sameDay.unitPrice,
+              5
+            )} ₺, ${resolvedDays} günde stopaj sonrası +${fmtTR(sameDay.netGain, 2)} ₺ net kazanç verir.`
+          );
+        } else {
+          paragraphs.push(
+            `VALÖR AVANTAJI: ${top.fund.code} fonu T+0 aynı gün valörlüdür. Kredi kartı veya fatura ödeme gününde saat 13:30'dan önce satış emri verdiğinde para aynı gün hesabına geçer. ${resolvedDays} gün gibi kısa sürede altın/döviz al-sat makası (%0,2 BSMV + banka makası) ve 32 günlük mevduat kilidi yerine Para Piyasası Fonu (Risk 1/7) en rasyonel ve güvenli nakit yönetimidir.`
+          );
+        }
       }
     } else if (resolvedIntent === 'compare') {
       const dep = comparison.deposit;
@@ -1497,20 +1704,60 @@ export class AliCahitAdvisor {
       );
     }
 
-    // Plain-Turkish, zero-jargon direct answer for everyday users
+    // Senior Private Wealth Advisor direct answer (context-aware, zero canned nonsense)
     const qLower = String(question || '').toLowerCase();
-    const isUrgentBuy = /(düğün|nişan|bu hafta|yarın|hemen|acil|taksit)/.test(qLower);
+    const isUrgentBuy = /(düğün|dugun|nişan|nisan|bu hafta|yarın|yarin|hemen|acil|taksit)/.test(qLower);
+    const horizonText =
+      resolvedDays === 14
+        ? '2 hafta (14 gün)'
+        : resolvedDays === 7
+          ? '1 hafta (7 gün)'
+          : `${resolvedDays} gün`;
+    const win15 = (windows || []).find((w) => w.days === 15) || (windows || []).find((w) => w.days === 10);
+    const recentMovePct = win15 ? win15.returnPct : tech.return1MPct;
+    const recentMoveText = `${recentMovePct >= 0 ? '+' : ''}%${fmtTR(recentMovePct, 1)}`;
+    const eventWithinHorizon =
+      calendar.nextCritical && calendar.nextCritical.daysLeft <= Math.max(14, resolvedDays)
+        ? calendar.nextCritical
+        : null;
+
     let simpleBadge = 'KADEMELİ AL — BÖLEREK AL';
     let simpleTone = 'gold';
     let simpleShort = '';
 
-    if (resolvedIntent === 'fund' && fundRecommendation) {
-      const topF = fundRecommendation.recommended?.[0];
-      simpleBadge = 'EVET — PARA PİYASASI FONU UYGUN';
+    if (resolvedIntent === 'fund' && primaryFundScenario) {
+      const fScen = primaryFundScenario;
+      const isYkb = /(YFBL1|YLB)/i.test(fScen.fund.code);
+      const isPersonalFund = Boolean(fundRecommendation.requestedFund);
+      simpleBadge = `${fScen.fund.code} İLE +${fmtTR(fScen.netGain, 0)} ₺ NET KAZANÇ`;
       simpleTone = 'up';
-      simpleShort = topF
-        ? `${fmtTR(fundRecommendation.amount, 0)} ₺ için ${fundRecommendation.days} günde en pratik seçenek ${topF.code} (${topF.name}). Tahmini net kazanç yaklaşık +${fmtTR(topF.netGain, 0)} ₺, üstelik paranı aynı gün çekebilirsin.`
-        : 'Kısa vadeli nakit için aynı gün bozdurulabilen Para Piyasası Fonu (PPF) en risksiz ve esnek seçenektir.';
+      if (parsedQ.isCreditCard) {
+        simpleShort = `${fmtTR(resolvedPrincipal, 0)} ₺ kredi kartı borcunu ${resolvedDays} gün boyunca ${
+          isYkb ? 'Yapı Kredi YFBL1 (YLB)' : `${fScen.fund.code} (${fScen.fund.name})`
+        } fonunda tutup son ödeme günü bozarak ödersen, %${fmtTR(fScen.stopajPct, 1)} stopaj sonrası cebine net yaklaşık +${fmtTR(
+          fScen.netGain,
+          2
+        )} ₺ (günde ~${fmtTR(fScen.dailyNetTl, 2)} ₺) kalır.${
+          fScen.fund.sellValor === 0
+            ? isYkb
+              ? " Yapı Kredi'de YFBL1/YLB 7/24 aynı gün nakde döndüğü için son ödeme günü sabahı bozup gecikme faizi yemeden kartını ödeyebilirsin."
+              : " T+0 aynı gün valörlü olduğu için son ödeme günü 13:30'dan önce satıp kartını aynı gün ödeyebilirsin."
+            : ' Valör T+1 olduğu için son ödeme gününden 1 iş günü önce 13:30’a kadar satış vermeyi unutma.'
+        }${
+          fundRecommendation.inUserPortfolio
+            ? ' Bu fon zaten portföyünde olduğu için ek hesap açmadan mevcut pozisyonun üzerinden kolayca yönetebilirsin.'
+            : ''
+        }`;
+      } else {
+        simpleShort = `${fmtTR(resolvedPrincipal, 0)} ₺ için ${resolvedDays} günde ${
+          isPersonalFund ? (fundRecommendation.requestedReason === 'portfolio' ? 'portföyündeki ' : 'sorduğun ') : 'öne çıkan '
+        }${fScen.fund.code} (${fScen.fund.name}) fonu %${fmtTR(fScen.stopajPct, 1)} stopaj sonrası yaklaşık +${fmtTR(
+          fScen.netGain,
+          2
+        )} ₺ net kazanç (günde ~${fmtTR(fScen.dailyNetTl, 2)} ₺) getirir.${
+          fScen.fund.sellValor === 0 ? ' Üstelik T+0 olduğu için ihtiyaç anında aynı gün nakde dönebilirsin.' : ''
+        }`;
+      }
     } else if (resolvedIntent === 'compare' && comparison?.deposit && comparison?.gold) {
       const depNet = comparison.deposit.totalNetGain;
       const goldBase = comparison.gold.scenarios.base.netGain;
@@ -1532,42 +1779,73 @@ export class AliCahitAdvisor {
       if (tech.gauge.score >= 25 && !tech.gauge.overbought) {
         simpleBadge = 'HAYIR — 2–3 GÜN BEKLE';
         simpleTone = 'up';
-        simpleShort = `${name} şu an yükseliş havasında. Acil nakit ihtiyacın yoksa hemen bozdurmak yerine 2–3 gün daha izlemen daha iyi fiyat yakalamanı sağlayabilir.`;
+        simpleShort = `${name} şu an ${fmtPrice(tech.current)} seviyesinde ve yükseliş ivmesini koruyor (${recentMoveText}). Acil nakit ihtiyacın yoksa hemen bozdurmak yerine 2–3 gün daha izlemen daha iyi fiyat yakalamanı sağlayabilir.`;
       } else if (tech.gauge.overbought) {
         simpleBadge = 'EVET — ŞİMDİ SATABİLİRSİN';
         simpleTone = 'gold';
-        simpleShort = `${name} son günlerde hızlı yükselip şişti, kısa bir geri çekilme gelebilir. Satmayı düşünüyorsan şimdi en azından bir kısmını bozdurmak mantıklı.`;
+        simpleShort = `${name} ${fmtPrice(tech.current)} ile kısa vadede hızlı yükselip dirence yaklaştı; ufak bir geri çekilme gelebilir. Satmayı düşünüyorsan bugün en azından bir kısmını nakde dönmek mantıklı.`;
       } else {
         simpleBadge = 'EVET — İHTİYACIN VARSA SAT';
         simpleTone = 'down';
-        simpleShort = `${name} şu an güçlü bir yükseliş göstermiyor. Nakit ihtiyacın varsa beklemek ekstra kazanç garantisi vermiyor, parça parça bozdurabilirsin.`;
+        simpleShort = `${name} şu an ${fmtPrice(tech.current)} seviyesinde ve güçlü bir yükseliş ivmesi göstermiyor. Nakit ihtiyacın varsa beklemek ekstra kazanç garantisi vermiyor, ihtiyacın kadarını bozdurabilirsin.`;
+      }
+    } else if (parsedQ.isSinglePiece) {
+      // Indivisible single physical piece (e.g. 1 adet Çeyrek / Yarım / Tam Altın) — Senior Private Wealth Advisor tone
+      const timingAdvice =
+        'Alımı mutlaka hafta içi 10:00–17:00 arasında serbest piyasa/kuyumcu makası en darkken yap; hafta sonu veya akşam makas açılır.';
+      const calHint = eventWithinHorizon
+        ? ` Önümüzdeki ${horizonText} içinde "${eventWithinHorizon.title}" (${eventWithinHorizon.countdownLabel}) verisi olduğu için o gün ani oynaklık görülebilir.`
+        : '';
+
+      if (tech.gauge.overbought) {
+        simpleBadge = '3–5 GÜN İZLE, DÜŞÜŞTE AL';
+        simpleTone = 'gold';
+        simpleShort = `Tek adet ${name} şu an ${fmtPrice(tech.current)} ve son günlerde hızlı yükseldi (${recentMoveText}). ${horizonText} vaden varken bugün zirveden almak yerine 3–5 gün izleyip ${fmtPrice(
+          tech.levels.support1
+        )} civarına olası bir gevşemede alman daha akıllıca olur; düşmezse düğünden birkaç gün önce alırsın. ${timingAdvice}`;
+      } else if (tech.gauge.score >= 20 || newsBullish) {
+        simpleBadge = 'EVET — BU HAFTA İÇİ AL';
+        simpleTone = 'up';
+        simpleShort = `Tek adet ${name} şu an ${fmtPrice(tech.current)} ve kısa vadeli yön yukarı (${recentMoveText}). Tek bir ürünü bölerek alma şansın olmadığı için ${horizonText} beklemek daha pahalıya alma riski taşır.${calHint} En doğru hamle bu hafta içi mesai saatlerinde alıp işini garantiye almak. ${timingAdvice}`;
+      } else if (tech.gauge.score <= -20 || newsBearish) {
+        simpleBadge = 'ACELE ETME — 4–5 GÜN İZLE';
+        simpleTone = 'gold';
+        simpleShort = `Tek adet ${name} şu an ${fmtPrice(tech.current)} ve kısa vadede hafif satıcılı (${recentMoveText}). Önünde ${horizonText} varken bugün acele etmene gerek yok; ${fmtPrice(
+          tech.levels.support1
+        )} bandına doğru gevşeme yakalarsan daha ucuza alabilirsin.${calHint} ${timingAdvice}`;
+      } else {
+        simpleBadge = 'BU HAFTA İÇİ AL — SONA BIRAKMA';
+        simpleTone = 'up';
+        simpleShort = `Tek adet ${name} şu an ${fmtPrice(tech.current)} civarında ve son dönemde ${recentMoveText} ile sakin seyrediyor; ${horizonText} içinde sert bir düşüş sinyali yok. Tek parça bir altını son güne bırakıp kur/ons sıçraması riskine girmek yerine bu hafta içi alıp kenara koymak en rahat ve mantıklı karar.${calHint} Sadece ${fmtPrice(
+          tech.levels.support1
+        )} altına sarkma görürsen o an fırsat olur. ${timingAdvice}`;
       }
     } else {
-      // buy / overview
+      // Multi-unit / general buy / overview
       if (tech.gauge.overbought) {
         simpleBadge = isUrgentBuy ? 'HEPSİNİ ALMA — YARISINI BEKLE' : 'HAYIR — BİRAZ BEKLE';
         simpleTone = 'gold';
         simpleShort = isUrgentBuy
-          ? `${name} son günlerde çok hızlı yükseldi, hafta içinde kısa bir düşüş olabilir. Hepsini bugün alma; acil kısmını al, kalanını birkaç gün izleyip düşüşte tamamla.`
-          : `${name} son günlerde fazla hızlı yükseldi, küçük bir geri çekilme riski var. Bugün acele etmek yerine ${fmtPrice(tech.levels.support1)} civarına inmesini beklemen daha avantajlı olur.`;
+          ? `${name} (${fmtPrice(tech.current)}) son günlerde çok hızlı yükseldi (${recentMoveText}), kısa bir geri çekilme olabilir. Hepsini bugün alma; acil kısmını al, kalanını ${fmtPrice(tech.levels.support1)} civarına olası sarkmada tamamla.`
+          : `${name} (${fmtPrice(tech.current)}) son günlerde fazla hızlı yükseldi. Bugün acele etmek yerine ${fmtPrice(tech.levels.support1)} civarına inmesini beklemen daha avantajlı olur.`;
       } else if (tech.gauge.score >= 20) {
         simpleBadge = isUrgentBuy ? 'EVET — YARISINI BUGÜN AL' : 'EVET — KADEMELİ AL';
         simpleTone = 'up';
         simpleShort = isUrgentBuy
-          ? `${name} yukarı yönlü gidiyor; tamamen beklersen hafta içinde daha pahalıya alma riskin var. İhtiyacının yarısını bugün al, kalanını hafta içi ufak bir düşüş olursa tamamla.`
-          : `${name} şu an yükseliş eğiliminde. Tek seferde tüm paranla girmek yerine yarısını bugün alıp kalanını düşüş günlerine bırakmak en güvenli yol.`;
+          ? `${name} (${fmtPrice(tech.current)}) yukarı yönlü gidiyor (${recentMoveText}); tamamen beklersen daha pahalıya alma riskin var. İhtiyacının yarısını bugün al, kalanını hafta içi ufak bir düşüş olursa tamamla.`
+          : `${name} (${fmtPrice(tech.current)}) şu an yükseliş eğiliminde. Tek seferde tüm paranla girmek yerine yarısını bugün alıp kalanını düşüş günlerine bırakmak en güvenli yol.`;
       } else if (tech.gauge.score <= -20) {
         simpleBadge = 'HAYIR — ŞİMDİ ACELE ETME';
         simpleTone = 'down';
         simpleShort = isUrgentBuy
-          ? `${name} şu an düşüş baskısı altında. Bugün hepsini almak yerine birkaç gün bekle; fiyat ${fmtPrice(tech.levels.support1)} civarında durulursa daha ucuza alabilirsin.`
-          : `${name} şu an zayıf seyrediyor. Hemen almak yerine fiyatın durulmasını bekleyip ${fmtPrice(tech.levels.support1)} civarından parça parça almak daha mantıklı.`;
+          ? `${name} (${fmtPrice(tech.current)}) şu an düşüş baskısı altında. Bugün hepsini almak yerine birkaç gün bekle; fiyat ${fmtPrice(tech.levels.support1)} civarında durulursa daha ucuza alabilirsin.`
+          : `${name} (${fmtPrice(tech.current)}) şu an zayıf seyrediyor. Hemen almak yerine fiyatın durulmasını bekleyip ${fmtPrice(tech.levels.support1)} civarından parça parça almak daha mantıklı.`;
       } else {
         simpleBadge = 'KADEMELİ AL — BÖLEREK AL';
         simpleTone = 'gold';
         simpleShort = isUrgentBuy
-          ? `${name} bu hafta net bir sıçrama ya da sert düşüş göstermiyor, yatay gidiyor. İhtiyacını 2–3 parçaya bölüp farklı günlerde alırsan en dengeli fiyatı yakalarsın.`
-          : `${name} şu an ne çok ucuz ne çok pahalı, yatay seyrediyor. Paranı 2–3 parçaya bölerek farklı günlerde almak seni ters zamandan korur.`;
+          ? `${name} (${fmtPrice(tech.current)}) şu an ${recentMoveText} ile dengeli seyrediyor. Bütçeni 2 parçaya bölüp yarısını bugün, kalanını hafta içi makas en darkken almak seni ters zamandan korur.`
+          : `${name} (${fmtPrice(tech.current)}) şu an ne çok ucuz ne çok pahalı, dengeli seyrediyor. Paranı 2–3 parçaya bölerek farklı günlerde almak seni ters zamandan korur.`;
       }
     }
 
@@ -1592,27 +1870,86 @@ export class AliCahitAdvisor {
         : 'Merkez bankalarının faiz kararları, enflasyon ve dünya gündemi fiyatları doğrudan etkiliyor; önemli veri günlerinde ani oynaklık olabilir.';
 
     const plainCalendar =
-      calendar.nextCritical && calendar.nextCritical.daysLeft <= 7
-        ? `Dikkat: Önümüzdeki günlerde "${calendar.nextCritical.title}" açıklaması var (${calendar.nextCritical.countdownLabel}). Açıklama günü fiyatlar bir anda oynayabilir.`
+      calendar.nextCritical && calendar.nextCritical.daysLeft <= Math.max(7, resolvedDays)
+        ? `Ekonomik takvim: Önümüzdeki günlerde "${calendar.nextCritical.title}" açıklaması var (${calendar.nextCritical.countdownLabel}). Açıklama günü fiyatlar bir anda oynayabilir.`
         : null;
 
-    const plainWhy = [
-      `Piyasa durumu: ${plainTrend}`,
-      plainPolitics,
-      `Fiyat rehberi: Şu an ${fmtPrice(tech.current)}. Düşüş olursa ${fmtPrice(tech.levels.support1)} civarı daha uygun alım yeri; ${fmtPrice(tech.levels.resistance1)} üzeri ise kısa vadede pahalı bölge.`,
-      ...(plainCalendar ? [plainCalendar] : [])
-    ];
+    // Personal Portfolio & Watchlist Context Line (always shown when user has portfolio/favorites/bank)
+    let personalContextLine = null;
+    if (personal.portfolio.length > 0) {
+      const topHoldingsText = personal.portfolio
+        .slice(0, 3)
+        .map((h) => `${h.name || h.id} (${fmtTR(h.valueTry || 0, 0)} ₺)`)
+        .join(', ');
+      personalContextLine = `Senin portföy profilin (${fmtTR(personal.totalPortfolioTry, 0)} ₺): ${topHoldingsText}${
+        personal.preferredBank ? ` • Tercih ettiğin banka: ${personal.preferredBank}` : ''
+      }.`;
+    } else if (personal.favorites.length > 0 || personal.preferredBank) {
+      personalContextLine = `Kişisel profilin: ${
+        personal.preferredBank ? `Bankan ${personal.preferredBank}` : ''
+      }${personal.preferredBank && personal.favorites.length ? ' • ' : ''}${
+        personal.favorites.length ? `Takip ettiklerin: ${personal.favorites.slice(0, 5).join(', ')}` : ''
+      }.`;
+    }
+
+    const plainWhy = [];
+    if (resolvedIntent === 'fund' && primaryFundScenario) {
+      const fScen = primaryFundScenario;
+      const top = fundRecommendation.topFund;
+      plainWhy.push(
+        `Net hesap (${fScen.fund.code}): ${fmtTR(resolvedPrincipal, 0)} ₺ → ${resolvedDays} günde brüt +${fmtTR(
+          fScen.grossGain,
+          2
+        )} ₺, %${fmtTR(fScen.stopajPct, 1)} stopaj (-${fmtTR(fScen.stopajTax, 2)} ₺) sonrası net +${fmtTR(
+          fScen.netGain,
+          2
+        )} ₺ (günde +${fmtTR(fScen.dailyNetTl, 2)} ₺).`
+      );
+      if (top && top.fund.code !== fScen.fund.code) {
+        const diff = top.netGain - fScen.netGain;
+        plainWhy.push(
+          `TEFAS alternatifiyle kıyas: En yüksek getirili ${top.fund.code} aynı sürede +${fmtTR(
+            top.netGain,
+            2
+          )} ₺ verir (fark ${diff >= 0 ? '+' : ''}${fmtTR(diff, 2)} ₺). Küçük fark için banka değiştirmeye gerek kalmadan ${
+            fScen.fund.code
+          } ile pratikçe ilerleyebilirsin.`
+        );
+      }
+      if (personalContextLine) plainWhy.push(personalContextLine);
+    } else {
+      if (personalContextLine) plainWhy.push(personalContextLine);
+      plainWhy.push(`Piyasa durumu: ${plainTrend}`);
+      plainWhy.push(plainPolitics);
+      plainWhy.push(
+        `Fiyat rehberi (${name}): Şu an ${fmtPrice(tech.current)}. Geri çekilmede ${fmtPrice(
+          tech.levels.support1
+        )} civarı daha uygun alım yeri; ${fmtPrice(tech.levels.resistance1)} üzeri ise kısa vadede pahalı bölge.`
+      );
+      if (plainCalendar) plainWhy.push(plainCalendar);
+    }
 
     const simpleAnswer = {
       badge: simpleBadge,
       tone: simpleTone,
       shortSummary: simpleShort,
       plainWhy,
-      priceGuide: {
-        now: fmtPrice(tech.current),
-        goodBuy: fmtPrice(tech.levels.support1),
-        expensive: fmtPrice(tech.levels.resistance1)
-      }
+      subjectLabel:
+        resolvedIntent === 'fund' && primaryFundScenario
+          ? `${primaryFundScenario.fund.code} • ${resolvedDays} Gün • ${fmtTR(resolvedPrincipal, 0)} ₺`
+          : name,
+      priceGuide:
+        resolvedIntent === 'fund' && primaryFundScenario
+          ? {
+              now: `${fmtTR(primaryFundScenario.unitPrice, 5)} ₺`,
+              goodBuy: `+${fmtTR(primaryFundScenario.netGain, 2)} ₺ Net`,
+              expensive: `-${fmtTR(primaryFundScenario.stopajTax, 2)} ₺ Stopaj`
+            }
+          : {
+              now: fmtPrice(tech.current),
+              goodBuy: fmtPrice(tech.levels.support1),
+              expensive: fmtPrice(tech.levels.resistance1)
+            }
     };
 
     return {

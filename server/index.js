@@ -193,20 +193,21 @@ export function createAppServer({ startFeeds = true } = {}) {
     }
   });
 
-  app.get('/api/advisor/analyze', async (req, res) => {
+  const handleAdvisorAnalyze = async (payload, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const symbol = String(req.query.symbol || 'GRAM24').trim().toUpperCase();
+    const symbol = String(payload.symbol || 'GRAM24').trim().toUpperCase();
     if (!isValidHistorySymbol(symbol)) {
       return res.status(400).json({ error: 'Geçersiz sembol', symbol });
     }
-    const intent = String(req.query.intent || 'buy').trim().toLowerCase();
-    const question = String(req.query.q || '').trim().slice(0, 260);
-    const amount = req.query.amount ? Number(req.query.amount) : null;
-    const days = req.query.days ? Number(req.query.days) : null;
-    const targetDate = req.query.targetDate ? String(req.query.targetDate).trim().slice(0, 10) : null;
-    const welcomeRate = req.query.welcomeRate ? Number(req.query.welcomeRate) : undefined;
-    const followUpRate = req.query.followUpRate ? Number(req.query.followUpRate) : undefined;
-    const welcomeDays = req.query.welcomeDays ? Number(req.query.welcomeDays) : undefined;
+    const intent = String(payload.intent || 'buy').trim().toLowerCase();
+    const question = String(payload.q || payload.question || '').trim().slice(0, 320);
+    const amount = payload.amount ? Number(payload.amount) : null;
+    const days = payload.days ? Number(payload.days) : null;
+    const targetDate = payload.targetDate ? String(payload.targetDate).trim().slice(0, 10) : null;
+    const welcomeRate = payload.welcomeRate ? Number(payload.welcomeRate) : undefined;
+    const followUpRate = payload.followUpRate ? Number(payload.followUpRate) : undefined;
+    const welcomeDays = payload.welcomeDays ? Number(payload.welcomeDays) : undefined;
+    const userContext = payload.userContext && typeof payload.userContext === 'object' ? payload.userContext : null;
     try {
       const report = await aliCahit.analyze({
         symbol,
@@ -218,13 +219,17 @@ export function createAppServer({ startFeeds = true } = {}) {
         welcomeRate,
         followUpRate,
         welcomeDays,
+        userContext,
         allowNetwork: startFeeds
       });
       res.json(report);
     } catch (err) {
       res.status(500).json({ error: 'Ali Cahit analizi oluşturulamadı', detail: err.message });
     }
-  });
+  };
+
+  app.get('/api/advisor/analyze', (req, res) => handleAdvisorAnalyze(req.query || {}, res));
+  app.post('/api/advisor/analyze', (req, res) => handleAdvisorAnalyze(req.body || {}, res));
 
   // Smart Execution Optimizer: Preferred Bank vs Best Bank vs Serbest Piyasa (Dövizci / Kapalıçarşı)
   app.get('/api/advisor/best-execution', (req, res) => {

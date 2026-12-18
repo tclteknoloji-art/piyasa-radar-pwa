@@ -5764,10 +5764,44 @@ async function runAliCahitAnalysis() {
   resultEl.innerHTML = `<div class="card"><div class="empty-state">Ali Cahit Asistan detaylı verileri hazırlıyor...</div></div>`;
 
   try {
-    const params = new URLSearchParams({ symbol, intent, amount, welcomeRate, followUpRate });
-    if (targetDate) params.set('targetDate', targetDate);
-    if (question) params.set('q', question);
-    const res = await fetch(`/api/advisor/analyze?${params.toString()}`, { cache: 'no-store' });
+    let personalPortfolio = [];
+    let totalPortfolioTry = 0;
+    try {
+      if (state.portfolioTx && state.portfolioTx.length > 0) {
+        const pfCalc = calculatePortfolio(state.portfolioTx, getAllPortfolioQuotesMap(), state.pfValuationMode);
+        totalPortfolioTry = Number(pfCalc.summary?.totalValue || 0);
+        personalPortfolio = (pfCalc.holdings || []).slice(0, 10).map((h) => ({
+          id: h.id,
+          name: h.name || h.id,
+          valueTry: Number(h.currentValue || 0),
+          qty: Number(h.qty || 0),
+          pnlPct: Number(h.unrealizedPnlPct || 0)
+        }));
+      }
+    } catch {
+      // ignore local portfolio calculation issues
+    }
+
+    const res = await fetch('/api/advisor/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({
+        symbol,
+        intent,
+        amount,
+        welcomeRate,
+        followUpRate,
+        targetDate: targetDate || null,
+        q: question,
+        userContext: {
+          preferredBank: state.preferredBank || null,
+          totalPortfolioTry,
+          portfolio: personalPortfolio,
+          favorites: Array.isArray(state.favorites) ? state.favorites.slice(0, 15) : []
+        }
+      })
+    });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const report = await res.json();
     state.advisorData = report;
@@ -5805,10 +5839,14 @@ function renderAliCahitReport(report) {
       .map((item) => `<li>${escapeHtml(item)}</li>`)
       .join('');
     const pg = sa.priceGuide || {};
+    const isFundReport = report.intent === 'fund';
+    const pgLabels = isFundReport
+      ? { a: 'Birim Fiyat', b: 'Net Kazanç', c: 'Stopaj (%17,5)' }
+      : { a: 'Şu An', b: 'Uygun Alım', c: 'Pahalı Bölge' };
     quickEl.innerHTML = `
       <div class="adv-quick-top">
         <span class="adv-verdict-pill ${toneCls}">${escapeHtml(sa.badge)}</span>
-        <span class="inst-code mono">${escapeHtml(report.name || report.symbol)}</span>
+        <span class="inst-code mono">${escapeHtml(sa.subjectLabel || report.name || report.symbol)}</span>
       </div>
       <p class="adv-short-text">${escapeHtml(sa.shortSummary)}</p>
       <details class="adv-explain-details">
@@ -5818,9 +5856,9 @@ function renderAliCahitReport(report) {
           ${
             pg.now
               ? `<div class="adv-price-guide">
-                  <div class="adv-pg-item"><span>Şu An</span><strong class="mono">${escapeHtml(pg.now)}</strong></div>
-                  <div class="adv-pg-item"><span>Uygun Alım</span><strong class="mono change-up">${escapeHtml(pg.goodBuy)}</strong></div>
-                  <div class="adv-pg-item"><span>Pahalı Bölge</span><strong class="mono change-down">${escapeHtml(pg.expensive)}</strong></div>
+                  <div class="adv-pg-item"><span>${pgLabels.a}</span><strong class="mono">${escapeHtml(pg.now)}</strong></div>
+                  <div class="adv-pg-item"><span>${pgLabels.b}</span><strong class="mono change-up">${escapeHtml(pg.goodBuy)}</strong></div>
+                  <div class="adv-pg-item"><span>${pgLabels.c}</span><strong class="mono change-down">${escapeHtml(pg.expensive)}</strong></div>
                 </div>`
               : ''
           }
