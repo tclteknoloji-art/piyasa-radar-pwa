@@ -1232,6 +1232,54 @@ test('Ali Cahit answers YFBL1/YKB 60k 10-day credit card on user fund & 1 adet �
   }
 });
 
+test('Ali Cahit auto-detects Tüpraş -> TUPRS with 15dk–200g Borsa Uzmanı analysis & distinguishes YKBNK stock vs YFBL1 fund', async () => {
+  const { server } = createAppServer({ startFeeds: false });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    // 1) Tüpraş hisse senedi -> TUPRS + 15dk/1s/4s + 7g/15g/30g + SMA50/100/200 + F/K, PD/DD, Temettü
+    const r1 = await fetch(`${baseUrl}/api/advisor/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        symbol: 'GRAM24',
+        intent: 'buy',
+        q: 'Tüpraş hisse senedi hakkında yorum yap, kısa ve uzun vadede alınır mı?'
+      })
+    });
+    assert.equal(r1.status, 200);
+    const d1 = await r1.json();
+    assert.equal(d1.symbol, 'TUPRS', `Expected TUPRS, got ${d1.symbol}`);
+    assert.equal(d1.category, 'bist');
+    assert.ok(d1.simpleAnswer.badge.includes('TUPRS'), `Expected TUPRS badge: ${d1.simpleAnswer.badge}`);
+    assert.ok(d1.simpleAnswer.subjectLabel.includes('TUPRS'), `Expected TUPRS subjectLabel: ${d1.simpleAnswer.subjectLabel}`);
+    assert.ok(d1.multiTimeframe?.intraday?.m15 && d1.multiTimeframe?.movingAverages?.sma200 > 0);
+    const whyJoined = (d1.simpleAnswer.plainWhy || []).join(' ');
+    assert.ok(whyJoined.includes('15dk') && whyJoined.includes('4 Saat'), `Expected 15dk/4 Saat in plainWhy: ${whyJoined}`);
+    assert.ok(whyJoined.includes('SMA50') && whyJoined.includes('SMA100') && whyJoined.includes('SMA200'), `Expected SMA50/100/200: ${whyJoined}`);
+    assert.ok(whyJoined.includes('F/K') && whyJoined.includes('Temettü'), `Expected fundamentals: ${whyJoined}`);
+
+    // 2) Yapı Kredi hissesi -> YKBNK (NOT YFBL1 fund!)
+    const r2 = await fetch(`${baseUrl}/api/advisor/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        symbol: 'GRAM24',
+        intent: 'buy',
+        q: 'Yapı Kredi hissesi alınır mı?'
+      })
+    });
+    assert.equal(r2.status, 200);
+    const d2 = await r2.json();
+    assert.equal(d2.symbol, 'YKBNK', `Expected YKBNK for bank stock question, got ${d2.symbol}`);
+    assert.notEqual(d2.intent, 'fund');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+
 
 
 

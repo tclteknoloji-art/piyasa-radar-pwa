@@ -473,8 +473,116 @@ export function parseTurkishQuestionParams(question, now = new Date()) {
     }
   }
 
+  // Detect BIST stock / index mentioned in free-text question (all 52 BIST_SYMBOLS + common Turkish aliases)
+  const normTr = (s) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/ç/g, 'c')
+      .replace(/ğ/g, 'g')
+      .replace(/ı/g, 'i')
+      .replace(/İ/g, 'i')
+      .replace(/ö/g, 'o')
+      .replace(/ş/g, 's')
+      .replace(/ü/g, 'u');
+  const qNorm = normTr(qRaw);
+  const asksStock = /(hisse|borsa|bist|senedi|senet|lot|temettu|temettü|f\/k|pd\/dd|teknik|grafik)/.test(qNorm);
+
+  const BIST_ALIASES = [
+    { re: /\b(tupras|tuprash|tuprs)\b/, id: 'TUPRS' },
+    { re: /\b(thy|thyao|turk\s*hava)\b/, id: 'THYAO' },
+    { re: /\b(aselsan|asels)\b/, id: 'ASELS' },
+    { re: /\b(koc\s*holding|kchol)\b/, id: 'KCHOL' },
+    { re: /\b(sabanci|sahol)\b/, id: 'SAHOL' },
+    { re: /\b(eregli|eregl|erdemir)\b/, id: 'EREGL' },
+    { re: /\b(sisecam|sise)\b/, id: 'SISE' },
+    { re: /\b(bim|bimas)\b/, id: 'BIMAS' },
+    { re: /\b(ford\s*otosan|froto)\b/, id: 'FROTO' },
+    { re: /\b(tofas|toaso)\b/, id: 'TOASO' },
+    { re: /\b(pegasus|pgsus)\b/, id: 'PGSUS' },
+    { re: /\b(tav\s*hava|tavhl)\b/, id: 'TAVHL' },
+    { re: /\b(turkcell|tcell)\b/, id: 'TCELL' },
+    { re: /\b(turk\s*telekom|ttkom)\b/, id: 'TTKOM' },
+    { re: /\b(migros|mgros)\b/, id: 'MGROS' },
+    { re: /\b(arcelik|arclk)\b/, id: 'ARCLK' },
+    { re: /\b(vestel|vestl)\b/, id: 'VESTL' },
+    { re: /\b(astor)\b/, id: 'ASTOR' },
+    { re: /\b(sasa)\b/, id: 'SASA' },
+    { re: /\b(petkim|petkm)\b/, id: 'PETKM' },
+    { re: /\b(kardemir|krdmd)\b/, id: 'KRDMD' },
+    { re: /\b(koza\s*altin|kozal)\b/, id: 'KOZAL' },
+    { re: /\b(koza\s*anadolu|kozaa)\b/, id: 'KOZAA' },
+    { re: /\b(ulker)\b/, id: 'ULKER' },
+    { re: /\b(emlak\s*konut|ekgyo)\b/, id: 'EKGYO' },
+    { re: /\b(dogus\s*oto|doas)\b/, id: 'DOAS' },
+    { re: /\b(turk\s*traktor|ttrak)\b/, id: 'TTRAK' },
+    { re: /\b(coca\s*cola|ccola)\b/, id: 'CCOLA' },
+    { re: /\b(anadolu\s*efes|aefes)\b/, id: 'AEFES' },
+    { re: /\b(enerjisa|enjsa)\b/, id: 'ENJSA' },
+    { re: /\b(aksa\s*enerji|aksen)\b/, id: 'AKSEN' },
+    { re: /\b(kontrolmatik|kontr)\b/, id: 'KONTR' },
+    { re: /\b(hektas|hekts)\b/, id: 'HEKTS' },
+    { re: /\b(gubre\s*fabrik|gubrf)\b/, id: 'GUBRF' },
+    { re: /\b(enka|enkai)\b/, id: 'ENKAI' },
+    { re: /\b(oyak\s*cimento|oyakc)\b/, id: 'OYAKC' },
+    { re: /\b(cimsa)\b/, id: 'CIMSA' },
+    { re: /\b(sok\s*market|sokm)\b/, id: 'SOKM' },
+    { re: /\b(mia\s*teknoloji|miatk)\b/, id: 'MIATK' },
+    { re: /\b(logo\s*yazilim|\blogo\b)\b/, id: 'LOGO' },
+    { re: /\b(turkiye\s*sigorta|tursg)\b/, id: 'TURSG' },
+    { re: /\b(anadolu\s*sigorta|ansgr)\b/, id: 'ANSGR' },
+    { re: /\b(anadolu\s*grubu|aghol)\b/, id: 'AGHOL' },
+    { re: /\b(dogan\s*holding|dohol)\b/, id: 'DOHOL' },
+    { re: /\b(bist\s*100|xu100)\b/, id: 'XU100' },
+    { re: /\b(bist\s*30|xu030)\b/, id: 'XU030' }
+  ];
+
+  // Bank stocks: only match as BIST stock if explicit ticker OR user mentions "hisse/borsa/senet" (not TEFAS fund!)
+  const BANK_STOCK_ALIASES = [
+    { ticker: /\bgaran\b/, nameRe: /\bgaranti\b/, id: 'GARAN' },
+    { ticker: /\bakbnk\b/, nameRe: /\bakbank\b/, id: 'AKBNK' },
+    { ticker: /\bykbnk\b/, nameRe: /yapi\s*kredi/, id: 'YKBNK' },
+    { ticker: /\bisctr\b/, nameRe: /is\s*bank/, id: 'ISCTR' },
+    { ticker: /\bvakbn\b/, nameRe: /vakif\s*bank/, id: 'VAKBN' },
+    { ticker: /\bhalkb\b/, nameRe: /halk\s*bank/, id: 'HALKB' },
+    { ticker: /\btskb\b/, nameRe: /\btskb\b/, id: 'TSKB' }
+  ];
+
+  let detectedBist = null;
+  for (const b of BIST_ALIASES) {
+    if (b.re.test(qNorm)) {
+      detectedBist = b.id;
+      break;
+    }
+  }
+  if (!detectedBist) {
+    for (const bs of BANK_STOCK_ALIASES) {
+      if (bs.ticker.test(qNorm) || (asksStock && !parsed.isFund && bs.nameRe.test(qNorm))) {
+        detectedBist = bs.id;
+        break;
+      }
+    }
+  }
+  if (!detectedBist) {
+    // Fallback: match any BIST_SYMBOLS exact ticker word in question
+    for (const item of BIST_SYMBOLS) {
+      const codeRe = new RegExp(`\\b${item.id.toLowerCase()}\\b`, 'i');
+      if (codeRe.test(qNorm)) {
+        detectedBist = item.id;
+        break;
+      }
+    }
+  }
+
   // Detect specific instrument mentioned in free-text question
-  if (/[çc]eyrek/.test(q)) parsed.detectedSymbol = 'CEYREK';
+  if (detectedBist) {
+    parsed.detectedSymbol = detectedBist;
+    parsed.isBist = true;
+    // If user explicitly named a BIST stock (e.g. Tüpraş / TUPRS), do not hijack as TEFAS fund unless fund explicitly mentioned
+    if (!/(fon|tefas|para piyasas|ppf|kredi kart)/.test(q)) {
+      parsed.isFund = false;
+      parsed.requestedFundCode = null;
+    }
+  } else if (/[çc]eyrek/.test(q)) parsed.detectedSymbol = 'CEYREK';
   else if (/yar[ıi]m\s*alt[ıi]n/.test(q)) parsed.detectedSymbol = 'YARIM';
   else if (/tam\s*alt[ıi]n/.test(q)) parsed.detectedSymbol = 'TAM';
   else if (/(ata\s*alt[ıi]n|cumhuriyet\s*alt[ıi]n)/.test(q)) parsed.detectedSymbol = 'ATA';
@@ -491,9 +599,117 @@ export function parseTurkishQuestionParams(question, now = new Date()) {
     q
   );
   parsed.isSinglePiece =
-    explicitSingle || (['CEYREK', 'YARIM', 'TAM', 'ATA'].includes(parsed.detectedSymbol) && !pluralCountMatch);
+    !parsed.isBist &&
+    (explicitSingle || (['CEYREK', 'YARIM', 'TAM', 'ATA'].includes(parsed.detectedSymbol) && !pluralCountMatch));
 
   return parsed;
+}
+
+/**
+ * Computes institutional multi-timeframe BIST equity analysis:
+ * - Intraday / Short-term: 15 dk, 1 Saat, 4 Saat momentum & direction
+ * - Swing / Mid-term: Günlük, 7 Gün, 15 Gün, 30 Gün real returns
+ * - Institutional Trend: 50 Gün (SMA50), 100 Gün (SMA100), 200 Gün (SMA200) moving averages + Golden/Death Cross
+ */
+export function computeBistMultiTimeframe(points1G, points1M, points1Y, livePrice, decimals = 2) {
+  const valid1G = (points1G || []).filter((p) => p && Number.isFinite(p.v) && p.v > 0);
+  const valid1M = (points1M || []).filter((p) => p && Number.isFinite(p.v) && p.v > 0);
+  const valid1Y = (points1Y || []).filter((p) => p && Number.isFinite(p.v) && p.v > 0);
+  const current = livePrice > 0 ? livePrice : valid1Y[valid1Y.length - 1]?.v || 100;
+
+  const pctMove = (base) => (base > 0 ? Number((((current - base) / base) * 100).toFixed(2)) : 0);
+  const labelDir = (pct, thresh = 0.25) => (pct > thresh ? 'Alıcılı' : pct < -thresh ? 'Satıcılı' : 'Yatay');
+
+  // Short-term intraday (15dk / 1s / 4s) from 1G or 1M tail
+  const intra = valid1G.length >= 6 ? valid1G : valid1M;
+  const p15m = intra.length >= 2 ? intra[Math.max(0, intra.length - 2)].v : current;
+  const p1h = intra.length >= 4 ? intra[Math.max(0, intra.length - 4)].v : p15m;
+  const p4h = intra.length >= 12 ? intra[Math.max(0, intra.length - 12)].v : intra[0]?.v || current;
+  const ret15m = pctMove(p15m);
+  const ret1h = pctMove(p1h);
+  const ret4h = pctMove(p4h);
+
+  // Daily return windows: 7g, 15g, 30g, 50g, 100g, 200g
+  const latestT = valid1Y.length ? valid1Y[valid1Y.length - 1].t : Date.now();
+  const findDaysAgo = (days) => {
+    if (!valid1Y.length) return current;
+    const targetT = latestT - days * 86400000;
+    let nearest = valid1Y[0];
+    let bestDiff = Infinity;
+    for (const p of valid1Y) {
+      const diff = Math.abs(p.t - targetT);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        nearest = p;
+      }
+    }
+    return nearest.v > 0 ? nearest.v : current;
+  };
+
+  const ret7d = pctMove(findDaysAgo(7));
+  const ret15d = pctMove(findDaysAgo(15));
+  const ret30d = pctMove(findDaysAgo(30));
+  const ret50d = pctMove(findDaysAgo(50));
+  const ret100d = pctMove(findDaysAgo(100));
+  const ret200d = pctMove(findDaysAgo(200));
+
+  // Moving averages (SMA50, SMA100, SMA200) from 1Y daily closes
+  const closes = valid1Y.map((p) => p.v);
+  const calcSma = (n) => {
+    if (!closes.length) return current;
+    const slice = closes.slice(-Math.min(n, closes.length));
+    const avg = slice.reduce((a, b) => a + b, 0) / slice.length;
+    return Number(avg.toFixed(decimals));
+  };
+  const sma50 = calcSma(50);
+  const sma100 = calcSma(100);
+  const sma200 = calcSma(200);
+  const above50 = current >= sma50;
+  const above100 = current >= sma100;
+  const above200 = current >= sma200;
+  const goldenCross = sma50 >= sma200;
+
+  const shortScore = (ret15m > 0.15 ? 1 : ret15m < -0.15 ? -1 : 0) + (ret1h > 0.25 ? 1 : ret1h < -0.25 ? -1 : 0) + (ret4h > 0.4 ? 1 : ret4h < -0.4 ? -1 : 0);
+  const midScore = (ret7d > 0.8 ? 1 : ret7d < -0.8 ? -1 : 0) + (ret15d > 1.2 ? 1 : ret15d < -1.2 ? -1 : 0) + (ret30d > 2 ? 1 : ret30d < -2 ? -1 : 0);
+  const longScore = (above50 ? 1 : -1) + (above100 ? 1 : -1) + (above200 ? 1 : -1);
+
+  return {
+    intraday: {
+      m15: { label: '15 dk', pct: ret15m, dir: labelDir(ret15m, 0.15) },
+      h1: { label: '1 Saat', pct: ret1h, dir: labelDir(ret1h, 0.25) },
+      h4: { label: '4 Saat', pct: ret4h, dir: labelDir(ret4h, 0.4) },
+      summary: shortScore >= 1 ? 'Kısa vade alıcılı' : shortScore <= -1 ? 'Kısa vade satıcılı' : 'Kısa vade yatay'
+    },
+    swing: {
+      d7: { label: '7 Gün', pct: ret7d },
+      d15: { label: '15 Gün', pct: ret15d },
+      d30: { label: '30 Gün', pct: ret30d },
+      summary: midScore >= 1 ? 'Orta vade pozitif' : midScore <= -1 ? 'Orta vade zayıf' : 'Orta vade dengeli'
+    },
+    movingAverages: {
+      sma50,
+      sma100,
+      sma200,
+      ret50d,
+      ret100d,
+      ret200d,
+      above50,
+      above100,
+      above200,
+      goldenCross,
+      summary:
+        longScore === 3
+          ? '50/100/200g üstünde — Ana Trend Yukarı'
+          : longScore === -3
+            ? '50/100/200g altında — Ana Trend Baskılı'
+            : above200
+              ? '200g üstünde — Uzun Vade Pozitif, Kısa Düzeltme'
+              : '200g altında — Kırılım Beklenmeli'
+    },
+    shortScore,
+    midScore,
+    longScore
+  };
 }
 
 /**
@@ -1245,15 +1461,17 @@ export class AliCahitAdvisor {
     const liveBuy = haremQuote?.buy || livePrice;
     const spreadPct = haremQuote?.spreadPct ?? 0;
 
-    const [hist5Y, hist1Y, hist1M, news] = await Promise.all([
+    const [hist5Y, hist1Y, hist1M, hist1G, news] = await Promise.all([
       this.bistFeed.getHistory(cleanSymbol, '5Y'),
       this.bistFeed.getHistory(cleanSymbol, '1Y'),
       this.bistFeed.getHistory(cleanSymbol, '1A'),
+      this.bistFeed.getHistory(cleanSymbol, '1G'),
       this.getLiveNews({ allowNetwork })
     ]);
 
     const tech = computeTechnicalProfile(hist5Y.points, hist1M.points, livePrice, decimals);
     const windows = computeMultiWindowReturns(hist1Y.points, livePrice, decimals);
+    const multiTimeframe = computeBistMultiTimeframe(hist1G.points, hist1M.points, hist1Y.points, livePrice, decimals);
     const unitSymbol = currency === 'USD' ? '$' : currency === 'TRY' ? '₺' : 'puan';
 
     // Normalize optional personal user context (portfolio holdings, favorites, preferred bank)
@@ -1789,6 +2007,74 @@ export class AliCahitAdvisor {
         simpleTone = 'down';
         simpleShort = `${name} şu an ${fmtPrice(tech.current)} seviyesinde ve güçlü bir yükseliş ivmesi göstermiyor. Nakit ihtiyacın varsa beklemek ekstra kazanç garantisi vermiyor, ihtiyacın kadarını bozdurabilirsin.`;
       }
+    } else if (bistItem && resolvedIntent !== 'fund' && resolvedIntent !== 'compare') {
+      // Authentic Borsa Uzmanı (Institutional Equity Multi-Timeframe 15dk/1s/4s/7g/15g/30g/50g/100g/200g + Fundamentals)
+      const f = bistItem.fundamentals || null;
+      const ma = multiTimeframe.movingAverages;
+      const intr = multiTimeframe.intraday;
+      const sw = multiTimeframe.swing;
+      const totalEqScore = multiTimeframe.shortScore + multiTimeframe.midScore + multiTimeframe.longScore;
+      const fundTag = f
+        ? ` Temel tarafta F/K ${fmtTR(f.fk, 1)}, PD/DD ${fmtTR(f.pddd, 2)}, ROE %${fmtTR(f.roe, 1)}${
+            f.temettu > 0 ? `, temettü verimi %${fmtTR(f.temettu, 1)}` : ''
+          } ile ${bistItem.sector} sektöründe ${fmtTR(f.score, 1)}/5 kalite skorunda.`
+        : '';
+
+      if (resolvedIntent === 'sell') {
+        if (tech.gauge.overbought) {
+          simpleBadge = `${cleanSymbol} — DİRENÇTE KISMİ KÂR AL`;
+          simpleTone = 'gold';
+          simpleShort = `${name} (${cleanSymbol}) şu an ${fmtPrice(tech.current)}. Kısa vade (15dk–4s) alıcılı ama RSI ${fmtTR(
+            tech.rsiDaily,
+            0
+          )} ile dirence (${fmtPrice(tech.levels.resistance1)}) yaklaştı. Ana trend (${ma.summary}) korunurken pozisyonun bir kısmında kâr realizasyonu mantıklı.`;
+        } else if (ma.above200 && multiTimeframe.midScore >= 0) {
+          simpleBadge = `${cleanSymbol} — ANA TREND POZİTİF, ACELE ETME`;
+          simpleTone = 'up';
+          simpleShort = `${name} (${cleanSymbol}) ${fmtPrice(tech.current)} ile 200 günlük ortalamanın (${fmtPrice(
+            ma.sma200
+          )}) üzerinde. Acil nakdin yoksa ${fmtPrice(tech.levels.support1)} stop eşiğiyle trendi izlemek daha verimli.${fundTag}`;
+        } else {
+          simpleBadge = `${cleanSymbol} — BASKI ALTINDA, STOP İZLE`;
+          simpleTone = 'down';
+          simpleShort = `${name} (${cleanSymbol}) ${fmtPrice(tech.current)} seviyesinde; kısa/orta vade (${sw.d7.pct >= 0 ? '+' : ''}%${fmtTR(
+            sw.d7.pct,
+            1
+          )} / 7g, ${sw.d30.pct >= 0 ? '+' : ''}%${fmtTR(sw.d30.pct, 1)} / 30g) zayıf. Nakit ihtiyacın varsa ${fmtPrice(
+            tech.levels.support1
+          )} altında riski büyütmeden kademeli azaltabilirsin.`;
+        }
+      } else if (totalEqScore >= 3 && ma.above200) {
+        simpleBadge = `${cleanSymbol} — ANA TREND YUKARI, KADEMELİ TOPLA`;
+        simpleTone = 'up';
+        simpleShort = `${name} (${cleanSymbol}) şu an ${fmtPrice(tech.current)}. Kısa vade (15dk/1s/4s: ${intr.summary}), orta vade (7g ${
+          sw.d7.pct >= 0 ? '+' : ''
+        }%${fmtTR(sw.d7.pct, 1)}, 30g ${sw.d30.pct >= 0 ? '+' : ''}%${fmtTR(
+          sw.d30.pct,
+          1
+        )}) ve uzun vade (50/100/200g ortalamaların üstü, SMA200: ${fmtPrice(ma.sma200)}) uyumlu pozitif.${fundTag} ${fmtPrice(
+          tech.levels.support1
+        )} desteği üzerinde geri çekilmelerde kademeli alım stratejisi güçlü görünüyor.`;
+      } else if (ma.above200) {
+        simpleBadge = `${cleanSymbol} — UZUN VADE POZİTİF, DESTEKTE İZLE`;
+        simpleTone = 'gold';
+        simpleShort = `${name} (${cleanSymbol}) şu an ${fmtPrice(tech.current)}. Uzun vadeli ana trend 200 günlük ortalamanın (${fmtPrice(
+          ma.sma200
+        )}) üzerinde pozitif; ancak kısa vadede (15dk–4s: ${intr.summary}, 15g: ${sw.d15.pct >= 0 ? '+' : ''}%${fmtTR(
+          sw.d15.pct,
+          1
+        )}) dinlenme/düzeltme var.${fundTag} Tek seferde atlamak yerine ${fmtPrice(tech.levels.support1)}–${fmtPrice(
+          ma.sma50
+        )} bandında kademeli alım daha sağlıklı olur.`;
+      } else {
+        simpleBadge = `${cleanSymbol} — 200G ALTI, TEMKİNLİ İZLE`;
+        simpleTone = 'down';
+        simpleShort = `${name} (${cleanSymbol}) şu an ${fmtPrice(tech.current)} ile 200 günlük ana ortalamanın (${fmtPrice(
+          ma.sma200
+        )}) altında işlem görüyor (50g: ${fmtPrice(ma.sma50)}, 100g: ${fmtPrice(ma.sma100)}). Kısa vadede (15dk–4s: ${intr.summary}) tepki gelse de kalıcı yükseliş için ${fmtPrice(
+          tech.levels.resistance1
+        )} üzeri kapanış görmek gerekir.${fundTag}`;
+      }
     } else if (parsedQ.isSinglePiece) {
       // Indivisible single physical piece (e.g. 1 adet Çeyrek / Yarım / Tam Altın) — Senior Private Wealth Advisor tone
       const timingAdvice =
@@ -1917,6 +2203,38 @@ export class AliCahitAdvisor {
         );
       }
       if (personalContextLine) plainWhy.push(personalContextLine);
+    } else if (bistItem && resolvedIntent !== 'compare') {
+      const intr = multiTimeframe.intraday;
+      const sw = multiTimeframe.swing;
+      const ma = multiTimeframe.movingAverages;
+      const f = bistItem.fundamentals;
+      plainWhy.push(
+        `Kısa Vade (15dk / 1s / 4s): 15dk ${intr.m15.dir} (${intr.m15.pct >= 0 ? '+' : ''}%${fmtTR(intr.m15.pct, 2)}), 1 Saat ${intr.h1.dir} (${
+          intr.h1.pct >= 0 ? '+' : ''
+        }%${fmtTR(intr.h1.pct, 2)}), 4 Saat ${intr.h4.dir} (${intr.h4.pct >= 0 ? '+' : ''}%${fmtTR(intr.h4.pct, 2)}).`
+      );
+      plainWhy.push(
+        `Orta Vade (Günlük / 7g / 15g / 30g): 7 Gün ${sw.d7.pct >= 0 ? '+' : ''}%${fmtTR(sw.d7.pct, 1)} • 15 Gün ${
+          sw.d15.pct >= 0 ? '+' : ''
+        }%${fmtTR(sw.d15.pct, 1)} • 30 Gün ${sw.d30.pct >= 0 ? '+' : ''}%${fmtTR(sw.d30.pct, 1)} • RSI-14: ${fmtTR(tech.rsiDaily, 1)}.`
+      );
+      plainWhy.push(
+        `Uzun Vade Hareketli Ortalamalar (50g / 100g / 200g): SMA50 ${fmtPrice(ma.sma50)} (${ma.above50 ? 'Üstünde' : 'Altında'}) • SMA100 ${fmtPrice(
+          ma.sma100
+        )} (${ma.above100 ? 'Üstünde' : 'Altında'}) • SMA200 ${fmtPrice(ma.sma200)} (${ma.above200 ? 'Üstünde' : 'Altında'}) — ${
+          ma.goldenCross ? 'Altın Kesişim (50g > 200g) Pozitif' : '50g < 200g Temkinli'
+        }.`
+      );
+      if (f) {
+        plainWhy.push(
+          `Temel Analiz (${cleanSymbol} • ${bistItem.sector}): F/K ${fmtTR(f.fk, 1)} • PD/DD ${fmtTR(f.pddd, 2)} • ROE %${fmtTR(
+            f.roe,
+            1
+          )} • Temettü %${fmtTR(f.temettu, 1)} • Piyasa Değeri ${fmtTR(f.mcapBn, 0)} Milyar ₺ (Skor ${fmtTR(f.score, 1)}/5).`
+        );
+      }
+      plainWhy.push(`Kritik Seviyeler: İlk Destek ${fmtPrice(tech.levels.support1)}, İlk Direnç ${fmtPrice(tech.levels.resistance1)}.`);
+      if (personalContextLine) plainWhy.push(personalContextLine);
     } else {
       if (personalContextLine) plainWhy.push(personalContextLine);
       plainWhy.push(`Piyasa durumu: ${plainTrend}`);
@@ -1937,7 +2255,9 @@ export class AliCahitAdvisor {
       subjectLabel:
         resolvedIntent === 'fund' && primaryFundScenario
           ? `${primaryFundScenario.fund.code} • ${resolvedDays} Gün • ${fmtTR(resolvedPrincipal, 0)} ₺`
-          : name,
+          : bistItem
+            ? `${cleanSymbol} • ${name} (${bistItem.sector})`
+            : name,
       priceGuide:
         resolvedIntent === 'fund' && primaryFundScenario
           ? {
@@ -1969,6 +2289,8 @@ export class AliCahitAdvisor {
       verdictTone,
       confidence,
       simpleAnswer,
+      multiTimeframe,
+      fundamentals: bistItem?.fundamentals || null,
       live: {
         buy: liveBuy,
         sell: livePrice,
